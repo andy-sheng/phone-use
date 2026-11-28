@@ -99,6 +99,7 @@ class Worker:
         self._mirror_started = 0.0
         self._mirror_lock = asyncio.Lock()
         self._location_task: Optional[asyncio.Task[None]] = None
+        self._location_channel: Optional[LocationSimulation] = None
         self._location_lock = asyncio.Lock()
         self._network_condition: NetworkCondition | None = None
         self._traffic: TrafficCapture | None = None
@@ -302,6 +303,14 @@ class Worker:
     async def simulate_location(self, latitude: float, longitude: float) -> None:
         """The device keeps a simulated location only while its DVT channel stays open."""
         async with self._location_lock:
+            channel, task = self._location_channel, self._location_task
+            if channel is not None and task is not None and not task.done():
+                # Route playback moves once a second; reuse the open channel.
+                try:
+                    await asyncio.wait_for(channel.set(latitude, longitude), LOCATION_START_TIMEOUT)
+                    return
+                except Exception as e:
+                    logger.info("reopening location simulation for %s: %s", self.udid, e)
             await self._stop_location()
             ready: asyncio.Future[None] = asyncio.get_running_loop().create_future()
             task = asyncio.create_task(self._hold_location(latitude, longitude, ready))
@@ -316,6 +325,7 @@ class Worker:
         try:
             async with DvtProvider(self.rsd) as dvt, LocationSimulation(dvt) as simulation:
                 await simulation.set(latitude, longitude)
+                self._location_channel = simulation
                 ready.set_result(None)
                 await asyncio.Event().wait()
         except asyncio.CancelledError:
@@ -333,6 +343,7 @@ class Worker:
                 await simulation.clear()
 
     async def _stop_location(self) -> None:
+        self._location_channel = None
         task, self._location_task = self._location_task, None
         if task is not None:
             task.cancel()

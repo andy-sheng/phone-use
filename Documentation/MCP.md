@@ -180,7 +180,8 @@ PhoneUse 在读取钥匙串后，从一次系统界面快照确认空密码框�
 
 - `set_appearance` 每次写一个字段。支持 `style`、`tinted_glass`、`glass_opacity`、`text_size`、`color_filter`、`reduce_motion`、`increase_contrast`、`reduce_transparency`、`show_borders`、`voice_over`。例如 `{"style":"dark"}` 或 `{"voice_over":true}`。
 - `set_audio` 可设置整数音量 `volume`（0 到 100），以及 `input`、`output`。路由使用音频组列出的设备 UID，或 `systemDefault`。
-- `set_location` 可传 `preset`，也可传一对 `latitude`、`longitude`。传 `{"clear":true}` 恢复真实位置。
+- `set_location` 可传 `preset`，也可传一对 WGS-84 坐标 `latitude`、`longitude`。传 `{"clear":true}` 恢复真实位置，同时结束 GPX 回放。
+- `set_location` 传 Mac 上的绝对路径 `gpx_path` 时开始回放 GPX，每秒更新一次位置。默认按记录时间回放，`rate` 为倍速（0.1 到 100）；也可用 `speed_kmh` 按固定速度回放，两者只能传一个。`loop: true` 循环播放。不带时间的文件按步行速度回放。返回值和 `get_device_settings` 位置组的 `route` 字段给出 `state`（`playing`、`paused`、`finished`、`failed`、`idle`）、进度和当前坐标。设置预设或坐标会先停止回放。Android 不支持。
 
 ### 连续触摸
 

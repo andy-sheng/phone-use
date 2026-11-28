@@ -13,6 +13,8 @@ final class DeviceSettingsModel: ObservableObject {
     @Published private(set) var audio: Settings.Audio?
     @Published private(set) var locations: [Settings.Location] = []
     @Published private(set) var location: Settings.Location?
+    /// Shared GPX playback for the device; nil where positions cannot be streamed.
+    @Published private(set) var player: LocationRoutePlayer?
     @Published private(set) var source: Settings.Source?
     @Published private(set) var isLoading = false
     @Published private(set) var loadError: String?
@@ -31,6 +33,7 @@ final class DeviceSettingsModel: ObservableObject {
         audio = nil
         locations = []
         location = nil
+        player = nil
         error = nil
         loadError = nil
         isLoading = true
@@ -39,6 +42,7 @@ final class DeviceSettingsModel: ObservableObject {
               deviceID == device.id, !Task.isCancelled else { return }
         self.settings = settings
         source = settings.source
+        player = try? LocationRoutePlayer.player(for: device)
         // Each group is optional: a device lacking one capability still shows the others.
         async let appearance = attempt { try await settings.appearance() }
         async let voiceOver = attempt { try await settings.voiceOver() }
@@ -85,7 +89,12 @@ final class DeviceSettingsModel: ObservableObject {
         guard let settings else { return }
         let previous = self.location
         self.location = location
-        perform({ try await settings.simulate(location) }, revert: { [weak self] in self?.location = previous })
+        let player = player
+        perform({
+            // Playback and a fixed location may use different device routes; release playback first.
+            if let player, await player.holdsLocation { try await player.stop(clear: true) }
+            try await settings.simulate(location)
+        }, revert: { [weak self] in self?.location = previous })
     }
 
     private func perform(_ operation: @escaping @Sendable () async throws -> Void, revert: @escaping @MainActor () -> Void) {
@@ -115,6 +124,7 @@ struct DeviceSettingsPanel: View {
     @State private var glassOpacity: Double = 0.5
     @State private var volume: Double = 50
     @State private var hostAudio: HostAudioDevices?
+    @State private var showsMap = false
 
     var body: some View {
         Group {
@@ -175,15 +185,18 @@ struct DeviceSettingsPanel: View {
             } else if let voiceOver = model.voiceOver {
                 Section { voiceOverRow(voiceOver) }
             }
-            if !model.locations.isEmpty {
+            if let device, !model.locations.isEmpty || model.player != nil {
                 Section {
-                    SettingRow("Location", "location") {
-                        Picker("Location", selection: Binding(get: { model.location }, set: { model.simulate($0) })) {
-                            Text("None").tag(DeviceSettings.Location?.none)
-                            Divider()
-                            ForEach(model.locations) { Text($0.name).tag(Optional($0)) }
-                        }
+                    if let player = model.player {
+                        LocationSettingRows(model: model, player: player) { showsMap = true }
+                    } else {
+                        LocationPresetRow(model: model)
+                        LocationMapRow { showsMap = true }
                     }
+                }
+                .sheet(isPresented: $showsMap) {
+                    LocationMapSheet(device: device, player: model.player, apply: { model.simulate($0) },
+                                     initial: model.location?.coordinate)
                 }
             }
             if let audio = model.audio {
@@ -361,6 +374,79 @@ struct DeviceSettingsPanel: View {
 }
 
 /// A settings row: a symbol and title, with its control trailing.
+private struct LocationSettingRows: View {
+    @ObservedObject var model: DeviceSettingsModel
+    @ObservedObject var player: LocationRoutePlayer
+    let showMap: () -> Void
+
+    var body: some View {
+        if player.isActive || player.state == .finished {
+            SettingRow("Route", "point.topleft.down.to.point.bottomright.curvepath") {
+                HStack {
+                    Text(status).monospacedDigit().foregroundStyle(.secondary)
+                    if player.state == .playing {
+                        Button("暂停") { player.pause() }
+                    } else if player.state == .paused {
+                        Button("继续") { player.resume() }
+                    }
+                    Button("停止") { Task { try? await player.stop(clear: true) } }
+                }
+            }
+        } else {
+            LocationPresetRow(model: model)
+        }
+        if case .failed(let reason) = player.state {
+            Label("GPX 播放已中断：\(reason)", systemImage: "exclamationmark.triangle")
+                .font(.callout).foregroundStyle(.orange)
+        }
+        LocationMapRow(action: showMap)
+    }
+
+    private var status: String {
+        let percent = player.duration > 0 ? Int((player.elapsed / player.duration * 100).rounded()) : 100
+        let name = player.route?.name ?? "GPX"
+        switch player.state {
+        case .finished: return "\(name) 已到终点"
+        case .paused: return "\(name) 已暂停 \(percent)%"
+        default: return "\(name) \(percent)%"
+        }
+    }
+}
+
+private struct LocationPresetRow: View {
+    @ObservedObject var model: DeviceSettingsModel
+
+    var body: some View {
+        SettingRow("Location", "location") {
+            Picker("Location", selection: Binding(get: { model.location }, set: { model.simulate($0) })) {
+                Text("None").tag(DeviceSettings.Location?.none)
+                Divider()
+                ForEach(model.locations) { Text($0.name).tag(Optional($0)) }
+                if let custom = model.location, !model.locations.contains(custom) {
+                    Divider()
+                    Text(custom.name).tag(Optional(custom))
+                }
+            }
+        }
+    }
+}
+
+private struct LocationMapRow: View {
+    let action: () -> Void
+
+    var body: some View {
+        SettingRow("Map & GPX", "map") {
+            Button("地图选点与 GPX…", action: action)
+        }
+    }
+}
+
+private extension DeviceSettings.Location {
+    var coordinate: LocationCoordinate? {
+        if case .coordinate(let latitude, let longitude) = kind { LocationCoordinate(latitude: latitude, longitude: longitude) } else { nil }
+    }
+}
+
 private struct SettingRow<Control: View>: View {
     let title: String
     let systemImage: String

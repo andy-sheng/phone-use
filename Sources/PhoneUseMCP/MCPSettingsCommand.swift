@@ -8,6 +8,7 @@ enum MCPSettingsCommand {
     case read(MCPSettingsGroup), appearance(DeviceSettings.AppearanceChange), voiceOver(Bool)
     case audio(Int?, DeviceSettings.AudioRoute?, DeviceSettings.AudioRoute?)
     case preset(String), location(DeviceSettings.Location?)
+    case route(path: String, pace: LocationRoute.Pace, loops: Bool)
 
     init(_ name: String, _ args: [String: Any]) throws {
         let keys = Set(args.keys).subtracting(["device"])
@@ -60,7 +61,18 @@ enum MCPSettingsCommand {
             else if keys == ["latitude", "longitude"] {
                 self = .location(.init(name: "Coordinate", kind: .coordinate(latitude: try number("latitude", -90...90),
                                                                             longitude: try number("longitude", -180...180))))
-            } else { throw ToolFailure(message: "Supply preset, a coordinate pair, or clear=true.") }
+            } else if keys.contains("gpx_path") {
+                guard keys.isSubset(of: ["gpx_path", "rate", "speed_kmh", "loop"]),
+                      !keys.isSuperset(of: ["rate", "speed_kmh"]) else {
+                    throw ToolFailure(message: "Supply gpx_path with either rate or speed_kmh, and optionally loop.")
+                }
+                let path = try string("gpx_path")
+                guard path.hasPrefix("/") else { throw ToolFailure(message: "gpx_path must be an absolute path on this Mac.") }
+                let pace: LocationRoute.Pace = keys.contains("speed_kmh")
+                    ? .constant(metersPerSecond: try number("speed_kmh", 0.1...1000) / 3.6)
+                    : .recorded(multiplier: keys.contains("rate") ? try number("rate", 0.1...100) : 1)
+                self = .route(path: path, pace: pace, loops: keys.contains("loop") ? try boolean("loop") : false)
+            } else { throw ToolFailure(message: "Supply preset, a coordinate pair, gpx_path, or clear=true.") }
         default: throw ToolFailure(message: "Unknown settings tool.")
         }
     }
@@ -96,21 +108,71 @@ enum MCPSettingsCommand {
             result["output"] = uid(audio.output)
             result["inputs"] = host.inputs.map { ["id": $0.id, "name": $0.name] }
             result["outputs"] = host.outputs.map { ["id": $0.id, "name": $0.name] }
-        case .read(.locations): result["presets"] = try await settings.locations().map(\.name)
+        case .read(.locations):
+            result["presets"] = try await settings.locations().map(\.name)
+            if let player = await MainActor.run(body: { LocationRoutePlayer.existing(for: device) }) {
+                result["route"] = await Self.status(player)
+            }
         case .appearance(let change): try await settings.apply(change)
         case .voiceOver(let enabled): try await settings.setVoiceOver(enabled)
         case .audio(let volume, let output, let input): try await settings.setAudio(volume: volume, output: output, input: input)
-        case .location(let location): try await settings.simulate(location)
+        case .location(let location):
+            try await Self.stopRoute(on: device)
+            try await settings.simulate(location)
         case .preset(let name):
             guard let location = try await settings.locations().first(where: { $0.name == name }) else {
                 throw ToolFailure(message: "Unknown preset. Query get_device_settings with group=locations for names.")
             }
+            try await Self.stopRoute(on: device)
             try await settings.simulate(location)
+        case .route(let path, let pace, let loops):
+            let route: LocationRoute
+            do { route = try LocationRoute.gpx(contentsOf: URL(fileURLWithPath: path)) }
+            catch let error as LocationRoute.GPXError { throw ToolFailure(message: error.localizedDescription) }
+            let player = try await MainActor.run { try LocationRoutePlayer.player(for: device) }
+            try await player.play(route, pace: pace, loops: loops)
+            result["route"] = await Self.status(player)
         }
         switch self {
         case .read: break
         default: result["applied"] = true
         }
         return try mcpObject(result)
+    }
+
+    /// A fixed location replaces GPX playback, which may hold a different device channel.
+    private static func stopRoute(on device: DeviceSummary) async throws {
+        guard let player = await MainActor.run(body: { LocationRoutePlayer.existing(for: device) }),
+              await player.holdsLocation else { return }
+        try await player.stop(clear: true)
+    }
+
+    @MainActor
+    private static func status(_ player: LocationRoutePlayer) -> [String: Any] {
+        let state: String
+        var status: [String: Any] = [:]
+        switch player.state {
+        case .idle: state = "idle"
+        case .playing: state = "playing"
+        case .paused: state = "paused"
+        case .finished: state = "finished"
+        case .failed(let reason):
+            state = "failed"
+            status["error"] = reason
+        }
+        status["state"] = state
+        if let route = player.route {
+            status["name"] = route.name
+            status["points"] = route.points.count
+            status["distance_m"] = route.distance.rounded()
+            status["elapsed_s"] = player.elapsed.rounded()
+            status["duration_s"] = player.duration.rounded()
+            status["loop"] = player.loops
+        }
+        if let position = player.position {
+            status["latitude"] = position.latitude
+            status["longitude"] = position.longitude
+        }
+        return status
     }
 }

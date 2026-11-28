@@ -230,6 +230,9 @@ final class MCPCommandTests: XCTestCase {
             ("set_audio", [:]), ("set_audio", ["volume": true]), ("set_audio", ["volume": 42.5]),
             ("set_location", [:]), ("set_location", ["latitude": 25, "longitude": 190]),
             ("set_location", ["preset": "Apple", "longitude": 10]), ("set_location", ["clear": false]),
+            ("set_location", ["gpx_path": "relative.gpx"]), ("set_location", ["gpx_path": "/tmp/a.gpx", "rate": 2, "speed_kmh": 5]),
+            ("set_location", ["gpx_path": "/tmp/a.gpx", "rate": 0]), ("set_location", ["gpx_path": "/tmp/a.gpx", "loop": 1]),
+            ("set_location", ["gpx_path": "/tmp/a.gpx", "latitude": 1]),
             ("set_appearance", ["reduce_motion": 1]), ("set_appearance", ["style": "dark", "voice_over": false]),
             ("set_appearance", ["color_filter": "invalid"]), ("rotate_simulator", ["direction": "up"]),
             ("set_simulator_status_bar", [:]), ("set_simulator_status_bar", ["preset": "default"]),
@@ -694,5 +697,21 @@ private actor WebHandoffProbe {
         calls.append("\(device):\(port)")
         if stopped { throw ToolFailure(message: "Preview stopped") }
         return URL(string: "http://127.0.0.1:\(port)/")!
+    }
+}
+
+final class MCPLocationRouteTests: XCTestCase {
+    func testSetLocationParsesGPXPlayback() throws {
+        guard case .route(let path, let pace, let loops) = try MCPSettingsCommand(
+            "set_location", ["gpx_path": "/tmp/ride.gpx", "speed_kmh": 36, "loop": true, "device": "x"]) else {
+            return XCTFail("expected route playback")
+        }
+        XCTAssertEqual(path, "/tmp/ride.gpx")
+        XCTAssertEqual(pace, .constant(metersPerSecond: 10))
+        XCTAssertTrue(loops)
+        guard case .route(_, let recorded, false) = try MCPSettingsCommand("set_location", ["gpx_path": "/tmp/ride.gpx", "rate": 4]) else {
+            return XCTFail("expected recorded playback")
+        }
+        XCTAssertEqual(recorded, .recorded(multiplier: 4))
     }
 }
