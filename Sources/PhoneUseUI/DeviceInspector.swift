@@ -46,6 +46,11 @@ public struct DeviceInspector: View {
                 }
                 Row("Session", "link", device.session.capitalized)
             }
+            if !device.isAndroid && !device.isSimulator {
+                Section("Remote access") {
+                    RemoteAddressField(device: device)
+                }
+            }
             if let display = screen.display {
                 Section("Screen") {
                     Row("Resolution", "rectangle.dashed", "\(Int(display.pixelWidth)) × \(Int(display.pixelHeight)) px")
@@ -92,6 +97,68 @@ private struct SystemWifiToggle: View {
                 self.error = String(describing: error)
                 pending = nil
             }
+        }
+    }
+}
+
+/// Where to reach the device when it is away from this Mac's network, such as its Tailscale name.
+/// The daemon connects to it with this app's own Wi-Fi pairing, so nothing on the Mac needs to
+/// pretend the device is nearby.
+private struct RemoteAddressField: View {
+    let device: DeviceSummary
+    @State private var draft = ""
+    @State private var saving = false
+    @State private var error: String?
+
+    private var stored: String { device.remoteAddress ?? "" }
+    private var trimmed: String { draft.trimmingCharacters(in: .whitespaces) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                TextField(text: $draft, prompt: Text("iphone.tailnet.ts.net or 100.x.y.z")) {
+                    Label("Address", systemImage: "globe")
+                }
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+                .onSubmit(save)
+                .disabled(saving)
+                if trimmed != stored {
+                    Button("Save", action: save).disabled(saving)
+                } else if !stored.isEmpty {
+                    Button("Clear") { draft = ""; save() }.disabled(saving)
+                }
+            }
+            Text("Its Tailscale name or address. The device is found there when it is away from this Wi-Fi, with Tailscale on both and the device joined to some Wi-Fi.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if device.wireless != true {
+                Text("Connect the device with USB once so it is paired for Wi-Fi.")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+            if let error {
+                Text(error).font(.caption).foregroundStyle(.orange)
+            }
+        }
+        .onAppear { draft = stored }
+        .onChange(of: device.udid) { _, _ in draft = stored; error = nil }
+        .onChange(of: device.remoteAddress) { _, _ in if !saving { draft = stored } }
+    }
+
+    private func save() {
+        guard trimmed != stored else { return }
+        let udid = device.udid
+        let value = trimmed.isEmpty ? nil : trimmed
+        saving = true
+        error = nil
+        Task {
+            do {
+                try await DeviceHub.shared.setRemoteAddress(udid, address: value)
+            } catch {
+                self.error = String(describing: error)
+            }
+            saving = false
         }
     }
 }

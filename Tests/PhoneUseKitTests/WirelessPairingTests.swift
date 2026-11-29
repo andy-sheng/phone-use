@@ -41,6 +41,15 @@ final class WirelessPairingTests: XCTestCase {
         {"udid":"test-device","connection":"network","name":"Test iPhone","state":"ready","session":"closed"}
         """#.utf8))
         XCTAssertNil(older.systemWifi)
+        XCTAssertNil(older.remoteAddress)
+    }
+
+    func testRemoteAddressDecodes() throws {
+        let device = try JSONDecoder().decode(DeviceSummary.self, from: Data(#"""
+        {"udid":"test-device","connection":"network","name":"Test iPhone","state":"ready","session":"closed",
+         "remoteAddress":"iphone.tailnet.ts.net"}
+        """#.utf8))
+        XCTAssertEqual(device.remoteAddress, "iphone.tailnet.ts.net")
     }
 
     func testFirstWirelessSessionUsesWorkerVersionForMirrorAndHIDPolicy() throws {

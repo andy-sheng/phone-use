@@ -126,6 +126,24 @@ python3.13 scripts/prepare-android-tools.py --archive /path/to/platform-tools_r3
 设备不再接受这台 Mac 的无线配对时（例如在设备上移除了已信任的电脑），设备会显示「Wi-Fi pairing expired」且不再反复重试。用 USB 连接一次即可自动重新配对，设备上不会出现提示；没有数据线时也可以重新进行附近配对。
 设备通过 USB 连接时，检查器中的「Wi-Fi through macOS」开关相当于 Finder 的「在 Wi-Fi 上显示此 iPhone」，开启后应用自身的无线配对失效时仍可通过系统连接使用 Wi-Fi。
 
+### 远程连接（Tailscale）
+
+设备不在这台 Mac 的网络中时，可以通过 [Tailscale](https://tailscale.com) 等组网 VPN 访问：
+
+1. Mac 与设备都安装 Tailscale，并登录同一个 tailnet。
+2. 设备先按上文完成一次无线配对（USB 连接一次即可）。
+3. 在检查器「Remote access」中填写设备的 Tailscale 名称或地址，例如 `iphone.tailnet-xxxx.ts.net`、
+   `100.64.0.5` 或 `[fd7a:115c:a1e0::5]:49152`；CLI 为 `phone-use --device <设备> remote-address <地址>`，
+   `--clear` 清除。
+
+守护进程每 10 秒对该地址做一次不触发配对的 TCP 检查，可达时设备以 Wi-Fi 连接出现在列表中，此后连接、截图、
+输入和视频与局域网相同。地址可达时优先于局域网地址，因此从 Wi-Fi 进入的会话可以随设备离开当前网络。
+只使用应用自身的无线配对；系统 / Xcode 的 Wi-Fi 信任不能远程使用。
+
+iOS 只在设备加入某个 Wi-Fi 时接受新连接（咖啡馆 Wi-Fi、随身 Wi-Fi、另一台手机的热点均可，无需能访问 Mac）；
+仅蜂窝网络或设备自己开热点时无法建立新连接，已建立的会话可以继续。设备息屏后 Tailscale 会暂停，
+使用期间保持亮屏。经 Tailscale 中继时画面延迟会明显增加。
+
 ## iOS 模拟器
 
 本机自建、已启动或有使用记录的 iOS / iPadOS 模拟器会自动出现在设备列表中，连接方式显示为「Simulator」，ID 形如 `simulator:<UDID>`。

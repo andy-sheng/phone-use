@@ -41,13 +41,16 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
     /// Whether macOS itself may reach the device over Wi-Fi, as Finder's "Show this iPhone when
     /// on Wi-Fi" allows. Known only while the device is on USB.
     public let systemWifi: Bool?
+    /// Where an iOS device is reached beyond the local network, such as its Tailscale name, as
+    /// the user typed it. The device is found there wherever it is.
+    public let remoteAddress: String?
     /// `closed`, `opening`, `open` or `failed`.
     public let session: String
     public let error: String?
 
     private enum CodingKeys: String, CodingKey {
         case udid, platform, connection, simulatorState, name, productType, productVersion, buildVersion, state
-        case paired, developerMode, developerImage, wireless, systemWifi, session, error
+        case paired, developerMode, developerImage, wireless, systemWifi, remoteAddress, session, error
     }
 
     public init(from decoder: Decoder) throws {
@@ -67,6 +70,7 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
         developerImage = try values.decodeIfPresent(Bool.self, forKey: .developerImage)
         wireless = try values.decodeIfPresent(Bool.self, forKey: .wireless)
         systemWifi = try values.decodeIfPresent(Bool.self, forKey: .systemWifi)
+        remoteAddress = try values.decodeIfPresent(String.self, forKey: .remoteAddress)
         session = try values.decode(String.self, forKey: .session)
         error = try values.decodeIfPresent(String.self, forKey: .error)
     }

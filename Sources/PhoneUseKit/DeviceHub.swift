@@ -92,6 +92,12 @@ public actor DeviceHub {
         try await daemon().setSystemWifi(udid, enabled: enabled)
     }
 
+    /// Where to reach an iOS device beyond the local network, such as its Tailscale name or
+    /// address (`host`, `host:port` or `[v6]:port`); `nil` or an empty string clears it.
+    public func setRemoteAddress(_ udid: String, address: String?) async throws {
+        try await daemon().setRemoteAddress(udid, address: address)
+    }
+
     public func mountDeveloperImage(_ udid: String) async throws {
         try await daemon().mountDeveloperImage(udid)
     }

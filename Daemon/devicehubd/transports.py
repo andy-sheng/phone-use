@@ -8,6 +8,8 @@
   VPN that owns the multicast route does not hide them. Both sources drop a device while
   it sleeps although it is still reachable, so sightings are kept for a grace period, and
   a quiet RemotePairing peer is kept alive by a TCP check of its last advertised address.
+  A device can also have a typed remote address (`remote_addresses`), such as its Tailscale
+  name, which is checked the same way and found wherever the device is.
 
 The supervisor, the worker and the Swift client only ever see the ``connection`` string.
 """
@@ -48,6 +50,7 @@ from pymobiledevice3.usbmux import list_devices
 
 from devicehubd import identity, system_bonjour
 from devicehubd.protocol import RpcError
+from devicehubd.remote_addresses import RemoteAddressStore
 
 logger = logging.getLogger("devicehubd")
 
@@ -72,6 +75,9 @@ SYSTEM_NETWORK_TTL = 90.0
 # A peer that stopped advertising is checked once its last sighting is this old.
 REACHABILITY_AFTER = 10.0
 REACHABILITY_TIMEOUT = 1.5
+# A typed remote address usually goes through a mesh VPN, whose first packets can wait for a
+# path (or a relay) to be set up, so it is given longer.
+REMOTE_REACHABILITY_TIMEOUT = 5.0
 # The supervisor hands a Wi-Fi worker the peer's last advertised addresses, so a device
 # that is asleep (and silent on Bonjour) can still be opened.
 ENDPOINTS_ENV = "DEVICEHUB_NETWORK_ENDPOINTS"
@@ -182,20 +188,38 @@ def _pin_host_identifier(path: Path, host_identifier: str) -> None:
 class NetworkDiscovery:
     connection = NETWORK
 
-    def __init__(self) -> None:
+    def __init__(self, remote: Optional[RemoteAddressStore] = None) -> None:
         self._seen: dict[str, float] = {}
         self._task: Optional[asyncio.Task[None]] = None
         # Listed by usbmuxd right now (needed to open lockdown) vs. when it was last listed.
         self._system_devices: set[str] = set()
         self._system_seen: dict[str, float] = {}
         self._endpoints: dict[str, list[tuple[str, int]]] = {}
+        self.remote = remote or RemoteAddressStore()
+        # When a typed remote address last accepted a connection, and when it was last tried.
+        self._remote_seen: dict[str, float] = {}
+        self._remote_checked: dict[str, float] = {}
 
     def has_system_connection(self, udid: str) -> bool:
         return udid in self._system_devices
 
+    def remote_reachable(self, udid: str) -> bool:
+        return time.monotonic() - self._remote_seen.get(udid, -NETWORK_TTL) < NETWORK_TTL
+
     def endpoints(self, udid: str) -> list[tuple[str, int]]:
-        """The addresses the RemotePairing peer advertised most recently."""
-        return list(self._endpoints.get(udid, ()))
+        """Where a worker tries the device first: its advertised and its typed remote addresses.
+
+        A remote address that answered recently goes first. It stays usable when the device
+        leaves the local network, so a session opened through it can follow the device.
+        """
+        local = list(self._endpoints.get(udid, ()))
+        remote = [endpoint for endpoint in self.remote.endpoints(udid) if endpoint not in local]
+        return remote + local if remote and self.remote_reachable(udid) else local + remote
+
+    def remote_address_changed(self, udid: str) -> None:
+        """Check a new address at the next browse instead of trusting the old one's answers."""
+        self._remote_seen.pop(udid, None)
+        self._remote_checked.pop(udid, None)
 
     def remember(self, udid: str) -> None:
         """Bridge successful nearby pairing into normal discovery until its next browse."""
@@ -235,9 +259,12 @@ class NetworkDiscovery:
                                 if answer.addresses:
                                     self._endpoints[udid] = [(address.full_ip, answer.port)
                                                              for address in answer.addresses]
+                                if answer.port:
+                                    self.remote.learn_port(udid, answer.port)
                 except Exception as e:
                     logger.debug("RemotePairing browse failed: %r", e)
                 await self._check_quiet_peers(set(identities) - answered)
+                await self._check_remote_peers(set(identities))
             await asyncio.sleep(BROWSE_PAUSE)
 
     async def _check_quiet_peers(self, udids: set[str]) -> None:
@@ -254,17 +281,38 @@ class NetworkDiscovery:
             if reachable:
                 self._seen[udid] = time.monotonic()
 
+    async def _check_remote_peers(self, udids: set[str]) -> None:
+        """Typed remote addresses are checked on their own cadence, whatever Bonjour says.
+
+        A device away from the local network is found only this way. One that is also on the
+        local network is checked too, so its session can open through the address that follows it.
+        Only devices with this Mac's RemotePairing record are checked: nothing else could connect.
+        """
+        now = time.monotonic()
+        due = [udid for udid in self.remote.udids()
+               if udid in udids and now - self._remote_checked.get(udid, -REACHABILITY_AFTER) >= REACHABILITY_AFTER]
+        for udid in due:
+            self._remote_checked[udid] = now
+        results = await asyncio.gather(*(_reachable(self.remote.endpoints(udid), REMOTE_REACHABILITY_TIMEOUT)
+                                         for udid in due))
+        for udid, reachable in zip(due, results):
+            if reachable:
+                self._remote_seen[udid] = self._seen[udid] = time.monotonic()
+            elif udid in self._remote_seen:
+                logger.info("remote.unreachable udid=%s", udid)
+                self._remote_seen.pop(udid)
+
     async def lockdown(self, udid: str) -> UsbmuxLockdownClient:
         if self.has_system_connection(udid):
             return await create_using_usbmux(serial=udid, autopair=False, connection_type="Network")
         raise RpcError("needsUsb", "This step needs the device connected to this Mac with a USB cable")
 
 
-async def _reachable(endpoints: list[tuple[str, int]]) -> bool:
+async def _reachable(endpoints: list[tuple[str, int]], timeout: float = REACHABILITY_TIMEOUT) -> bool:
     """A plain TCP connect: no RemotePairing handshake, nothing for the device to show."""
     for host, port in endpoints:
         try:
-            _, writer = await asyncio.wait_for(asyncio.open_connection(host, port), REACHABILITY_TIMEOUT)
+            _, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout)
         except (OSError, asyncio.TimeoutError):
             continue
         writer.close()
@@ -402,11 +450,18 @@ async def _remote_pairing_service(udid: Optional[str]) -> Any:
                               f"Wi-Fi with {identity.display_name()}; wake the device, or connect it with USB once to pair")
     tried: set[tuple[str, int]] = set()
 
-    async def attempt(host: str, port: int) -> Any:
+    async def attempt(host: str, port: int, retry_slow: bool = False) -> Any:
         tried.add((host, port))
         logger.info("RemotePairing connection attempt host=%s port=%s", host, port)
         try:
             return await _open_remote_pairing(udid, host, port)
+        except asyncio.TimeoutError:
+            # pymobiledevice3 allows one second to connect. A mesh VPN can take longer to set up
+            # its path; once a plain connect gets through, the next attempt usually does too.
+            if retry_slow and await _reachable([(host, port)], REMOTE_REACHABILITY_TIMEOUT):
+                logger.info("RemotePairing connection retry after a slow connect host=%s port=%s", host, port)
+                return await attempt(host, port)
+            return None
         except PairingRejected:
             # Every address reaches the same device, so the answer holds for all of them.
             logger.warning("wireless.verify.rejected host=%s port=%s", host, port)
@@ -417,7 +472,7 @@ async def _remote_pairing_service(udid: Optional[str]) -> Any:
             return None
 
     for host, port in _known_endpoints():
-        if (service := await attempt(host, port)) is not None:
+        if (service := await attempt(host, port, retry_slow=True)) is not None:
             return service
     async with contextlib.aclosing(system_bonjour.iter_browse(
             REMOTEPAIRING_SERVICE_NAME, NETWORK_CONNECT_TIMEOUT)) as answers:

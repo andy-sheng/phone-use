@@ -1,12 +1,15 @@
 import asyncio
+import tempfile
 import time
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from pymobiledevice3.exceptions import InvalidServiceError
 
 from devicehubd.protocol import RpcError
+from devicehubd.remote_addresses import RemoteAddressStore
 from devicehubd.supervisor import DeviceRecord, Supervisor
 from devicehubd import transports
 from devicehubd.transports import ENDPOINTS_ENV, NETWORK_TTL, REACHABILITY_AFTER, SYSTEM_NETWORK_TTL, Attachment, NetworkDiscovery, UsbDiscovery, _network_tunnel_provider, _remote_pairing_service
@@ -18,7 +21,9 @@ def device(serial, connection):
 
 class NetworkDiscoveryTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.discovery = NetworkDiscovery()
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.discovery = NetworkDiscovery(RemoteAddressStore(Path(self.directory.name) / "remote-addresses.json"))
         self.browse = patch.object(self.discovery, '_browse', new=AsyncMock())
         self.browse.start()
 

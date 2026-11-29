@@ -13,6 +13,9 @@ usage: phone-use [--device <name|udid|android:serial|simulator:udid>] <command>
   pair                             show the Trust prompt on the device
   reveal-developer-mode            make the Developer Mode switch appear in Settings
   mount                            mount the Developer Disk Image
+  remote-address [<host[:port]>|--clear]
+                                   show or set where to reach an iOS device beyond
+                                   the local network, such as its Tailscale name
   tap <x> <y>                      normalized 0...1 coordinates
   swipe <x1> <y1> <x2> <y2> [ms]
   longpress <x> <y> [ms]
@@ -134,6 +137,21 @@ func run() async throws {
         try await hub.revealDeveloperMode(try await udid(hub))
     case "mount":
         try await hub.mountDeveloperImage(try await udid(hub))
+    case "remote-address":
+        guard arguments.count <= 2 else { print(usage); exit(2) }
+        // A paired device that is away already is not listed, so a full UDID is taken as given.
+        let target: String
+        do {
+            target = try await udid(hub)
+        } catch DeviceHubError.deviceNotFound(_) where deviceQuery.map({ $0.count >= 24 }) == true {
+            target = deviceQuery!
+        }
+        if arguments.count == 2 {
+            try await hub.setRemoteAddress(target, address: arguments[1] == "--clear" ? nil : arguments[1])
+        } else {
+            let device = try await hub.devices().first { $0.udid == target }
+            print(device?.remoteAddress ?? "")
+        }
     case "tap":
         try await hub.session(for: deviceQuery).tap(x: number(1), y: number(2))
     case "swipe":

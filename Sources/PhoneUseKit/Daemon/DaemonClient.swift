@@ -127,6 +127,10 @@ public actor DaemonClient {
         try await callIgnoringResult("setSystemWifi", ["udid": udid, "enabled": enabled])
     }
 
+    public func setRemoteAddress(_ udid: String, address: String?) async throws {
+        try await callIgnoringResult("setRemoteAddress", ["udid": udid, "address": address ?? NSNull()])
+    }
+
     public func revealDeveloperMode(_ udid: String) async throws {
         try await callIgnoringResult("revealDeveloperMode", ["udid": udid])
     }

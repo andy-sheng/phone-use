@@ -5,6 +5,8 @@ Clients (the app, the MCP server, the CLI) connect to a Unix socket and speak th
 
 * ``hello``, ``listDevices``, ``subscribe`` (then ``devicesChanged`` notifications)
 * ``pair``, ``revealDeveloperMode``, ``mountDeveloperImage``, ``setSystemWifi`` -- onboarding steps
+* ``setRemoteAddress`` (``address``, or null to clear) -> ``{remoteAddress}``: where to reach an
+  iOS device beyond the local network, such as its Tailscale name
 * ``startWirelessPairing``, ``wirelessPairingStatus``, ``pairNearbyDevice``, ``stopWirelessPairing``
 * ``openDevice`` -> ``{udid, productVersion, services}``; ``closeDevice``
 * ``openService`` -> ``{port}``: a loopback port relaying to that device service
@@ -56,6 +58,7 @@ from devicehubd.transports import (
     forget_wireless_pairing,
     has_wireless_pairing,
     pair_wireless,
+    wireless_identities,
     wireless_rejected,
 )
 from devicehubd.wireless_pairing import PairedDevice, WirelessPairing
@@ -106,6 +109,8 @@ class DeviceRecord:
     # Whether macOS itself may reach the device over Wi-Fi (Finder's "Show this iPhone when on
     # Wi-Fi"), read while it is on USB.
     system_wifi: Optional[bool] = None
+    # Where the device can be reached beyond the local network, as the user typed it.
+    remote_address: Optional[str] = None
     session: str = "closed"
     error: Optional[str] = None
     probed_at: float = 0.0
@@ -164,9 +169,15 @@ class DeviceRecord:
             "developerImage": self.developer_image,
             "wireless": self.wireless,
             "systemWifi": self.system_wifi,
+            "remoteAddress": self.remote_address,
             "session": self.session,
             "error": self.error,
         }
+
+
+def _network_discovery() -> Optional[NetworkDiscovery]:
+    network = discovery_for(NETWORK)
+    return network if isinstance(network, NetworkDiscovery) else None
 
 
 def _load_cache() -> dict[str, dict[str, Any]]:
@@ -318,6 +329,8 @@ class Supervisor:
                     udid, connection, name=record.name if record else None,
                     platform="android" if udid in android else "ios",
                 )
+                if record.platform == "ios" and not record.is_simulator and (network := _network_discovery()):
+                    record.remote_address = network.remote.address(udid)
                 changed = True
             if udid in simulators:
                 changed |= self._update_simulator_record(record, simulators[udid])
@@ -641,6 +654,35 @@ class Supervisor:
                 await lockdown.close()
         record.system_wifi = enabled
         await self.broadcast()
+
+    async def set_remote_address(self, udid: Any, address: Any) -> dict[str, Any]:
+        """Store where a physical iOS device is reachable beyond the local network.
+
+        It is used only with this Mac's own RemotePairing record, as any Wi-Fi connection is. The
+        device need not be attached: it may be away already, which is the point.
+        """
+        if not isinstance(udid, str) or not udid:
+            raise RpcError("invalidParams", "Missing udid")
+        if address is not None and not isinstance(address, str):
+            raise RpcError("invalidParams", "The address must be a string, or null to clear it")
+        record = self.records.get(udid)
+        if record is not None and (record.platform != "ios" or record.is_simulator):
+            raise RpcError("unsupported", "Remote addresses are for physical iPhone and iPad devices")
+        if record is None and udid not in wireless_identities():
+            raise RpcError("deviceNotFound", f"Device {udid} is not known; connect it with USB once first")
+        network = _network_discovery()
+        if network is None:
+            raise RpcError("unsupported", "Network discovery is not available")
+        try:
+            stored = network.remote.set(udid, address)
+        except ValueError as error:
+            raise RpcError("invalidParams", str(error)) from None
+        network.remote_address_changed(udid)
+        logger.info("remote.address.%s udid=%s", "set" if stored else "cleared", udid)
+        if record is not None:
+            record.remote_address = stored
+            await self.broadcast()
+        return {"remoteAddress": stored}
 
     async def reveal_developer_mode(self, udid: str) -> None:
         record = self._ios_record(udid)
@@ -967,6 +1009,8 @@ class Supervisor:
         if method == "setSystemWifi":
             await self.set_system_wifi(udid, params.get("enabled"))
             return {}
+        if method == "setRemoteAddress":
+            return await self.set_remote_address(udid, params.get("address"))
         if method == "mountDeveloperImage":
             await self.mount_developer_image(udid)
             return {}

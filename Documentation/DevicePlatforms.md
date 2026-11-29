@@ -125,6 +125,22 @@ the record without the marker. Logs name `wireless.verify.rejected`,
 `wireless.repair.failed`, and each failed Wi-Fi attempt names the stage it reached
 (`connect`, `handshake`, `verify`) with any pairing TLV error.
 
+A device can also have a typed remote address (`remote_addresses.py`, stored as
+`remote-addresses.json` in the app's home), such as its Tailscale name. Bonjour cannot cross a
+mesh VPN, but this daemon connects to the device itself rather than through `remotepairingd`, so
+no stand-in advertisement or relay is needed: the address is enough. Discovery checks it with
+the same plain TCP connect every 10 s (5 s timeout, since a VPN path can take a moment to set
+up), for devices with this tool's RemotePairing record only, whether or not Bonjour lists the
+device. A reachable address goes ahead of the advertised ones in the worker's endpoints, so a
+session opened through it survives the device leaving the local network. A typed port wins;
+otherwise the port last advertised on the local network is used, then 49152. pymobiledevice3
+allows one second for the connect, so a known endpoint that times out is retried once after a
+longer plain connect succeeds. The address is set with `setRemoteAddress` (RPC), the inspector's
+Remote access field or `phone-use remote-address`. iOS accepts a new connection only while the
+device has joined some Wi-Fi; on cellular alone a new session cannot start. Offline tests cover
+parsing, persistence, check cadence, endpoint order and the slow-connect retry; they do not
+establish a physical device answering over Tailscale or a session crossing Wi-Fi to cellular.
+
 `setSystemWifi` (USB only) sets lockdown's `EnableWifiConnections`, which is what
 Finder's "Show this iPhone when on Wi-Fi" changes. It gives macOS its own Wi-Fi
 route through `usbmuxd`, independent of this tool's RemotePairing record; USB
