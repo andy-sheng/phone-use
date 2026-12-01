@@ -17,6 +17,28 @@ final class ScreenConnectionTests: XCTestCase {
         return try JSONDecoder().decode(DeviceSummary.self, from: data)
     }
 
+    func testPreviewLockStateIgnoresLateReadsAfterUnlockOrDeviceChange() async throws {
+        let model = ScreenModel()
+        let target = try device()
+        model.requestConnection(to: target)
+        await model.refreshLockState(for: target) { _ in .locked }
+        XCTAssertEqual(model.lockState, .locked)
+
+        await model.refreshLockState(for: target) { _ in
+            await model.refreshLockState(for: target) { _ in .unlocked }
+            return .locked
+        }
+        XCTAssertEqual(model.lockState, .unlocked)
+
+        let next = try device("second")
+        await model.refreshLockState(for: target) { _ in
+            model.selectionChanged(to: next.id)
+            await model.run(device: next)
+            return .locked
+        }
+        XCTAssertEqual(model.lockState, .unknown)
+    }
+
     func testSimulatorStartsOnlyAfterClickAndContinuesToConnection() async throws {
         var actions: [String] = []
         let model = ScreenModel(prepareSession: { _ in actions.append("prepare") }, openSession: { _ in

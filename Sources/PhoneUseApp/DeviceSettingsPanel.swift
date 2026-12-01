@@ -385,7 +385,7 @@ private struct LocationSettingRows: View {
                 HStack {
                     Text(status).monospacedDigit().foregroundStyle(.secondary)
                     if player.state == .playing {
-                        Button("暂停") { player.pause() }
+                        Button("暂停") { Task { try? await player.pause() } }
                     } else if player.state == .paused {
                         Button("继续") { player.resume() }
                     }

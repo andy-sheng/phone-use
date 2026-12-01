@@ -61,6 +61,37 @@ final class LocationRouteTests: XCTestCase {
         XCTAssertEqual(east.interpolated(to: west, fraction: 0.5).longitude.magnitude, 180, accuracy: 1e-9)
     }
 
+    func testLegsGroupSteadySpeedsAndStops() throws {
+        // 0→1 at about 11.1 m/s, 1→2 at about 10.6 m/s, 2→3 a 600 s stop, 3→4 at about 5.6 m/s.
+        let points: [(Double, TimeInterval)] = [(0, 0), (0.0001, 1), (0.0002, 2.05), (0.0002, 602.05), (0.0003, 604.05)]
+        let start = Date(timeIntervalSince1970: 0)
+        let route = LocationRoute(points: points.map {
+            .init(.init(latitude: 0, longitude: $0.0), time: start.addingTimeInterval($0.1))
+        })
+        let timeline = route.timeline(.recorded(multiplier: 1))
+
+        let first = try XCTUnwrap(timeline.leg(at: 0.5))
+        XCTAssertEqual(first.end, 2.05, accuracy: 1e-6)
+        XCTAssertEqual(first.waypoints.count, 3, "similar speeds share a leg")
+        XCTAssertEqual(first.waypoints[0].longitude, 0.00005, accuracy: 1e-9, "the leg starts where playback is")
+        XCTAssertEqual(first.speed, first.waypoints[0].distance(to: first.waypoints[2]) / 1.55, accuracy: 1e-6)
+
+        let stop = try XCTUnwrap(timeline.leg(at: 2.05))
+        XCTAssertEqual(stop.speed, 0)
+        XCTAssertEqual(stop.end, 602.05, accuracy: 1e-6)
+        XCTAssertEqual(stop.waypoints.count, 1)
+
+        let last = try XCTUnwrap(timeline.leg(at: 603))
+        XCTAssertEqual(last.end, 604.05, accuracy: 1e-6)
+        XCTAssertEqual(last.speed, 5.56, accuracy: 0.05)
+        XCTAssertNil(timeline.leg(at: timeline.duration))
+
+        // A constant pace is a single leg through the whole route.
+        let steady = route.timeline(.constant(metersPerSecond: 5)).leg(at: 0)
+        XCTAssertEqual(steady?.waypoints.count, 5)
+        XCTAssertEqual(steady?.speed ?? 0, 5, accuracy: 1e-6)
+    }
+
     func testChinaMapDatumRoundTripsAndLeavesOtherRegions() {
         let tiananmen = LocationCoordinate(latitude: 39.908692, longitude: 116.397477)
         let shown = ChinaMapDatum.mapCoordinate(for: tiananmen)
@@ -88,6 +119,23 @@ final class LocationRoutePlayerTests: XCTestCase {
         }
         func clear() async throws { clears += 1 }
         func fail() { failing = true }
+    }
+
+    /// A device that moves along legs itself.
+    private actor MovingSink: LocationSink {
+        enum Call: Equatable {
+            case set(LocationCoordinate)
+            case move([LocationCoordinate], Double)
+            case clear
+        }
+        var calls: [Call] = []
+
+        func set(_ coordinate: LocationCoordinate) async throws { calls.append(.set(coordinate)) }
+        func clear() async throws { calls.append(.clear) }
+        func canMove() async -> Bool { true }
+        func move(along waypoints: [LocationCoordinate], metersPerSecond speed: Double) async throws {
+            calls.append(.move(waypoints, speed))
+        }
     }
 
     private let line = LocationRoute(points: [
@@ -129,7 +177,7 @@ final class LocationRoutePlayerTests: XCTestCase {
         let sink = RecordingSink()
         let player = LocationRoutePlayer(sink: sink, tick: .milliseconds(10))
         try await player.play(line, pace: .constant(metersPerSecond: 1), loops: true)
-        player.pause()
+        try await player.pause()
         XCTAssertEqual(player.state, .paused)
         try await player.seek(to: 0.5)
         XCTAssertEqual(player.state, .paused)
@@ -145,5 +193,41 @@ final class LocationRoutePlayerTests: XCTestCase {
         try await player.stop(clear: false)
         let clears = await sink.clears
         XCTAssertEqual(clears, 0)
+    }
+
+    @MainActor
+    func testMovingDeviceGetsLegsAndHoldsWhenPausedOrFinished() async throws {
+        let sink = MovingSink()
+        let player = LocationRoutePlayer(sink: sink, tick: .milliseconds(20))
+        // About 111 m at 500 m/s: one leg of 0.22 s.
+        try await player.play(line, pace: .constant(metersPerSecond: 500))
+        XCTAssertTrue(player.reportsSpeed)
+        try await wait(player) { player.state == .finished }
+        var calls = await sink.calls
+        XCTAssertEqual(calls.first, .set(line.coordinates[0]))
+        guard calls.count >= 3, case .move(let waypoints, let speed) = calls[1] else {
+            return XCTFail("expected a leg after the first fix: \(calls)")
+        }
+        XCTAssertEqual(waypoints.last, line.coordinates.last)
+        XCTAssertEqual(speed, 500, accuracy: 1)
+        XCTAssertEqual(calls.filter { if case .move = $0 { true } else { false } }.count, 1, "one leg, not a fix per tick")
+        // At the end a coordinate stops the device reporting the leg's speed.
+        XCTAssertEqual(calls.last, .set(line.coordinates[1]))
+
+        try await player.play(line, pace: .constant(metersPerSecond: 1))
+        try await Task.sleep(for: .milliseconds(50))
+        try await player.pause()
+        calls = await sink.calls
+        guard case .set(let held)? = calls.last else { return XCTFail("pausing must hold the device: \(calls)") }
+        XCTAssertGreaterThan(held.longitude, 0)
+        XCTAssertLessThan(held.longitude, 0.0001)
+        player.resume()
+        try await Task.sleep(for: .milliseconds(30))
+        calls = await sink.calls
+        guard case .move(let resumed, _)? = calls.last else { return XCTFail("resuming starts a new leg: \(calls)") }
+        XCTAssertEqual(resumed.first?.longitude ?? 0, held.longitude, accuracy: 1e-6)
+        try await player.stop(clear: true)
+        let cleared = await sink.calls.last
+        XCTAssertEqual(cleared, .clear)
     }
 }

@@ -86,6 +86,19 @@ struct DeviceScreenView: View {
                 onTouch: { phase, point in screen.touch(phase, at: point) },
                 onKey: screen.sendKeystroke, onKeyboardBlur: screen.discardPendingKeystrokes
             )
+            .overlay(alignment: .top) {
+                if screen.lockState == .locked {
+                    Label("设备已锁定", systemImage: "lock.fill")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(.black.opacity(0.78), in: Capsule())
+                        .overlay { Capsule().strokeBorder(.white.opacity(0.28), lineWidth: 1) }
+                        .padding(.top, 12)
+                        .allowsHitTesting(false)
+                }
+            }
         }
     }
 

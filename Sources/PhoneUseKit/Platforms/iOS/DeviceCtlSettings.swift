@@ -124,6 +124,19 @@ struct DeviceCtlSettings: DeviceSettingsBackend {
         _ = try await DeviceCtl.run(arguments)
     }
 
+    /// Moves the device along waypoints at a steady speed. Unlike single coordinates, the device then
+    /// reports speed and course with each fix; after the last waypoint it stays there, still reporting that speed.
+    func move(along waypoints: [LocationCoordinate], metersPerSecond speed: Double) async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("location-route-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let route: [String: Any] = [
+            "mode": "interval", "interval": 1.0, "speed": speed,
+            "waypoints": waypoints.map { ["latitude": $0.latitude, "longitude": $0.longitude] },
+        ]
+        try JSONSerialization.data(withJSONObject: route).write(to: file)
+        _ = try await DeviceCtl.run(["device", "simulate", "location", "route", "--device", identifier, "--route-file", file.path])
+    }
+
     func startRecording(to destination: URL) throws -> ScreenRecording {
         guard canRecord else { throw Self.unsupported("Screen recording") }
         return try ScreenRecording(process: DeviceCtl.process([
@@ -142,16 +155,30 @@ enum DeviceCtl {
         get async { await Probe.shared.offersDeviceSettings() }
     }
 
+    /// Whether this Mac's `devicectl` can move a device along waypoints at a set speed.
+    static var offersLocationRoutes: Bool {
+        get async { await Probe.shared.offersLocationRoutes() }
+    }
+
     private actor Probe {
         static let shared = Probe()
-        private var result: Bool?
+        private var settings: Bool?
+        private var routes: Bool?
 
         func offersDeviceSettings() async -> Bool {
-            if let result { return result }
+            if let settings { return settings }
             // Older tools print the parent command's help for an unknown subcommand.
             let help = (try? await DeviceCtl.output(["help", "device", "settings", "appearance"])) ?? ""
             let offered = help.contains("--reduce-motion")
-            result = offered
+            settings = offered
+            return offered
+        }
+
+        func offersLocationRoutes() async -> Bool {
+            if let routes { return routes }
+            let help = (try? await DeviceCtl.output(["help", "device", "simulate", "location", "route"])) ?? ""
+            let offered = help.contains("--route-file")
+            routes = offered
             return offered
         }
     }

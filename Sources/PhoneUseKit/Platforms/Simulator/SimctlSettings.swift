@@ -57,6 +57,13 @@ struct SimctlSettings: DeviceSettingsBackend {
         }
     }
 
+    /// Moves the simulator along waypoints at a steady speed, reporting speed and course with each fix.
+    func move(along waypoints: [LocationCoordinate], metersPerSecond speed: Double) async throws {
+        // After "--", so a southern latitude is not taken for an option.
+        let points = waypoints.map { "\($0.latitude),\($0.longitude)" }
+        _ = try await simctl(["location", identifier, "start", "--speed=\(speed)", "--interval=1", "--"] + points)
+    }
+
     func startRecording(to destination: URL) throws -> ScreenRecording {
         guard let developer = SimulatorTools.developerDirectory() else { throw Self.unsupported("Screen recording") }
         let process = Process()

@@ -168,6 +168,7 @@ enum MCPSettingsCommand {
             status["elapsed_s"] = player.elapsed.rounded()
             status["duration_s"] = player.duration.rounded()
             status["loop"] = player.loops
+            status["reports_speed"] = player.reportsSpeed
         }
         if let position = player.position {
             status["latitude"] = position.latitude

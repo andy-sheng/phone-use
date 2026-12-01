@@ -5,6 +5,7 @@ import Foundation
 @MainActor
 public final class ScreenModel: ObservableObject {
     @Published private(set) var stream: (any ScreenStream)?
+    @Published private(set) var lockState = DeviceLockStatus.State.unknown
     @Published private(set) var aspectRatio: CGFloat = 393.0 / 852.0
     @Published private(set) var framesPerSecond: Double?
     @Published private(set) var status: String?
@@ -39,6 +40,8 @@ public final class ScreenModel: ObservableObject {
     private var requestedSimulatorStartID: String?
     private var manualTouch: (session: DeviceSession, point: CGPoint)?
     private var runGeneration = UUID()
+    private var lockReadGeneration = 0
+    private var lastPublishedLockRead = 0
     private let prepareSession: @MainActor (DeviceSummary) async -> Void
     private let openSession: @MainActor (String) async throws -> DeviceSession
     private let startSimulator: @MainActor (DeviceSummary) async throws -> Void
@@ -109,6 +112,7 @@ public final class ScreenModel: ObservableObject {
         canRecord = false
         stream?.stop()
         stream = nil
+        lockState = .unknown
         session = nil
         display = nil
         canFold = false
@@ -199,6 +203,8 @@ public final class ScreenModel: ObservableObject {
         attach(stream)
         status = nil
         isConnecting = false
+        let lockMonitor = Task { await monitorLockState(for: device) }
+        defer { lockMonitor.cancel() }
         Task {
             let settings = await DeviceSettings.resolve(for: device)
             guard isCurrentRequest(device.id, generation: generation) else { return }
@@ -232,6 +238,32 @@ public final class ScreenModel: ObservableObject {
             do { try await session.restorePreviewRotation() }
             catch { Diagnostics.record("preview.rotation.restore.failed", ["error": String(describing: error)]) }
         }
+    }
+
+    private func monitorLockState(for device: DeviceSummary) async {
+        let generation = runGeneration
+        while isCurrentRequest(device.id, generation: generation) {
+            await refreshLockState(for: device)
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+        }
+    }
+
+    @discardableResult
+    func refreshLockState(for device: DeviceSummary,
+                          readState: (DeviceSummary) async -> DeviceLockStatus.State = {
+                              await DeviceHub.shared.lockStatus(for: $0).state
+                          }) async -> DeviceLockStatus.State {
+        let generation = runGeneration
+        guard isCurrentRequest(device.id, generation: generation) else { return .unknown }
+        lockReadGeneration += 1
+        let read = lockReadGeneration
+        let state = await readState(device)
+        guard isCurrentRequest(device.id, generation: generation) else { return .unknown }
+        // A toolbar action can start a newer read while the periodic read is in flight.
+        guard read > lastPublishedLockRead else { return lockState }
+        lastPublishedLockRead = read
+        if lockState != state { lockState = state }
+        return state
     }
 
     private func attach(_ stream: any ScreenStream) {

@@ -626,7 +626,9 @@ public struct DeviceWorkspace<Panel: View>: View {
             .glassCapsule()
             Group {
                 if canControl, let device = model.selectedDevice, let unlockDevice {
-                    PreviewLockControls(device: device, lock: { try await screen.lockScreen(for: device.id) },
+                    PreviewLockControls(device: device, state: screen.lockState,
+                                        refreshState: { await screen.refreshLockState(for: device) },
+                                        lock: { try await screen.lockScreen(for: device.id) },
                                         unlock: { try await unlockDevice(device) },
                                         configure: configurePasscode.map { edit in { edit(device) } },
                                         content: hardwareControls)

@@ -122,6 +122,52 @@ public struct LocationTimeline: Sendable, Equatable {
         let fraction = span > 0 ? (time - offsets[low - 1]) / span : 1
         return coordinates[low - 1].interpolated(to: coordinates[low], fraction: fraction)
     }
+
+    /// A stretch of the route travelled at one steady speed, which a device can simulate itself
+    /// so that apps receive speed and course with each fix.
+    public struct Leg: Sendable, Equatable {
+        /// Playback time at which the leg ends.
+        public let end: TimeInterval
+        /// From the position where the leg starts through each route point it reaches.
+        public let waypoints: [LocationCoordinate]
+        /// Meters per second; zero for a stop, held at the first waypoint.
+        public let speed: Double
+    }
+
+    /// The leg starting at `time`: consecutive segments whose speeds stay within `tolerance` of the first,
+    /// or a stop while the speed stays below `stoppedBelow` meters per second. Nil once the route is over.
+    public func leg(at time: TimeInterval, tolerance: Double = 0.15, stoppedBelow: Double = 0.3) -> Leg? {
+        let time = max(time, 0)
+        guard coordinates.count > 1, time < duration, let start = position(at: time) else { return nil }
+        // Segment `index` runs from point `index` to the next and contains `time`.
+        var low = 1, high = offsets.count - 1
+        while low < high {
+            let middle = (low + high) / 2
+            if offsets[middle] > time { high = middle } else { low = middle + 1 }
+        }
+        let first = low - 1
+        func speed(_ segment: Int) -> Double? {
+            let span = offsets[segment + 1] - offsets[segment]
+            return span > 0 ? coordinates[segment].distance(to: coordinates[segment + 1]) / span : nil
+        }
+        let initial = speed(first) ?? 0
+        let stopped = initial < stoppedBelow
+        var last = first
+        while last + 2 < coordinates.count {
+            // A segment without duration is a jump in the recording; it belongs to the current leg.
+            if let next = speed(last + 1) {
+                let continues = stopped ? next < stoppedBelow
+                    : next >= stoppedBelow && abs(next - initial) <= tolerance * initial
+                guard continues else { break }
+            }
+            last += 1
+        }
+        let end = offsets[last + 1]
+        if stopped { return Leg(end: end, waypoints: [start], speed: 0) }
+        let waypoints = [start] + coordinates[(first + 1)...(last + 1)]
+        let distance = zip(waypoints, waypoints.dropFirst()).reduce(0) { $0 + $1.0.distance(to: $1.1) }
+        return Leg(end: end, waypoints: waypoints, speed: distance / (end - time))
+    }
 }
 
 // MARK: GPX

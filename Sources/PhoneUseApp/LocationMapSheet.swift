@@ -271,7 +271,7 @@ private struct LocationMapContent: View {
             HStack {
                 switch player.state {
                 case .playing:
-                    Button("暂停") { player.pause() }
+                    Button("暂停") { run { try await player.pause() } }
                 case .paused:
                     Button("继续") { player.resume() }
                 default:

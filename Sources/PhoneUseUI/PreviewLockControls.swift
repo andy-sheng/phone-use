@@ -69,6 +69,8 @@ enum PreviewLockNotice: Equatable {
 
 struct PreviewLockControls<Content: View>: View {
     let device: DeviceSummary
+    let state: DeviceLockStatus.State
+    let refreshState: () async -> DeviceLockStatus.State
     let lock: () async throws -> Void
     let unlock: () async throws -> DeviceUnlockResult
     let configure: (() -> Void)?
@@ -79,11 +81,11 @@ struct PreviewLockControls<Content: View>: View {
         var manual = false
     }
 
-    @State private var action = PreviewLockAction.check
     @State private var request: Request?
     @State private var notice: PreviewLockNotice?
 
     var body: some View {
+        let action = PreviewLockAction(state)
         content(action.title, action.icon, request != nil) {
             guard request == nil else { return }
             request = Request(action: action)
@@ -121,26 +123,19 @@ struct PreviewLockControls<Content: View>: View {
 
     @MainActor
     private func update(_ pending: Request?) async {
-        if let pending {
-            do {
-                let state = await DeviceHub.shared.lockStatus(for: device).state
-                try Task.checkCancellation()
-                action = PreviewLockAction(state)
-                let result = try await pending.action.perform(current: state, manual: pending.manual, lock: lock, unlock: unlock)
-                try Task.checkCancellation()
-                notice = result
-            } catch {
-                guard !Task.isCancelled else { return }
-                notice = .message(String(describing: error))
-            }
-            request = nil
-        } else {
-            while !Task.isCancelled {
-                let state = await DeviceHub.shared.lockStatus(for: device).state
-                guard !Task.isCancelled else { return }
-                action = PreviewLockAction(state)
-                do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            }
+        guard let pending else { return }
+        do {
+            let state = await refreshState()
+            try Task.checkCancellation()
+            let result = try await pending.action.perform(current: state, manual: pending.manual, lock: lock, unlock: unlock)
+            try Task.checkCancellation()
+            notice = result
+        } catch {
+            guard !Task.isCancelled else { return }
+            notice = .message(String(describing: error))
         }
+        _ = await refreshState()
+        guard !Task.isCancelled else { return }
+        request = nil
     }
 }
