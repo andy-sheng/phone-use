@@ -15,17 +15,16 @@ enum CompactLayout {
 
     /// The content size below the toolbar that fits the device frame snugly on a screen
     /// with `available` visible points, where `chromeHeight` is the title bar and toolbar.
-    static func stageSize(screenAspectRatio: CGFloat, available: CGSize, chromeHeight: CGFloat) -> CGSize {
-        let outer = DeviceFrame<EmptyView>.outerAspectRatio(screenAspectRatio: screenAspectRatio)
+    static func stageSize(frameAspectRatio: CGFloat, available: CGSize, chromeHeight: CGFloat) -> CGSize {
         let insetWidth = screenInsets.leading + screenInsets.trailing
         let insetHeight = screenInsets.top + screenInsets.bottom + controlsHeight
         let maxFrameWidth = min(maximumFrameLength, available.width * screenFraction - insetWidth)
         let maxFrameHeight = min(maximumFrameLength, available.height * screenFraction - chromeHeight - insetHeight)
         var frameHeight = max(maxFrameHeight, 1)
-        var frameWidth = frameHeight * outer
+        var frameWidth = frameHeight * frameAspectRatio
         if frameWidth > maxFrameWidth {
             frameWidth = max(maxFrameWidth, 1)
-            frameHeight = frameWidth / outer
+            frameHeight = frameWidth / frameAspectRatio
         }
         return CGSize(width: max(minimumSize.width, (frameWidth + insetWidth).rounded(.up)),
                       height: max(minimumSize.height - chromeHeight, (frameHeight + insetHeight).rounded(.up)))
@@ -49,7 +48,7 @@ final class CompactWindowController: ObservableObject {
     private var expandedTitlebar: TitlebarAppearance?
     private var revision = 0
 
-    func setCompact(_ compact: Bool, screenAspectRatio: CGFloat, reduceMotion: Bool) {
+    func setCompact(_ compact: Bool, frameAspectRatio: CGFloat, reduceMotion: Bool) {
         guard compact != isCompact, let stage, let window = stage.window else { return }
         let fullscreen = window.styleMask.contains(.fullScreen)
         if compact, expandedFrame == nil, !fullscreen { expandedFrame = window.frame }
@@ -57,7 +56,7 @@ final class CompactWindowController: ObservableObject {
         // Measure before the sidebar or inspector moves. The compact window closes around
         // the preview even when the user has dragged either divider away from its default.
         let centerX = window.convertToScreen(stage.convert(stage.bounds, to: nil)).midX
-        let target = compact ? compactFrame(in: window, ratio: screenAspectRatio, centerX: centerX) : expandedFrame
+        let target = compact ? compactFrame(in: window, ratio: frameAspectRatio, centerX: centerX) : expandedFrame
         updateTitlebar(in: window, compact: compact)
         let resize = !fullscreen && target != nil
         isResizing = resize
@@ -93,16 +92,16 @@ final class CompactWindowController: ObservableObject {
         }
     }
 
-    func fit(screenAspectRatio: CGFloat, reduceMotion: Bool) {
+    func fit(frameAspectRatio: CGFloat, reduceMotion: Bool) {
         guard isCompact, let window = stage?.window, !window.styleMask.contains(.fullScreen) else { return }
-        let target = compactFrame(in: window, ratio: screenAspectRatio, centerX: window.frame.midX)
+        let target = compactFrame(in: window, ratio: frameAspectRatio, centerX: window.frame.midX)
         resizeWindow(window, to: target, reduceMotion: reduceMotion)
     }
 
     private func compactFrame(in window: NSWindow, ratio: CGFloat, centerX: CGFloat) -> NSRect {
         let visible = (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame
         let chrome = max(window.frame.height - window.contentLayoutRect.height, 0)
-        let stageSize = CompactLayout.stageSize(screenAspectRatio: ratio, available: visible.size, chromeHeight: chrome)
+        let stageSize = CompactLayout.stageSize(frameAspectRatio: ratio, available: visible.size, chromeHeight: chrome)
         let size = CGSize(width: stageSize.width, height: stageSize.height + chrome)
         return NSRect(x: min(max((centerX - size.width / 2).rounded(), visible.minX), visible.maxX - size.width),
                       y: min(max(window.frame.maxY - size.height, visible.minY), visible.maxY - size.height),

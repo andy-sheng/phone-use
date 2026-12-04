@@ -106,9 +106,9 @@ struct DeviceScreenView: View {
     private func frameSize(in area: CGSize) -> CGSize {
         let ratio = screen.aspectRatio
         if !isCompact, let zoom, let points = screen.display?.pointWidth, points > 0 {
-            return DeviceFrame<EmptyView>.outerSize(screenWidth: points * zoom, screenAspectRatio: ratio)
+            return frameStyle.outerSize(screenWidth: points * zoom, screenAspectRatio: ratio)
         }
-        let outer = DeviceFrame<EmptyView>.outerAspectRatio(screenAspectRatio: ratio)
+        let outer = frameStyle.outerAspectRatio(screenAspectRatio: ratio)
         let width = max(min(area.width - insets.leading - insets.trailing,
                             (area.height - insets.top - insets.bottom) * outer), 1)
         return CGSize(width: width, height: width / outer)
@@ -116,10 +116,10 @@ struct DeviceScreenView: View {
 
     private func fittedScale(in size: CGSize) -> CGFloat {
         guard let points = screen.display?.pointWidth, points > 0 else { return 1 }
-        let outer = DeviceFrame<EmptyView>.outerAspectRatio(screenAspectRatio: screen.aspectRatio)
+        let outer = frameStyle.outerAspectRatio(screenAspectRatio: screen.aspectRatio)
         let width = max(min(size.width - insets.leading - insets.trailing,
                             (size.height - insets.top - insets.bottom) * outer), 1)
-        return width / DeviceFrame<EmptyView>.outerSize(screenWidth: points, screenAspectRatio: screen.aspectRatio).width
+        return width / frameStyle.outerSize(screenWidth: points, screenAspectRatio: screen.aspectRatio).width
     }
 }
 
@@ -153,7 +153,7 @@ private struct PreviewRotation: ViewModifier, Animatable {
     }
 }
 
-/// Which hardware buttons a device frame shows along its edges.
+/// The proportions and hardware buttons of the preview frame.
 enum DeviceFrameStyle {
     case iPhone, iPad, android
 
@@ -165,6 +165,27 @@ enum DeviceFrameStyle {
         } else {
             self = .iPhone
         }
+    }
+
+    // Use the 11-inch iPad Pro as the reference for tablet frames: an 834-point
+    // display with 30-point corners and a 46-point inset on each side.
+    private static let padShortSide: CGFloat = 834 + 2 * 46
+    var bezelFraction: CGFloat { self == .iPad ? 46 / Self.padShortSide : 0.035 }
+    var screenCornerFraction: CGFloat { self == .iPad ? 30 / Self.padShortSide : 0.13 }
+    var bandFraction: CGFloat { self == .iPad ? 0.003 : 0.009 }
+    var buttonFraction: CGFloat { self == .iPad ? 0.005 : 0.011 }
+
+    func outerAspectRatio(screenAspectRatio: CGFloat) -> CGFloat {
+        let size = outerSize(screenWidth: 1, screenAspectRatio: screenAspectRatio)
+        return size.width / size.height
+    }
+
+    /// The bezel's size around a screen of the given width.
+    func outerSize(screenWidth: CGFloat, screenAspectRatio: CGFloat) -> CGSize {
+        let screenHeight = screenWidth / screenAspectRatio
+        let shortSide = min(screenWidth, screenHeight) / (1 - 2 * bezelFraction)
+        let bezel = shortSide * bezelFraction
+        return CGSize(width: screenWidth + 2 * bezel, height: screenHeight + 2 * bezel)
     }
 
     /// A button on one edge of the upright device, placed by fractions of that edge's length.
@@ -201,44 +222,19 @@ struct DeviceFrame<Content: View>: View {
     var orientation: DeviceOrientation?
     @ViewBuilder var content: Content
 
-    static var bezelFraction: CGFloat { 0.035 }
-    private let bezelFraction = DeviceFrame<EmptyView>.bezelFraction
-    private let screenCornerFraction: CGFloat = 0.13
-    /// The metal band around the black bezel, as a fraction of the short side.
-    private let bandFraction: CGFloat = 0.009
-    /// How far side buttons stand out from the band, as a fraction of the short side.
-    private let buttonFraction: CGFloat = 0.011
-
-    static func outerAspectRatio(screenAspectRatio: CGFloat) -> CGFloat {
-        let size = outerSize(screenWidth: 1, screenAspectRatio: screenAspectRatio)
-        return size.width / size.height
-    }
-
-    /// The bezel's size around a screen of the given width.
-    static func outerSize(screenWidth: CGFloat, screenAspectRatio: CGFloat) -> CGSize {
-        let screenHeight = screenWidth / screenAspectRatio
-        let shortSide = min(screenWidth, screenHeight) / (1 - 2 * bezelFraction)
-        let bezel = shortSide * bezelFraction
-        return CGSize(width: screenWidth + 2 * bezel, height: screenHeight + 2 * bezel)
-    }
-
-    private var outerAspectRatio: CGFloat {
-        Self.outerAspectRatio(screenAspectRatio: screenAspectRatio)
-    }
-
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
             let shortSide = min(size.width, size.height)
-            let bezel = shortSide * bezelFraction
-            let band = max(shortSide * bandFraction, 1.5)
-            let screenRadius = shortSide * screenCornerFraction
+            let bezel = shortSide * style.bezelFraction
+            let band = max(shortSide * style.bandFraction, 1.5)
+            let screenRadius = shortSide * style.screenCornerFraction
             let outer = RoundedRectangle(cornerRadius: screenRadius + bezel, style: .continuous)
             let inner = RoundedRectangle(cornerRadius: screenRadius + bezel - band, style: .continuous)
             ZStack {
                 // Drawn first, so only the part standing out of the band shows.
                 ForEach(Array(style.sideButtons.enumerated()), id: \.offset) { _, button in
-                    let rect = buttonRect(button, in: size, thickness: max(shortSide * buttonFraction, 2))
+                    let rect = buttonRect(button, in: size, thickness: max(shortSide * style.buttonFraction, 2))
                     RoundedRectangle(cornerRadius: min(rect.width, rect.height) / 2)
                         .fill(LinearGradient(colors: [Color(white: 0.34), Color(white: 0.2)],
                                              startPoint: .top, endPoint: .bottom))
@@ -259,7 +255,7 @@ struct DeviceFrame<Content: View>: View {
                     .padding(bezel)
             }
         }
-        .aspectRatio(outerAspectRatio, contentMode: .fit)
+        .aspectRatio(style.outerAspectRatio(screenAspectRatio: screenAspectRatio), contentMode: .fit)
     }
 
     /// The button's rectangle in frame coordinates. Positions are given for the upright device

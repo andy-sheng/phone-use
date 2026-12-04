@@ -139,6 +139,10 @@ public struct DeviceWorkspace<Panel: View>: View {
 
     private var selectedPanel: WorkspaceTab? { tabs.first { $0.id == selectedTab } ?? tabs.first }
 
+    private var frameAspectRatio: CGFloat {
+        DeviceFrameStyle(model.selectedDevice).outerAspectRatio(screenAspectRatio: screen.aspectRatio)
+    }
+
     public var body: some View {
         DeviceWorkspaceView(isCompact: isCompact, isResizingWindow: compactWindow.isResizing,
                             showsPanel: showsPanel && !isCompact && selectedPanel?.placement != .window,
@@ -152,8 +156,8 @@ public struct DeviceWorkspace<Panel: View>: View {
         // The toolbar belongs to the whole split view, including while the sidebar collapses.
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .toolbar(removing: isCompact ? .sidebarToggle : nil)
-        .onChange(of: screen.aspectRatio) { _, ratio in
-            compactWindow.fit(screenAspectRatio: ratio, reduceMotion: reduceMotion)
+        .onChange(of: frameAspectRatio) { _, ratio in
+            compactWindow.fit(frameAspectRatio: ratio, reduceMotion: reduceMotion)
         }
         .task {
             model.visibleScreen = screen
@@ -588,7 +592,7 @@ public struct DeviceWorkspace<Panel: View>: View {
 
     private func setCompact(_ compact: Bool) {
         showingLaunch = false
-        compactWindow.setCompact(compact, screenAspectRatio: screen.aspectRatio, reduceMotion: reduceMotion)
+        compactWindow.setCompact(compact, frameAspectRatio: frameAspectRatio, reduceMotion: reduceMotion)
     }
 
     /// Device buttons floating below the screen in two glass capsules, shared by both layouts:

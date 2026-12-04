@@ -64,7 +64,7 @@ struct DeviceStandbyView: View {
     private var deviceArtwork: some View {
         let frame = DeviceFrameStyle(device)
         let ratio: CGFloat = device.isPad ? 3.0 / 4.0 : 393.0 / 852.0
-        let size = DeviceFrame<EmptyView>.outerSize(screenWidth: 170 * ratio, screenAspectRatio: ratio)
+        let size = frame.outerSize(screenWidth: 170 * ratio, screenAspectRatio: ratio)
         return DeviceFrame(screenAspectRatio: ratio, style: frame) {
             LinearGradient(colors: [Color(red: 0.13, green: 0.34, blue: 0.60),
                                     Color(red: 0.25, green: 0.65, blue: 0.77)],

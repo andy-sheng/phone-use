@@ -8,40 +8,57 @@ final class CompactLayoutTests: XCTestCase {
     private let chrome: CGFloat = 52
 
     func testPortraitPhoneFitsSnuglyAndCapsFrameLength() {
-        let ratio: CGFloat = 393.0 / 852.0
-        let stage = CompactLayout.stageSize(screenAspectRatio: ratio,
+        let ratio = DeviceFrameStyle.iPhone.outerAspectRatio(screenAspectRatio: 393.0 / 852.0)
+        let stage = CompactLayout.stageSize(frameAspectRatio: ratio,
                                             available: CGSize(width: 1728, height: 1080), chromeHeight: chrome)
         let frame = frameSize(in: stage)
         XCTAssertEqual(frame.height, CompactLayout.maximumFrameLength, accuracy: 1)
-        XCTAssertEqual(frame.width / frame.height,
-                       DeviceFrame<EmptyView>.outerAspectRatio(screenAspectRatio: ratio), accuracy: 0.01)
+        XCTAssertEqual(frame.width / frame.height, ratio, accuracy: 0.01)
         XCTAssertLessThan(stage.width, 500)
     }
 
     func testRotatingTheDeviceKeepsTheSameBezelThicknessAtActualSize() {
-        let portrait = DeviceFrame<EmptyView>.outerSize(screenWidth: 393, screenAspectRatio: 393.0 / 852)
-        let landscape = DeviceFrame<EmptyView>.outerSize(screenWidth: 852, screenAspectRatio: 852.0 / 393)
+        let portrait = DeviceFrameStyle.iPhone.outerSize(screenWidth: 393, screenAspectRatio: 393.0 / 852)
+        let landscape = DeviceFrameStyle.iPhone.outerSize(screenWidth: 852, screenAspectRatio: 852.0 / 393)
         XCTAssertEqual(portrait.width, landscape.height, accuracy: 0.001)
         XCTAssertEqual(portrait.height, landscape.width, accuracy: 0.001)
         XCTAssertEqual(landscape.width - 852, landscape.height - 393, accuracy: 0.001)
     }
 
+    func testPadFrameKeepsStatusBarVisibleInBothOrientations() throws {
+        for screen in [CGSize(width: 834, height: 1210), CGSize(width: 1210, height: 834)] {
+            let ratio = screen.width / screen.height
+            let size = DeviceFrameStyle.iPad.outerSize(screenWidth: screen.width, screenAspectRatio: ratio)
+            XCTAssertEqual(size.width, screen.width + 92, accuracy: 0.01)
+            XCTAssertEqual(size.height, screen.height + 92, accuracy: 0.01)
+            let frame = DeviceFrame(screenAspectRatio: ratio, style: .iPad) { Color.white }
+                .frame(width: size.width, height: size.height)
+            let image = try XCTUnwrap(ImageRenderer(content: frame).cgImage)
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            // Sample both ends of the status bar, 18 points in and 12 below the screen edge.
+            for x in [46 + 18, Int(size.width) - 46 - 18] {
+                let color = try XCTUnwrap(bitmap.colorAt(x: x, y: 46 + 12)?.usingColorSpace(.sRGB))
+                XCTAssertGreaterThan(color.redComponent, 0.95)
+            }
+        }
+    }
+
     func testSmallScreenKeepsWindowOnScreen() {
         let available = CGSize(width: 1280, height: 700)
-        let stage = CompactLayout.stageSize(screenAspectRatio: 393.0 / 852.0, available: available, chromeHeight: chrome)
+        let ratio = DeviceFrameStyle.iPhone.outerAspectRatio(screenAspectRatio: 393.0 / 852.0)
+        let stage = CompactLayout.stageSize(frameAspectRatio: ratio, available: available, chromeHeight: chrome)
         XCTAssertLessThanOrEqual(stage.height + chrome, available.height * CompactLayout.screenFraction + 1)
         XCTAssertGreaterThanOrEqual(stage.width, CompactLayout.minimumSize.width)
     }
 
     func testLandscapeIsLimitedByWidth() {
-        let ratio: CGFloat = 852.0 / 393.0
+        let ratio = DeviceFrameStyle.iPhone.outerAspectRatio(screenAspectRatio: 852.0 / 393.0)
         let available = CGSize(width: 900, height: 1080)
-        let stage = CompactLayout.stageSize(screenAspectRatio: ratio, available: available, chromeHeight: chrome)
+        let stage = CompactLayout.stageSize(frameAspectRatio: ratio, available: available, chromeHeight: chrome)
         let frame = frameSize(in: stage)
         XCTAssertLessThanOrEqual(stage.width, available.width * CompactLayout.screenFraction + 1)
         XCTAssertLessThanOrEqual(frame.width, CompactLayout.maximumFrameLength + 1)
-        XCTAssertEqual(frame.width / frame.height,
-                       DeviceFrame<EmptyView>.outerAspectRatio(screenAspectRatio: ratio), accuracy: 0.02)
+        XCTAssertEqual(frame.width / frame.height, ratio, accuracy: 0.02)
     }
 
     func testWindowClosesAroundStageAndRestoresFrameWithoutReplacingSurface() async throws {
@@ -68,10 +85,10 @@ final class CompactLayoutTests: XCTestCase {
         let stage = try XCTUnwrap(controller.stage)
         let originalCenter = window.convertToScreen(stage.convert(stage.bounds, to: nil)).midX
         let surface = try XCTUnwrap(layer.superlayer)
-        let ratio: CGFloat = 393.0 / 852.0
+        let ratio = DeviceFrameStyle.iPhone.outerAspectRatio(screenAspectRatio: 393.0 / 852.0)
         for reduceMotion in [false, true] {
             window.appearance = NSAppearance(named: reduceMotion ? .aqua : .darkAqua)
-            controller.setCompact(true, screenAspectRatio: ratio, reduceMotion: reduceMotion)
+            controller.setCompact(true, frameAspectRatio: ratio, reduceMotion: reduceMotion)
             try await waitForResize(controller)
             XCTAssertLessThan(window.frame.width, original.width)
             let visible = try XCTUnwrap(window.screen?.visibleFrame)
@@ -92,7 +109,7 @@ final class CompactLayoutTests: XCTestCase {
                 XCTAssertEqual(window.title, "Test Device")
             }
 
-            controller.setCompact(false, screenAspectRatio: ratio, reduceMotion: reduceMotion)
+            controller.setCompact(false, frameAspectRatio: ratio, reduceMotion: reduceMotion)
             try await waitForResize(controller)
             XCTAssertEqual(window.styleMask.contains(.fullSizeContentView), originalFullSizeContent)
             XCTAssertFalse(window.titlebarAppearsTransparent)
@@ -104,9 +121,9 @@ final class CompactLayoutTests: XCTestCase {
                            originalCenter, accuracy: 2)
         }
 
-        controller.setCompact(true, screenAspectRatio: ratio, reduceMotion: false)
+        controller.setCompact(true, frameAspectRatio: ratio, reduceMotion: false)
         try await Task.sleep(for: .milliseconds(80))
-        controller.setCompact(false, screenAspectRatio: ratio, reduceMotion: false)
+        controller.setCompact(false, frameAspectRatio: ratio, reduceMotion: false)
         try await waitForResize(controller)
         XCTAssertEqual(window.frame, original)
         XCTAssertFalse(controller.isCompact)
