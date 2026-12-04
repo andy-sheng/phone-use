@@ -1,14 +1,15 @@
 import Foundation
 
 enum HostCommand {
-    static func run(_ executable: String, _ arguments: [String], environment: [String: String] = [:]) async throws -> Data {
+    static func run(_ executable: String, _ arguments: [String], environment: [String: String] = [:],
+                    standardInput: FileHandle = .nullDevice) async throws -> Data {
         let process = Process()
         let output = Pipe()
         let errors = Pipe()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
         process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
-        process.standardInput = FileHandle.nullDevice
+        process.standardInput = standardInput
         process.standardOutput = output
         process.standardError = errors
         let finished = ProcessTermination(process)

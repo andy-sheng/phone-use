@@ -274,9 +274,7 @@ struct MCPCommand {
             guard let text = arguments["text"] as? String, !text.isEmpty else {
                 throw ToolFailure(message: "'text' must be a non-empty string.")
             }
-            guard text.count <= 10000, text.allSatisfy({ $0.asciiValue.map { (32...126).contains($0) || $0 == 10 || $0 == 9 } == true }) else {
-                throw ToolFailure(message: "type_text supports at most 10000 US keyboard characters, newline and tab. No text was sent. Use the on-screen input method for Unicode.")
-            }
+            _ = try DeviceTextInput(text)
             action = .typeText(text, try target())
         default: throw ToolFailure(message: "Unknown tool '\(name)'")
         }

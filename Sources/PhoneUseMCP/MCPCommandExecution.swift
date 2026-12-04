@@ -304,7 +304,8 @@ extension MCPCommand {
         default: break
         }
         if case .typeText(let text, _) = action, !selected.isSimulator {
-            guard session.device.osMajorVersion >= 27, text.count <= 500 else {
+            guard session.device.osMajorVersion >= 27, text.count <= 500,
+                  case .keyboard = try DeviceTextInput(text) else {
                 throw ToolFailure(message: "Physical iOS type_text requires iOS 27+ and accepts up to 500 US keyboard characters per call. Use the on-screen keyboard on older devices.")
             }
         }

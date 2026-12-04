@@ -245,8 +245,8 @@ their native portrait coordinate convention. A rotation or fold releases held to
 finishes any active UI recording before changing geometry. Unsupported toolchains hide the
 rotation controls.
 
-`DeviceSession.uiTree`, `activate` and `typeText` provide simulator accessibility and US-keyboard
-input. The AXP translator runs on a serial background queue with bounded callbacks and traversal;
+`DeviceSession.uiTree`, `activate` and `typeText` provide simulator accessibility, US-keyboard input,
+and Unicode input through a verified device clipboard paste. The AXP translator runs on a serial background queue with bounded callbacks and traversal;
 selectors are resolved fresh and ambiguous matches fail. AX frames are UI points, distinct from
 the native portrait screenshot coordinates. Element activation uses AX rather than guessing a
 rotation transform. Text input validates the complete string before activation, releases keys on

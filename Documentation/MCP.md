@@ -115,7 +115,7 @@ PhoneUse 窗口右侧的“界面结构”页签会实时显示同一份 `descri
 | `button` | `button, duration?` | 硬件按钮，可指定按住时长 |
 | `install_app` | `path` 或 `url` | 选择 Mac 上的绝对路径或 HTTP(S) 直链。iOS 真机使用签名 IPA，Android 使用单个 APK。iOS 模拟器使用本地 .app 或顶层包含一个模拟器版 .app 的网络 ZIP。成功后返回目标设备标识、包文件名和 `installed: true`。 |
 | `launch_app` | `bundle_id` | iOS bundle ID 或 Android 包名/activity，启动或重新启动已安装的应用 |
-| `type_text` | `text`，可选元素选择器 | iOS 模拟器及 iOS 27+ 真机 HID 键盘输入；指定选择器时先激活文本框 |
+| `type_text` | `text`，可选元素选择器 | iOS 模拟器支持 Unicode，iOS 27+ 真机支持 US 键盘输入；指定选择器时先激活文本框 |
 
 `connect_device` 等待设备会话打开后返回 `session_connected: true` 和 `preview_requested: true`；
 这不代表已收到视频首帧（`first_frame_verified: false`）。窗口可见时启动预览，后台无窗口时保留请求，
@@ -229,10 +229,11 @@ iOS 上的 `tap` 和 `type_text` 接受以下三者之一：
 选择器不能混用，`tap` 的选择器也不能与坐标或 `duration` 混用。
 当前没有 sim-use 的 `@N`/列表缓存别名，也不承诺 MobileBuildMCP 的 `elementRef` 快照协议兼容。
 
-`type_text` 与 sim-use 的 HID `type` 一样支持 US 键盘字符：英文字母、数字、标点、空格、
-换行和 Tab，模拟器单次最多 10000 字符、真机最多 500 字符。它在当前光标/选区输入，不清空整个文本框，
-并遵循设备当前键盘、输入法及智能标点设置；输入法组合态和候选需要另外确认。
-中文、emoji 等需要在屏幕输入法中输入；整段包含不支持字符时，会在激活文本框或发送任何键之前拒绝。
+`type_text` 在当前光标或选区输入。iOS 模拟器每次接受最多 10000 个 Unicode 码点。
+仅含 US 键盘字符、换行和 Tab 时逐键输入，遵循当前输入法；包含中文、emoji 等字符时，
+会将整段原文写入该模拟器的剪贴板并选择系统编辑菜单中的「粘贴」。请检查输入框内容及可能出现的粘贴确认提示。
+iOS 27+ 真机每次接受最多 500 个 US 键盘字符（含换行和 Tab），其他字符需使用屏幕输入法。
+不支持的输入在激活文本框前拒绝。
 未指定选择器时，应先点击输入框；指定选择器时，目标必须为文本输入控件。
 键盘发送途中出错会释放按键和修饰键，提示先检查已输入的内容，不自动重放整段文字。
 

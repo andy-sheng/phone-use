@@ -126,7 +126,9 @@ final class IOSDeviceConnection: DeviceConnection, Sendable {
     func activate(_ selector: UISelector) async throws { try await channels.uiAction(selector: selector) }
 
     func typeText(_ text: String, target: UISelector?) async throws {
-        _ = try SimulatorKeyboard.keys(for: text)
+        guard text.count <= 500, case .keyboard = try DeviceTextInput(text) else {
+            throw DeviceHubError.capabilityUnavailable("Physical iOS text input accepts up to 500 US keyboard characters")
+        }
         try await channels.uiAction(selector: target, text: text)
     }
 

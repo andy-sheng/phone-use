@@ -114,15 +114,19 @@ public struct DeviceKeystroke: Encodable, Equatable, Sendable {
     }
 }
 
-/// Validate the entire string before focusing the target field.
-enum SimulatorKeyboard {
-    static func keys(for text: String) throws -> [DeviceKeystroke] {
-        guard text.count <= 10000 else { throw DeviceHubError.serviceFailed("Text is limited to 10000 characters per call") }
-        return try text.map { character in
-            guard let key = DeviceKeystroke(character: character) else {
-                throw DeviceHubError.capabilityUnavailable("Text contains characters unsupported by HID typing. Use US keyboard characters, or enter Unicode using the on-screen input method. No text was sent")
-            }
-            return key
+/// Choose a single delivery method before touching the field. Mixed text must arrive in one paste.
+public enum DeviceTextInput {
+    case keyboard([DeviceKeystroke])
+    case paste(String)
+
+    public init(_ text: String) throws {
+        guard !text.isEmpty, text.unicodeScalars.count <= 10_000 else {
+            throw DeviceHubError.serviceFailed("Text must contain 1–10000 Unicode code points per call")
         }
+        guard text.unicodeScalars.allSatisfy({ $0.properties.generalCategory != .control || $0 == "\n" || $0 == "\t" }) else {
+            throw DeviceHubError.serviceFailed("Unsupported control character in text. Only newline and tab are accepted")
+        }
+        let keys = text.compactMap(DeviceKeystroke.init(character:))
+        self = keys.count == text.count ? .keyboard(keys) : .paste(text)
     }
 }

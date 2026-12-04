@@ -64,6 +64,8 @@ actor SimulatorDeviceConnection: DeviceConnection {
     private var hid: AnyObject?
     private var modernInput: SimulatorHIDChannel?
     private var vendorInput: SimulatorHIDChannel?
+    private var pasteLabels: Set<String>?
+    private var isTypingText = false
     private var isChangingGeometry = false
     private var heldPoint: CGPoint?
     private var lastMove = ContinuousClock.now
@@ -246,14 +248,81 @@ actor SimulatorDeviceConnection: DeviceConnection {
     }
 
     func typeText(_ text: String, target: UISelector?) async throws {
-        let keys = try SimulatorKeyboard.keys(for: text)
-        guard !keys.isEmpty else { return }
+        let input = try DeviceTextInput(text)
+        guard !isTypingText else { throw DeviceHubError.serviceFailed("Another text input is in progress on this simulator") }
+        isTypingText = true
+        defer { isTypingText = false }
         guard modernInput != nil || bridge.keyboardMessage != nil else { throw DeviceHubError.capabilityUnavailable("Simulator keyboard input in this Xcode") }
         if let target {
             _ = try await bridge.accessibility(identifier, target: target, focus: true)
             try await Task.sleep(for: .milliseconds(150))
         }
-        try await sendKeystrokes(keys)
+        switch input {
+        case .keyboard(let keys):
+            try await sendKeystrokes(keys)
+        case .paste(let string):
+            try await stagePasteboard(string)
+            try await pasteFromEditMenu()
+        }
+    }
+
+    private func pasteFromEditMenu() async throws {
+        // Some runtimes expose the native action only by its localized title.
+        if pasteLabels == nil {
+            let root = try await SimulatorTools.simctl(["getenv", identifier, "SIMULATOR_ROOT"],
+                                                      developerDirectory: bridge.developerDirectory)
+            let kit = URL(fileURLWithPath: root).appendingPathComponent("System/Library/PrivateFrameworks/UIKitCore.framework")
+            var labels: Set<String> = ["Paste"]
+            for locale in Bundle(url: kit)?.localizations ?? [] {
+                if let strings = Bundle(url: kit.appendingPathComponent("\(locale).lproj")) {
+                    labels.insert(strings.localizedString(forKey: "Paste", value: "Paste", table: nil))
+                }
+            }
+            pasteLabels = labels
+        }
+        func isPaste(_ item: UIElement) -> Bool {
+            guard item.type == "Button" || item.type == "MenuItem" else { return false }
+            return item.id == "paste:" || item.id == "com.apple.menu.paste" || pasteLabels?.contains(item.label ?? "") == true
+        }
+        // Never activate an app's own similarly named button when the edit menu fails to open.
+        let existing = try await uiTree().elements.filter(isPaste)
+        try await sendKeystrokes([DeviceKeystroke(code: 101, shift: false)]) // USB HID Keyboard Application (context menu).
+        let deadline = ContinuousClock.now + .seconds(2)
+        repeat {
+            let candidates = try await uiTree().elements.filter(isPaste)
+            if candidates.count == 1, let item = candidates.first,
+               !existing.contains(where: { $0.type == item.type && $0.id == item.id && $0.label == item.label }) {
+                let selector = try UISelector(id: item.id, label: item.id == nil ? item.label : nil, elementType: item.type)
+                try await activate(selector)
+                return
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        } while ContinuousClock.now < deadline
+        throw DeviceHubError.serviceFailed("No unique Paste action appeared. Focus an editable field and inspect its edit menu")
+    }
+
+    private func stagePasteboard(_ text: String) async throws {
+        let environment = ["DEVELOPER_DIR": bridge.developerDirectory]
+        let coreDevice = ["devicectl", "device", "pasteboard"]
+        let device = ["--device", identifier, "--quiet", "--timeout", "5"]
+        let supportsCoreDevice = (try? await HostCommand.run("/usr/bin/xcrun", coreDevice + ["info"] + device,
+                                                             environment: environment)) != nil
+        try Task.checkCancellation()
+        let copy = supportsCoreDevice ? coreDevice + ["copy"] + device : ["simctl", "pbcopy", identifier]
+        let read = supportsCoreDevice ? coreDevice + ["paste", "--type", "public.utf8-plain-text"] + device
+                                      : ["simctl", "pbpaste", identifier]
+        // Anonymous stdin keeps text out of process arguments and has no pipe buffer limit.
+        guard let file = tmpfile() else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        defer { fclose(file) }
+        let handle = FileHandle(fileDescriptor: fileno(file), closeOnDealloc: false)
+        let data = Data(text.utf8)
+        try handle.write(contentsOf: data)
+        try handle.seek(toOffset: 0)
+        _ = try await HostCommand.run("/usr/bin/xcrun", copy, environment: environment, standardInput: handle)
+        let staged = try await HostCommand.run("/usr/bin/xcrun", read, environment: environment)
+        guard staged == data else {
+            throw DeviceHubError.serviceFailed("Simulator clipboard verification failed. No paste action was sent")
+        }
     }
 
     func sendKeystrokes(_ keys: [DeviceKeystroke]) async throws {

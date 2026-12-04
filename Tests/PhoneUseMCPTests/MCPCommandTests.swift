@@ -258,7 +258,8 @@ final class MCPCommandTests: XCTestCase {
             ("long_press", ["x": 2, "y": 20, "duration_ms": 1.5]),
             ("gesture", ["preset": "pinch-in"]),
             ("swipe", ["start_x": 2, "start_y": 20, "to_x": 10, "to_y": 100]),
-            ("type_text", ["text": "abc中文"]), ("type_text", ["text": ""]),
+            ("type_text", ["text": "abc\u{0000}中文"]),
+            ("type_text", ["text": String(repeating: "中", count: 10_001)]), ("type_text", ["text": ""]),
         ]
         for (tool, args) in invalid {
             let reply = await MCPServer.handle(request(tool, args), prepare: { XCTFail("must validate first") }, access: access(session))
@@ -395,9 +396,9 @@ final class MCPCommandTests: XCTestCase {
         _ = try await result("gesture", ["preset": "scroll-up"], session: session)
         _ = try await result("gesture", ["preset": "swipe-from-bottom-edge"], session: session)
         _ = try await result("tap", ["id": "save"], session: session)
-        _ = try await result("type_text", ["text": "Hello!", "id": "name"], session: session)
+        _ = try await result("type_text", ["text": "Hello 中文🎾!", "id": "name"], session: session)
         _ = try await result("snapshot_ui", [:], session: session)
-        XCTAssertEqual(session.calls, ["swipe 0.5,0.8 0.5,0.2 0.5 seconds", "swipe 0.5,1.0 0.5,0.3 0.3 seconds", "activate save", "type Hello! name", "tree"])
+        XCTAssertEqual(session.calls, ["swipe 0.5,0.8 0.5,0.2 0.5 seconds", "swipe 0.5,1.0 0.5,0.3 0.3 seconds", "activate save", "type Hello 中文🎾! name", "tree"])
     }
 
     func testPhysicalIOSRoutesHierarchyAndSelectorsAndReportsConditionalCapabilities() async throws {
@@ -426,6 +427,9 @@ final class MCPCommandTests: XCTestCase {
         let invalid = try await result("type_text", ["text": String(repeating: "a", count: 501), "id": "field"], session: session)
         XCTAssertEqual(invalid["isError"] as? Bool, true)
         XCTAssertTrue(session.calls.isEmpty, "Length must fail before selector activation")
+        let unicode = try await result("type_text", ["text": "a中文", "id": "field"], session: session)
+        XCTAssertEqual(unicode["isError"] as? Bool, true)
+        XCTAssertTrue(session.calls.isEmpty)
         let valid = try await result("type_text", ["text": "42", "id": "field"], session: session)
         XCTAssertNil(valid["isError"])
         XCTAssertEqual(session.calls, ["type 42 field"])

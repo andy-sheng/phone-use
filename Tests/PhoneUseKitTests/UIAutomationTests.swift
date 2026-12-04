@@ -18,17 +18,20 @@ final class UIAutomationTests: XCTestCase {
         XCTAssertThrowsError(try UISelector(elementType: "Button"))
     }
 
-    func testKeyboardMapsUSCharactersAndRejectsTheWholeUnsupportedString() throws {
+    func testTextInputMapsUSKeysAndPastesMixedUnicodeAsOneString() throws {
         let text = "aA1!zZ0)[]{}\\|;'\":`~,<.>/? =+-_\n\t"
-        let keys = try SimulatorKeyboard.keys(for: text)
+        guard case .keyboard(let keys) = try DeviceTextInput(text) else { return XCTFail("Expected HID typing") }
         XCTAssertEqual(keys.count, text.count)
         XCTAssertEqual(keys[0], .init(code: 4, shift: false))
         XCTAssertEqual(keys[1], .init(code: 4, shift: true))
         XCTAssertEqual(keys[3], .init(code: 30, shift: true))
         XCTAssertEqual(keys.suffix(2).map(\.code), [40, 43])
-        XCTAssertThrowsError(try SimulatorKeyboard.keys(for: "valid prefix 中文"))
-        XCTAssertThrowsError(try SimulatorKeyboard.keys(for: "emoji 🎾"))
-        XCTAssertThrowsError(try SimulatorKeyboard.keys(for: String(repeating: "a", count: 10001)))
+        let mixed = "abc 中文🎾👩🏽‍💻\n\t!"
+        guard case .paste(let payload) = try DeviceTextInput(mixed) else { return XCTFail("Expected one paste") }
+        XCTAssertEqual(Array(payload.utf8), Array(mixed.utf8))
+        XCTAssertThrowsError(try DeviceTextInput("prefix\u{0000}中文"))
+        XCTAssertNoThrow(try DeviceTextInput(String(repeating: "中", count: 10_000)))
+        XCTAssertThrowsError(try DeviceTextInput(String(repeating: "a", count: 10_001)))
     }
 
     func testPhysicalTreeDecodesUnknownGeometryAndEnabledStateWithoutFabricatingValues() throws {
@@ -63,6 +66,33 @@ final class UIAutomationTests: XCTestCase {
         XCTAssertTrue(tree.elements.contains { $0.type == "Button" || $0.type == "TextField" })
         let output = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".build/simulator-ui-outline.txt")
         try tree.outline.write(to: output, atomically: true, encoding: .utf8)
+    }
+
+    /// Run with Settings open at its root and an empty search field on a test simulator.
+    func testLiveSimulatorUnicodeTextInput() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["PHONEUSE_LIVE_UI_ACTIONS"] == "1", let udid = environment["DEVICEHUB_SIMULATOR_UDID"] else {
+            throw XCTSkip("Opt in on a Settings test simulator")
+        }
+        let device = try JSONDecoder().decode(DeviceSummary.self, from: JSONSerialization.data(withJSONObject: [
+            "udid": "simulator:\(udid)", "platform": "ios", "connection": "simulator",
+            "name": "Text input test", "state": "ready", "session": "closed",
+        ]))
+        let (connection, _) = try await SimulatorDeviceConnection.open(device)
+        let tree = try await connection.uiTree()
+        let field = try XCTUnwrap(tree.elements.first { ["TextField", "SearchField"].contains($0.type) && $0.label != nil })
+        let text = "今天 10:30 🎾"
+        do {
+            try await connection.typeText(text, target: UISelector(label: field.label, elementType: field.type))
+        } catch {
+            let outline = try await connection.uiTree().outline
+            XCTFail("\(error)\n\(outline)")
+            return
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        let result = try await connection.uiTree()
+        XCTAssertTrue(result.elements.contains { $0.type == field.type && $0.value == text }, result.outline)
+        await connection.close()
     }
 
     /// Explicitly opt in to input; never runs during the ordinary regression suite.
