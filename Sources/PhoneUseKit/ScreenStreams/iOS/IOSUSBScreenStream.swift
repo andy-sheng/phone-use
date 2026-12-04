@@ -46,6 +46,8 @@ final class USBScreenStream: ScreenStream {
     private let recordingSink = ScreenRecordingSink()
     private var recordingAvailable = false
     var canRecord: Bool { recordingAvailable }
+    /// CoreMediaIO delivers upright frames that turn with the foreground interface.
+    var presentsInterfaceOrientation: Bool { true }
     func copyFrame() -> CGImage? { recordingSink.frameCapture.copyFrame() }
     func copyPixelBuffer() -> CVPixelBuffer? { recordingSink.frameCapture.copyPixelBuffer() }
 

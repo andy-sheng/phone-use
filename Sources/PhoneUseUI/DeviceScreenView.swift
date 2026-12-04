@@ -82,6 +82,7 @@ struct DeviceScreenView: View {
             ScreenSurface(
                 screenLayer: stream.layer,
                 orientation: screen.previewOrientation,
+                layerOrientation: screen.streamRotation,
                 acceptsInput: allowsInput && screen.streamError == nil && !screen.isReconnecting && !screen.isChangingGeometry,
                 onTouch: { phase, point in screen.touch(phase, at: point) },
                 onKey: screen.sendKeystroke, onKeyboardBlur: screen.discardPendingKeystrokes

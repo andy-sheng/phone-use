@@ -26,6 +26,7 @@ from pymobiledevice3.services.mobile_image_mounter import auto_mount
 
 from devicehubd import protocol
 from devicehubd.app_icons import AppIcons
+from devicehubd.ios_orientation import InterfaceOrientation
 from devicehubd.app_install import install_ipa, package_file
 from devicehubd.ios_ui import IOSUI, selector_from
 from devicehubd.keyboard import preview_keys
@@ -108,6 +109,7 @@ class Worker:
         self._sandbox_mounts: SandboxMounts | None = None
         self._web_inspector: DeviceWebInspector | None = None
         self._app_icons: AppIcons | None = None
+        self._orientation: InterfaceOrientation | None = None
 
     async def emit(self, message: dict[str, Any]) -> None:
         async with self._out_lock:
@@ -376,6 +378,10 @@ class Worker:
                 if self._app_icons is None:
                     self._app_icons = AppIcons(self.rsd)
                 result = await self._app_icons.get(params.get("bundleID"), params.get("version", ""))
+            elif method == "interfaceOrientation":
+                if self._orientation is None:
+                    self._orientation = InterfaceOrientation(self.rsd)
+                result = await self._orientation.get()
             elif method == "sandboxMounts":
                 result = {"mounts": self._sandbox_mounts.snapshot() if self._sandbox_mounts else []}
             elif method == "unmountSandbox":
@@ -422,6 +428,8 @@ class Worker:
             await asyncio.sleep(1)
 
     async def close(self) -> None:
+        if self._orientation:
+            await self._orientation.close()
         if self._traffic:
             await self._traffic.close()
         if self._network_condition:

@@ -11,17 +11,56 @@ final class IOSDeviceConnection: DeviceConnection, Sendable {
                                        dropsPendingOnClose: false)
     private let channels: ServiceChannels
 
-    private let orientation = OSAllocatedUnfairLock<DeviceOrientation?>(initialState: nil)
-    var previewOrientation: DeviceOrientation? { orientation.withLock { $0 } }
+    private struct OrientationState {
+        var preview: DeviceOrientation?
+        /// Xcode can read and simulate the physical pose, which the rotation controls use.
+        var canRotate = false
+        /// SpringBoard reports the foreground interface orientation.
+        var followsInterface = false
+    }
+
+    private let orientation = OSAllocatedUnfairLock(initialState: OrientationState())
+    /// The foreground interface orientation. It differs from the physical pose while the device
+    /// is held sideways in an app or screen that stays portrait. Falls back to the pose.
+    var previewOrientation: DeviceOrientation? { orientation.withLock { $0.preview } }
+    var canRotate: Bool { orientation.withLock { $0.canRotate } }
 
     func readOrientation(deviceID: String) async {
-        let value = try? await DeviceOrientation.read(deviceID: deviceID)
-        orientation.withLock { $0 = value }
+        async let pose = try? DeviceOrientation.read(deviceID: deviceID)
+        let interface = try? await channels.interfaceOrientation()
+        let physical = await pose
+        orientation.withLock {
+            $0 = OrientationState(preview: interface ?? physical, canRotate: physical != nil,
+                                  followsInterface: interface != nil)
+        }
+    }
+
+    /// Returns whether the interface orientation changed.
+    @discardableResult
+    func refreshInterfaceOrientation() async -> Bool {
+        guard orientation.withLock({ $0.followsInterface }),
+              let interface = try? await channels.interfaceOrientation() else { return false }
+        return orientation.withLock { state in
+            defer { state.preview = interface }
+            return state.preview != interface
+        }
     }
 
     func rotate(_ direction: DeviceRotationDirection, deviceID: String) async throws {
-        let value = try await DeviceOrientation.rotate(direction, deviceID: deviceID)
-        orientation.withLock { $0 = value }
+        let pose = try await DeviceOrientation.rotate(direction, deviceID: deviceID)
+        guard orientation.withLock({ $0.followsInterface }) else {
+            orientation.withLock { $0.preview = pose }
+            return
+        }
+        // The foreground app turns after the pose changes, or stays put when it does not support it.
+        var interface: DeviceOrientation?
+        for _ in 0..<8 {
+            try await Task.sleep(for: .milliseconds(200))
+            interface = try? await channels.interfaceOrientation()
+            if interface == pose { break }
+        }
+        let result = interface ?? pose
+        orientation.withLock { $0.preview = result }
     }
 
     init(channels: ServiceChannels) {
@@ -185,6 +224,10 @@ actor ServiceChannels {
         } else {
             try await connection(for: DeviceService.universalHID).send(message)
         }
+    }
+
+    func interfaceOrientation() async throws -> DeviceOrientation {
+        try await daemon.iosInterfaceOrientation(udid)
     }
 
     func uiTree() async throws -> UITree { try await daemon.iosUITree(udid) }

@@ -1035,6 +1035,10 @@ class Supervisor:
                 method in {"mountSandbox", "sandboxMounts", "unmountSandbox"} and
                 isinstance(udid, str) and udid.startswith("android:")):
             return await self.android_files(method, params)
+        if method == "interfaceOrientation":
+            self._ios_record(udid)
+            worker = await self._worker(udid)
+            return await worker.call(method, {}, timeout=10)
         if method in {"mountSandbox", "sandboxMounts", "unmountSandbox", "appIcon"}:
             self._ios_record(udid)
             worker = await self._worker(udid) if method in {"mountSandbox", "appIcon"} else self.workers.get(udid or "")

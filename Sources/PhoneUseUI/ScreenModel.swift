@@ -32,6 +32,12 @@ public final class ScreenModel: ObservableObject {
     @Published private(set) var frameOrientation: DeviceOrientation?
     @Published private(set) var rotationTurns = 0
 
+    /// The turn the preview applies to stream frames. Streams that already follow the
+    /// interface orientation are shown as delivered.
+    var streamRotation: DeviceOrientation {
+        stream?.presentsInterfaceOrientation == true ? .portrait : previewOrientation
+    }
+
     private var session: DeviceSession?
     private var settings: DeviceSettings?
     private var recording: (any ScreenRecordingSession)?
@@ -40,6 +46,7 @@ public final class ScreenModel: ObservableObject {
     private var requestedSimulatorStartID: String?
     private var manualTouch: (session: DeviceSession, point: CGPoint)?
     private var runGeneration = UUID()
+    private var geometryChangeCount = 0
     private var lockReadGeneration = 0
     private var lastPublishedLockRead = 0
     private let prepareSession: @MainActor (DeviceSummary) async -> Void
@@ -217,6 +224,16 @@ public final class ScreenModel: ObservableObject {
         while isCurrentRequest(device.id, generation: generation), let stream = self.stream {
             try? await Task.sleep(for: .seconds(stream.kind == .screenshots ? 5 : 1))
             guard isCurrentRequest(device.id, generation: generation) else { break }
+            // Frame callbacks may publish the new pose first, so compare with the pose before the read.
+            let previous = frameOrientation, geometryChanges = geometryChangeCount
+            if !isChangingGeometry, await session.refreshPreviewOrientation(),
+               isCurrentRequest(device.id, generation: generation), !isChangingGeometry,
+               geometryChanges == geometryChangeCount,
+               let previous, let next = session.frameOrientation, next != previous {
+                // The foreground app turned on its own, for example when the device was turned.
+                rotationTurns += previous.quarterTurns(to: next, preferring: .right)
+            }
+            guard isCurrentRequest(device.id, generation: generation) else { break }
             if !isChangingGeometry { updateDisplay(session) }
             if let recording, !recording.isRunning { finishRecording() }
             guard stream.recoveryPolicy == .retryVideo, isCurrentRequest(device.id, generation: generation),
@@ -347,6 +364,7 @@ public final class ScreenModel: ObservableObject {
         let generation = runGeneration
         releaseManualTouch()
         isChangingGeometry = true
+        geometryChangeCount += 1
         defer { if runGeneration == generation { isChangingGeometry = false } }
         await finishRecording()?.value
         guard runGeneration == generation else { throw DeviceHubError.connectionClosed }

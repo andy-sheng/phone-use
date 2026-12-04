@@ -265,6 +265,16 @@ public actor DaemonClient {
         try await callIgnoringResult("unmountSandbox", ["udid": udid, "token": token])
     }
 
+    /// The foreground interface orientation reported by SpringBoard, not the physical pose.
+    func iosInterfaceOrientation(_ udid: String) async throws -> DeviceOrientation {
+        struct Reply: Decodable { let orientation: String }
+        let reply = try await call("interfaceOrientation", ["udid": udid], as: Reply.self)
+        guard let orientation = DeviceOrientation(rawValue: reply.orientation) else {
+            throw DeviceHubError.serviceFailed("Unknown interface orientation \(reply.orientation)")
+        }
+        return orientation
+    }
+
     func iosUITree(_ udid: String) async throws -> UITree {
         try await call("describeUI", ["udid": udid], as: UITree.self)
     }

@@ -340,9 +340,14 @@ This provides screen controls, not DeviceHub's 3D chassis animation. `DEVICEHUB_
 enables the integration test that exercises all three postures on a booted Duo.
 
 On physical iPhones and iPads, the native preview enables the same rotation controls when
-Xcode can read the connected device’s orientation. A left or right turn uses the orientation
-reported by `devicectl device orientation rotate`. The preview, bezel and saved UI screenshot
-turn together, and manual gestures map back to the device’s native touch coordinates.
+Xcode can read the connected device’s orientation. The preview follows SpringBoard’s foreground
+interface orientation rather than the physical pose, so a device held sideways in an app that stays
+portrait is still shown upright; while open it polls this orientation, and after a left or right
+turn through `devicectl device orientation rotate` it waits briefly for the app to follow. Only when
+SpringBoard does not answer does it fall back to the reported pose. USB screen capture already
+delivers upright frames that turn with the interface, so only native-orientation streams are
+rotated. The bezel and saved UI screenshot turn together, and manual gestures map back to the
+device’s native touch coordinates.
 
 ## ADB selection
 

@@ -21,7 +21,9 @@ public final class DeviceSession: @unchecked Sendable {
     }
 
     public var canFold: Bool { (connection as? SimulatorDeviceConnection)?.canFold == true }
-    /// Physical iOS streams and input use native coordinates. The UI applies this rotation to both.
+    /// Physical iOS input and screenshots use native coordinates; this is the foreground interface
+    /// orientation that maps them to the upright preview. Streams that already deliver upright
+    /// frames report `presentsInterfaceOrientation` and are not rotated again.
     public var previewOrientation: DeviceOrientation {
         (connection as? IOSDeviceConnection)?.previewOrientation ?? .portrait
     }
@@ -37,9 +39,14 @@ public final class DeviceSession: @unchecked Sendable {
         await (connection as? IOSDeviceConnection)?.readOrientation(deviceID: device.deviceIdentifier)
     }
 
+    /// Follows the foreground app on physical iOS. Returns whether the orientation changed.
+    public func refreshPreviewOrientation() async -> Bool {
+        await (connection as? IOSDeviceConnection)?.refreshInterfaceOrientation() ?? false
+    }
+
     public var canRotate: Bool {
         (connection as? SimulatorDeviceConnection)?.canRotate == true ||
-            (connection as? IOSDeviceConnection)?.previewOrientation != nil ||
+            (connection as? IOSDeviceConnection)?.canRotate == true ||
             (connection as? AndroidDeviceConnection)?.display.geometryID != nil
     }
 

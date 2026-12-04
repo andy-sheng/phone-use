@@ -35,6 +35,9 @@ public protocol ScreenStream: AnyObject {
     /// Retains the latest decoded pixels, avoiding a CPU image copy for video encoders.
     /// Never modify the returned buffer. Streams without pixel-buffer output return nil.
     func copyPixelBuffer() -> CVPixelBuffer?
+    /// Whether frames already follow the device's interface orientation, such as USB screen
+    /// capture of a physical iPhone. Other streams deliver the native portrait framebuffer.
+    var presentsInterfaceOrientation: Bool { get }
 }
 
 public extension ScreenStream {
@@ -43,6 +46,7 @@ public extension ScreenStream {
     var recoveryPolicy: ScreenStreamRecoveryPolicy { .none }
     var statusMessage: String? { nil }
     var canRecord: Bool { false }
+    var presentsInterfaceOrientation: Bool { false }
     func startRecording(to destination: URL) throws -> any ScreenRecordingSession {
         throw DeviceHubError.capabilityUnavailable("Recording this screen stream")
     }

@@ -13,6 +13,7 @@ final class InputCaptureTests: XCTestCase {
         let native = CGSize(width: 180, height: 390)
         for orientation in DeviceOrientation.allCases {
             surface.orientation = orientation
+            surface.layerOrientation = orientation
             surface.setFrameSize(orientation.isLandscape ? CGSize(width: native.height, height: native.width) : native)
             surface.layoutSubtreeIfNeeded()
             XCTAssertEqual(video.bounds.size, native)
@@ -25,6 +26,20 @@ final class InputCaptureTests: XCTestCase {
                     XCTAssertEqual(nativePixel.y, touch.y * native.height, accuracy: 0.001)
                 }
             }
+        }
+    }
+
+    func testUprightStreamFramesFillTheSurfaceWithoutTurning() throws {
+        // USB capture of a physical iPhone already delivers landscape frames in a landscape app.
+        let surface = ScreenSurface.SurfaceNSView(frame: NSRect(x: 0, y: 0, width: 390, height: 180))
+        let video = CALayer()
+        surface.hostedLayer = video
+        for orientation in [DeviceOrientation.landscapeLeft, .landscapeRight] {
+            surface.orientation = orientation
+            surface.layerOrientation = .portrait
+            surface.layoutSubtreeIfNeeded()
+            XCTAssertEqual(video.bounds.size, surface.bounds.size)
+            XCTAssertEqual(video.affineTransform(), .identity)
         }
     }
 

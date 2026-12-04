@@ -7,6 +7,8 @@ import SwiftUI
 struct ScreenSurface: NSViewRepresentable {
     let screenLayer: CALayer
     var orientation = DeviceOrientation.portrait
+    /// The turn applied to the layer; portrait when the stream already presents upright frames.
+    var layerOrientation = DeviceOrientation.portrait
     var acceptsInput = true
     let onTouch: (TouchPhase, CGPoint) -> Void
     var onKey: ((DeviceKeystroke) -> Void)?
@@ -33,6 +35,7 @@ struct ScreenSurface: NSViewRepresentable {
 
     private func update(_ view: SurfaceNSView) {
         view.orientation = orientation
+        view.layerOrientation = layerOrientation
         view.hostedLayer = screenLayer
         view.acceptsInput = acceptsInput
         view.onTouch = onTouch
@@ -100,6 +103,10 @@ struct ScreenSurface: NSViewRepresentable {
             }
         }
 
+        var layerOrientation = DeviceOrientation.portrait {
+            didSet { if layerOrientation != oldValue { needsLayout = true } }
+        }
+
         var hostedLayer: CALayer? {
             didSet {
                 guard hostedLayer !== oldValue else { return }
@@ -146,11 +153,11 @@ struct ScreenSurface: NSViewRepresentable {
             guard let hostedLayer, hostedLayer.superlayer === layer else { return }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            hostedLayer.bounds = CGRect(origin: .zero, size: orientation.isLandscape
+            hostedLayer.bounds = CGRect(origin: .zero, size: layerOrientation.isLandscape
                 ? CGSize(width: bounds.height, height: bounds.width) : bounds.size)
             hostedLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
             // The backing layer of this flipped NSView has a downward Y axis.
-            hostedLayer.setAffineTransform(CGAffineTransform(rotationAngle: orientation.radians))
+            hostedLayer.setAffineTransform(CGAffineTransform(rotationAngle: layerOrientation.radians))
             CATransaction.commit()
         }
 
