@@ -28,22 +28,13 @@ PhoneUseKit 的共享设备会话执行；无需另装 sim-use、idb、XcodeBuil
 4. 操作后再次读取 UI 树或截图验证。返回 `input_sent: true` 仅表示输入已发送，
    `ui_change_verified` 仍为 `false`，不表示页面或字段已经按预期变化。
 
-### 设备占用
+### Agent 活动提示
 
-每个 agent 对一台设备的第一次调用（包括 `select_device`）会占用这台设备，之后其他 agent 针对它的调用都会报错，
-错误信息说明占用者，且不会把操作发到设备上。`list_devices` 的每一行用 `occupied_by` 给出占用者名称和工作目录，
-`occupied_by_you` 表示是否为调用方自己。占用者名称取自 MCP 客户端 `initialize` 时的 `clientInfo`。
-PhoneUse 侧栏和设备画面顶部会显示正在使用设备的 agent。
+多个 agent 可以同时使用同一台设备，手动操作也可以随时进行。侧栏和设备画面显示正在执行调用的 agent；多个调用重叠时，优先显示其中最近开始的一个。全部调用结束后，提示显示最后完成操作的 agent，空闲 5 分钟后自动隐藏。
 
-占用在以下任一情况下解除，避免占用标识残留导致设备一直不可用：
+`list_devices` 的 `occupied_by` 给出提示中的 agent 名称和工作目录，`occupied_by_you` 表示是否为当前调用方。名称来自 MCP 客户端初始化时的 `clientInfo`。查询列表不会改变提示。
 
-- agent 调用 `release_device`；
-- agent 与 PhoneUse 的 MCP 连接断开（agent 或 `phone-use-mcp` 退出）；
-- `phone-use-mcp` 进程或启动它的 agent 进程已不存在，或 `phone-use-mcp` 已被 launchd 接管；
-- 5 分钟内没有新的调用，且没有仍在执行的调用；
-- 用户在 PhoneUse 中点击"释放"，或在侧栏右键菜单中让该 agent 停止使用。
-
-释放后，原 agent 的下一次调用会重新占用空闲设备。占用只针对 MCP 调用；PhoneUse 界面中的操作和命令行 `phone-use` 不受限制。
+`release_device` 可清除调用方的活动记录。连接关闭或相关进程退出时也会清除。用户可在设备画面或侧栏右键菜单中清除使用提示，正在进行的操作会继续。
 
 ### 引导模型打开实时控制页
 
@@ -106,7 +97,7 @@ PhoneUse 窗口右侧的“界面结构”页签会实时显示同一份 `descri
 | `list_devices` | 无 | 列出 iOS / Android 真机以及运行中或此前启动过的 iOS 模拟器，返回设备状态和能力 |
 | `select_device` | `device` | 切换 PhoneUse 界面选中设备，不建立连接 |
 | `connect_device` | `device?` | 连接设备、请求原生界面预览，并自动校验 Web 地址，返回浏览器下一步 |
-| `release_device` | `device?` | 解除调用方对设备的占用，不断开或改动设备；其他 agent 占用的设备会报错 |
+| `release_device` | `device?` | 清除调用方的活动记录；没有自己的记录时返回 `released: false` |
 | `unlock_device` | `device?` | 使用 PhoneUse 为该设备保存的数字密码解锁，返回 `status` 和 `unlock_verified` |
 | `get_web_preview` | `device?`, `port?: 8765` | 检查已运行的本地 Web 服务，返回匹配设备的控制页地址 |
 | `list_web_pages` | `device?` | 枚举 iPhone / iPad 真机上可检查的 Safari 标签页和 App WebView，返回标题、URL 和 `page_id` |

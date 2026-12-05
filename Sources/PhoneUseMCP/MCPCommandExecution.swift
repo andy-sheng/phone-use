@@ -136,8 +136,8 @@ extension MCPCommand {
         if case .selectDevice = action {
             let selected = try Self.resolve(device, in: devices, requiresReady: false)
             guard let workspace else { throw ToolFailure(message: "Device selection requires the PhoneUse app host.") }
-            try caller?.begin(selected)
-            defer { caller?.end(selected) }
+            let activity = caller?.begin(selected)
+            defer { activity?.end() }
             try await workspace.select(selected)
             return ["content": [mcpText("Selected \(selected.name). Call connect_device to connect.")],
                     "structuredContent": ["device": selected.udid, "selected": true, "state": selected.state.rawValue]]
@@ -145,16 +145,9 @@ extension MCPCommand {
         if case .releaseDevice = action {
             let target = try Self.resolve(query, in: devices, requiresReady: false)
             guard let caller else { throw ToolFailure(message: "Device claims require the PhoneUse app host.") }
-            switch caller.claims.release(target.id, for: caller.connection) {
-            case .released:
-                return ["content": [mcpText("Released \(target.name). Other agents can use it now.")],
-                        "structuredContent": ["device": target.udid, "released": true]]
-            case .notClaimed:
-                return ["content": [mcpText("\(target.name) was not claimed by this agent.")],
-                        "structuredContent": ["device": target.udid, "released": false]]
-            case .claimedByOther(let occupant):
-                throw ToolFailure(message: "\(target.name) is claimed by another agent (\(occupant.name)); only that agent or the user can release it.")
-            }
+            let cleared = caller.claims.release(target.id, for: caller.connection)
+            let message = cleared ? "Cleared your activity on \(target.name)." : "No activity to clear for this agent on \(target.name)."
+            return ["content": [mcpText(message)], "structuredContent": ["device": target.udid, "released": cleared]]
         }
         let management: MCPManagement?
         if case .management(let op, _, _) = action { management = op } else { management = nil }
@@ -164,24 +157,17 @@ extension MCPCommand {
                 throw ToolFailure(message: "Pass the exact target device identifier from list_devices.")
             }
         }
-        try caller?.begin(selected)
-        let result: [String: Any]
-        do {
-            result = try await perform(selected: selected, access: access, workspace: workspace)
-        } catch {
-            caller?.end(selected)
-            throw error
-        }
-        caller?.end(selected)
+        let activity = caller?.begin(selected)
+        var destination: String?
+        defer { activity?.end(movingTo: destination) }
+        let result = try await perform(selected: selected, access: access, workspace: workspace)
         if let caller, let management {
             switch management {
             case .remove, .deleteSnapshot:
-                _ = caller.claims.release(selected.id, for: caller.connection)
+                caller.claims.release(selected.id)
             default:
                 // Resuming or hibernating a simulator gives it a new identifier.
-                if let moved = (result["structuredContent"] as? [String: Any])?["device"] as? String {
-                    caller.claims.move(selected.id, to: moved, for: caller.connection)
-                }
+                destination = (result["structuredContent"] as? [String: Any])?["device"] as? String
             }
         }
         return result

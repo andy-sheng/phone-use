@@ -13,9 +13,38 @@ struct DeviceStandbyView: View {
     private var isStarting: Bool { device.canStartSimulator }
 
     var body: some View {
+        LinearGradient(colors: [Color(red: 0.13, green: 0.34, blue: 0.60),
+                                Color(red: 0.25, green: 0.65, blue: 0.77)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+            .overlay {
+                GeometryReader { area in
+                    let shortSide = min(area.size.width, area.size.height)
+                    VStack {
+                        if !device.isAndroid && !device.isPad && area.size.height > area.size.width {
+                            Capsule().fill(.black.opacity(0.85))
+                                .frame(width: shortSide * 0.24, height: shortSide * 0.055)
+                        }
+                        Spacer()
+                        Capsule().fill(.white.opacity(0.65))
+                            .frame(width: shortSide * 0.32, height: max(2, shortSide * 0.012))
+                    }
+                    .padding(.vertical, shortSide * 0.035)
+                    .frame(maxWidth: .infinity)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+            .overlay {
+                ViewThatFits(in: .vertical) {
+                    connectionControls
+                    ScrollView { connectionControls }
+                }
+            }
+            .environment(\.colorScheme, .dark)
+    }
+
+    private var connectionControls: some View {
         VStack(spacing: 16) {
-            deviceArtwork
-                .padding(.bottom, 6)
             VStack(spacing: 4) {
                 Text(device.name)
                     .font(.title3.weight(.semibold))
@@ -58,29 +87,6 @@ struct DeviceStandbyView: View {
             }
         }
         .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var deviceArtwork: some View {
-        let frame = DeviceFrameStyle(device)
-        let ratio: CGFloat = device.isPad ? 3.0 / 4.0 : 393.0 / 852.0
-        let size = frame.outerSize(screenWidth: 170 * ratio, screenAspectRatio: ratio)
-        return DeviceFrame(screenAspectRatio: ratio, style: frame) {
-            LinearGradient(colors: [Color(red: 0.13, green: 0.34, blue: 0.60),
-                                    Color(red: 0.25, green: 0.65, blue: 0.77)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-            .overlay(alignment: .bottom) {
-                Capsule().fill(.white.opacity(0.65))
-                    .frame(width: size.width * 0.32, height: 2)
-                    .padding(.bottom, 6)
-            }
-            .overlay(alignment: .top) {
-                if frame == .iPhone {
-                    Capsule().fill(.black.opacity(0.85)).frame(width: 20, height: 5).padding(.top, 6)
-                }
-            }
-        }
-        .frame(width: size.width, height: size.height)
-        .accessibilityHidden(true)
+        .frame(maxWidth: .infinity)
     }
 }

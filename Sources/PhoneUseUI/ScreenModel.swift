@@ -49,6 +49,10 @@ public final class ScreenModel: ObservableObject {
     private var recording: (any ScreenRecordingSession)?
     private var noticeTask: Task<Void, Never>?
     private var currentDeviceID: String?
+    private var lastPreviewGeometry: [String: (display: DisplayInfo, orientation: DeviceOrientation?)] = [:]
+    var previewPointWidth: Double? {
+        display?.pointWidth ?? currentDeviceID.flatMap { lastPreviewGeometry[$0]?.display.pointWidth }
+    }
     private var requestedSimulatorStartID: String?
     private var manualTouch: (session: DeviceSession, point: CGPoint)?
     private var runGeneration = UUID()
@@ -131,11 +135,15 @@ public final class ScreenModel: ObservableObject {
         stream?.stop()
         stream = nil
         session = nil
+        if let currentDeviceID, let display {
+            lastPreviewGeometry[currentDeviceID] = (display, frameOrientation)
+        }
+        let previousGeometry = device.flatMap { lastPreviewGeometry[$0.id] }
         display = nil
         canFold = false
         canRotate = false
         previewOrientation = .portrait
-        frameOrientation = nil
+        frameOrientation = previousGeometry?.orientation
         rotationTurns = 0
         posture = nil
         isChangingGeometry = false
@@ -143,7 +151,11 @@ public final class ScreenModel: ObservableObject {
         stopWatchingFrames()
         isAndroid = device?.isAndroid ?? false
         currentDeviceID = device?.id
-        aspectRatio = device?.isPad == true ? 3.0 / 4.0 : 393.0 / 852.0
+        if let previous = previousGeometry?.display {
+            aspectRatio = previous.pixelWidth / previous.pixelHeight
+        } else {
+            aspectRatio = device?.isPad == true ? 3.0 / 4.0 : 393.0 / 852.0
+        }
         isConnecting = false
         connectionError = nil
         status = nil

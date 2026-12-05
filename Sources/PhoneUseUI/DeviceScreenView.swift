@@ -1,11 +1,11 @@
 import PhoneUseKit
 import SwiftUI
 
-/// The live device screen in a device frame. Device controls live in the window toolbar.
-struct DeviceScreenView: View {
+/// Standby and live content occupy the same fitted device frame.
+struct DeviceScreenView<Standby: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var screen: ScreenModel
-    let stream: any ScreenStream
+    let stream: (any ScreenStream)?
     var allowsInput = true
     var frameStyle = DeviceFrameStyle.iPhone
     /// Screen points per view point, or nil to fit the window.
@@ -15,6 +15,7 @@ struct DeviceScreenView: View {
 
     /// Space kept around the device frame. The control bar below the stage adds its own spacing.
     var isCompact = false
+    @ViewBuilder var standby: Standby
     private var insets: EdgeInsets {
         isCompact ? CompactLayout.screenInsets : EdgeInsets(top: 32, leading: 32, bottom: 12, trailing: 32)
     }
@@ -35,7 +36,7 @@ struct DeviceScreenView: View {
                     .frame(minWidth: area.size.width, minHeight: area.size.height)
             }
             .scrollIndicators(.never)
-            .scrollDisabled(isCompact || zoom == nil)
+            .scrollDisabled(stream != nil && (isCompact || zoom == nil))
             .defaultScrollAnchor(.center, for: .initialOffset)
             .defaultScrollAnchor(.center, for: .sizeChanges)
             .defaultScrollAnchor(.center, for: .alignment)
@@ -45,14 +46,14 @@ struct DeviceScreenView: View {
         }
         .overlay(alignment: .bottom) {
             VStack(spacing: 12) {
-                if !allowsInput {
+                if stream != nil && !allowsInput {
                     Label("自动化运行中，停止任务后可手动操作", systemImage: "lock")
                         .font(.caption)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
                         .glassCapsule()
                 }
-                if let notice = screen.streamError ?? screen.notice ?? screen.fallbackMessage {
+                if stream != nil, let notice = screen.streamError ?? screen.notice ?? screen.fallbackMessage {
                     HStack(spacing: 10) {
                         Text(notice)
                             .font(.callout)
@@ -79,30 +80,38 @@ struct DeviceScreenView: View {
 
     private var frame: some View {
         DeviceFrame(screenAspectRatio: screen.aspectRatio, style: frameStyle, orientation: screen.frameOrientation) {
-            ScreenSurface(
-                screenLayer: stream.layer,
-                orientation: screen.previewOrientation,
-                layerOrientation: screen.streamRotation,
-                acceptsInput: allowsInput && screen.streamError == nil && !screen.isReconnecting && !screen.isChangingGeometry,
-                onTouch: { phase, point in screen.touch(phase, at: point) },
-                onKey: screen.sendKeystroke, onKeyboardBlur: screen.discardPendingKeystrokes
-            )
-            .overlay {
-                if screen.isScreenOff { ScreenOffCover(screen: screen, allowsInput: allowsInput) }
+            if let stream {
+                liveSurface(stream)
+            } else {
+                standby
             }
-            .animation(.smooth(duration: 0.3), value: screen.isScreenOff)
-            .overlay(alignment: .top) {
-                if screen.lockState == .locked && !screen.isScreenOff {
-                    Label("设备已锁定", systemImage: "lock.fill")
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(.black.opacity(0.78), in: Capsule())
-                        .overlay { Capsule().strokeBorder(.white.opacity(0.28), lineWidth: 1) }
-                        .padding(.top, 12)
-                        .allowsHitTesting(false)
-                }
+        }
+    }
+
+    private func liveSurface(_ stream: any ScreenStream) -> some View {
+        ScreenSurface(
+            screenLayer: stream.layer,
+            orientation: screen.previewOrientation,
+            layerOrientation: screen.streamRotation,
+            acceptsInput: allowsInput && screen.streamError == nil && !screen.isReconnecting && !screen.isChangingGeometry,
+            onTouch: { phase, point in screen.touch(phase, at: point) },
+            onKey: screen.sendKeystroke, onKeyboardBlur: screen.discardPendingKeystrokes
+        )
+        .overlay {
+            if screen.isScreenOff { ScreenOffCover(screen: screen, allowsInput: allowsInput) }
+        }
+        .animation(.smooth(duration: 0.3), value: screen.isScreenOff)
+        .overlay(alignment: .top) {
+            if screen.lockState == .locked && !screen.isScreenOff {
+                Label("设备已锁定", systemImage: "lock.fill")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(.black.opacity(0.78), in: Capsule())
+                    .overlay { Capsule().strokeBorder(.white.opacity(0.28), lineWidth: 1) }
+                    .padding(.top, 12)
+                    .allowsHitTesting(false)
             }
         }
     }
@@ -110,7 +119,7 @@ struct DeviceScreenView: View {
     /// The device frame's size: the zoomed screen width, or the largest frame that fits.
     private func frameSize(in area: CGSize) -> CGSize {
         let ratio = screen.aspectRatio
-        if !isCompact, let zoom, let points = screen.display?.pointWidth, points > 0 {
+        if !isCompact, let zoom, let points = screen.previewPointWidth, points > 0 {
             return frameStyle.outerSize(screenWidth: points * zoom, screenAspectRatio: ratio)
         }
         let outer = frameStyle.outerAspectRatio(screenAspectRatio: ratio)
@@ -120,7 +129,7 @@ struct DeviceScreenView: View {
     }
 
     private func fittedScale(in size: CGSize) -> CGFloat {
-        guard let points = screen.display?.pointWidth, points > 0 else { return 1 }
+        guard let points = screen.previewPointWidth, points > 0 else { return 1 }
         let outer = frameStyle.outerAspectRatio(screenAspectRatio: screen.aspectRatio)
         let width = max(min(size.width - insets.leading - insets.trailing,
                             (size.height - insets.top - insets.bottom) * outer), 1)
@@ -219,9 +228,14 @@ enum DeviceFrameStyle {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var showsDeviceFrameShadow = true
+}
+
 /// A device-like bezel. The inner screen keeps the device's exact aspect ratio, so normalized
 /// touch coordinates over it map one-to-one to the framebuffer.
 struct DeviceFrame<Content: View>: View {
+    @Environment(\.showsDeviceFrameShadow) private var showsShadow
     let screenAspectRatio: CGFloat
     var style = DeviceFrameStyle.iPhone
     var orientation: DeviceOrientation?
@@ -249,7 +263,7 @@ struct DeviceFrame<Content: View>: View {
                 outer
                     .fill(LinearGradient(colors: [Color(white: 0.36), Color(white: 0.2), Color(white: 0.3)],
                                          startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .shadow(color: .black.opacity(0.4), radius: 30, y: 14)
+                    .shadow(color: showsShadow ? .black.opacity(0.4) : .clear, radius: 30, y: 14)
                 inner
                     .fill(Color(white: 0.04))
                     .padding(band)

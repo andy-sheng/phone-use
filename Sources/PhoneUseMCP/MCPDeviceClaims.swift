@@ -55,17 +55,17 @@ public struct MCPClient: Sendable, Equatable {
     /// Known agents by a fragment of their `clientInfo.name`, with their brand colors.
     /// Monochrome brands invert in dark appearance so the label stays visible.
     private static let known: [(match: String, name: String, brand: DeviceOccupant.Brand)] = [
-        ("claude-code", "Claude Code", .init(background: 0xC15F3C)),
-        ("claude-ai", "Claude", .init(background: 0xC15F3C)),
-        ("codex", "Codex", .init(background: 0x0D0D0D, darkBackground: 0xF2F2F2, darkForeground: 0x0D0D0D)),
-        ("cursor", "Cursor", .init(background: 0x26251E, darkBackground: 0xEDECE6, darkForeground: 0x26251E)),
-        ("gemini", "Gemini CLI", .init(background: 0x3D72D9)),
-        ("windsurf", "Windsurf", .init(background: 0x34D3A6, foreground: 0x04221B)),
-        ("visual studio code", "VS Code", .init(background: 0x0065A9)),
-        ("vscode", "VS Code", .init(background: 0x0065A9)),
-        ("zed", "Zed", .init(background: 0x084CCF)),
-        ("t3", "T3 Code", .init(background: 0x5E5E66)),
-        ("opencode", "OpenCode", .init(background: 0x5E5E66)),
+        ("claude-code", "Claude Code", .init(background: 0xC15F3C, mark: .claude)),
+        ("claude", "Claude", .init(background: 0xC15F3C, mark: .claude)),
+        ("codex", "Codex", .init(background: 0x0D0D0D, darkBackground: 0xF2F2F2, darkForeground: 0x0D0D0D, mark: .codex)),
+        ("cursor", "Cursor", .init(background: 0x26251E, darkBackground: 0xEDECE6, darkForeground: 0x26251E, mark: .cursor)),
+        ("gemini", "Gemini CLI", .init(background: 0x3D72D9, mark: .gemini)),
+        ("windsurf", "Windsurf", .init(background: 0x34D3A6, foreground: 0x04221B, mark: .windsurf)),
+        ("visual studio code", "VS Code", .init(background: 0x0065A9, mark: .vscode)),
+        ("vscode", "VS Code", .init(background: 0x0065A9, mark: .vscode)),
+        ("zed", "Zed", .init(background: 0x084CCF, mark: .zed)),
+        ("t3", "T3 Code", .init(background: 0x5E5E66, mark: .t3)),
+        ("opencode", "OpenCode", .init(background: 0x5E5E66, mark: .opencode)),
     ]
 
     private var knownAgent: (match: String, name: String, brand: DeviceOccupant.Brand)? {
@@ -92,27 +92,26 @@ public struct MCPClient: Sendable, Equatable {
     }
 }
 
-/// Which agent connection uses each device, so concurrent agents do not drive the same one.
-///
-/// A device is claimed by the first tool call that targets it and stays with that connection.
-/// Because a claim that is never released would lock a device for good, it also ends when:
-/// - the agent's connection to the app closes (the agent or its bridge exited);
-/// - the bridge or the agent process is gone, or the bridge was orphaned to launchd;
-/// - the agent made no call on the device for `idleTimeout` and none is still running;
-/// - the agent calls `release_device`, or the user releases it in PhoneUse.
+/// Tracks device activity for the UI and list_devices. Calls from different connections can overlap.
 public final class MCPDeviceClaims: @unchecked Sendable {
     public static let defaultIdleTimeout: TimeInterval = 300
 
-    public enum Release: Equatable {
-        case released, notClaimed
-        case claimedByOther(DeviceOccupant)
+    struct Call {
+        let id: UUID
+        let deviceID: String
+        let tracker: MCPDeviceClaims
+
+        func end(movingTo newDeviceID: String? = nil) {
+            tracker.end(self, movingTo: newDeviceID)
+        }
     }
 
-    private struct Claim {
+    private struct Activity {
+        let id: UUID
         let connection: UUID
         let since: Date
         var lastActive: Date
-        var inFlight = 0
+        var running: Bool
     }
 
     public let idleTimeout: TimeInterval
@@ -120,7 +119,8 @@ public final class MCPDeviceClaims: @unchecked Sendable {
     private let isAlive: @Sendable (Int32) -> Bool
     private let lock = NSLock()
     private var clients: [UUID: MCPClient] = [:]
-    private var claims: [String: Claim] = [:]
+    // In start order: all running calls, or just the last completed activity while idle.
+    private var activities: [String: [Activity]] = [:]
     private var published: [String: DeviceOccupant] = [:]
     private var observer: (@Sendable ([String: DeviceOccupant]) -> Void)?
 
@@ -149,13 +149,13 @@ public final class MCPDeviceClaims: @unchecked Sendable {
     public func disconnect(_ connection: UUID) {
         mutate {
             clients[connection] = nil
-            claims = claims.filter { $0.value.connection != connection }
+            for id in activities.keys { activities[id]?.removeAll { $0.connection == connection } }
         }
     }
 
-    /// Releases a device whoever holds it, for the user.
+    /// Clears the displayed activity without interrupting device calls.
     public func release(_ deviceID: String) {
-        mutate { claims[deviceID] = nil }
+        mutate { activities[deviceID] = nil }
     }
 
     /// Drops lapsed claims. The host calls this periodically so the UI does not show them.
@@ -172,67 +172,43 @@ public final class MCPDeviceClaims: @unchecked Sendable {
     func occupant(of deviceID: String, for connection: UUID?) -> (occupant: DeviceOccupant, isCaller: Bool)? {
         prune()
         return lock.withLock {
-            guard let claim = claims[deviceID], let occupant = published[deviceID] else { return nil }
-            return (occupant, claim.connection == connection)
+            published[deviceID].map { ($0, $0.holderID == connection?.uuidString) }
         }
     }
 
-    /// Claims a device for a call, or throws when another agent holds it. Pair with `end`.
-    func begin(_ device: DeviceSummary, for connection: UUID) throws {
-        var conflict: DeviceOccupant?
+    func begin(_ device: DeviceSummary, for connection: UUID) -> Call {
+        let call = Call(id: UUID(), deviceID: device.id, tracker: self)
         mutate {
             let time = now()
-            if var claim = claims[device.id], claim.connection == connection {
-                claim.inFlight += 1
-                claim.lastActive = time
-                claims[device.id] = claim
-            } else if claims[device.id] != nil {
-                conflict = occupant(device.id)
-            } else {
-                claims[device.id] = Claim(connection: connection, since: time, lastActive: time, inFlight: 1)
-            }
+            let since = activities[device.id]?.last(where: { $0.connection == connection })?.since ?? time
+            activities[device.id]?.removeAll { !$0.running }
+            activities[device.id, default: []].append(Activity(id: call.id, connection: connection, since: since,
+                                                             lastActive: time, running: true))
         }
-        if let conflict { throw ToolFailure(message: Self.conflictMessage(device, conflict, idleTimeout: idleTimeout, now: now())) }
+        return call
     }
 
-    /// Ends a call that `begin` admitted; the idle period starts again from now.
-    func end(_ deviceID: String, for connection: UUID) {
+    private func end(_ call: Call, movingTo newDeviceID: String?) {
         mutate {
-            guard var claim = claims[deviceID], claim.connection == connection else { return }
-            claim.inFlight = max(0, claim.inFlight - 1)
-            claim.lastActive = now()
-            claims[deviceID] = claim
+            guard let index = activities[call.deviceID]?.firstIndex(where: { $0.id == call.id }),
+                  var finished = activities[call.deviceID]?.remove(at: index) else { return }
+            let destination = newDeviceID ?? call.deviceID
+            guard activities[destination]?.last?.running != true else { return }
+            finished.running = false
+            finished.lastActive = now()
+            activities[destination] = [finished]
         }
     }
 
-    /// Follows a device whose identifier changed, such as a simulator resumed from a snapshot.
-    func move(_ deviceID: String, to newID: String, for connection: UUID) {
+    @discardableResult
+    func release(_ deviceID: String, for connection: UUID) -> Bool {
+        var cleared = false
         mutate {
-            guard deviceID != newID, let claim = claims[deviceID], claim.connection == connection,
-                  claims[newID] == nil || claims[newID]?.connection == connection else { return }
-            claims[deviceID] = nil
-            claims[newID] = claim
+            guard activities[deviceID]?.contains(where: { $0.connection == connection }) == true else { return }
+            activities[deviceID]?.removeAll { $0.connection == connection }
+            cleared = true
         }
-    }
-
-    func release(_ deviceID: String, for connection: UUID) -> Release {
-        var result = Release.notClaimed
-        mutate {
-            guard let claim = claims[deviceID] else { return }
-            if claim.connection == connection {
-                claims[deviceID] = nil
-                result = .released
-            } else if let occupant = occupant(deviceID) {
-                result = .claimedByOther(occupant)
-            }
-        }
-        return result
-    }
-
-    static func conflictMessage(_ device: DeviceSummary, _ occupant: DeviceOccupant, idleTimeout: TimeInterval, now: Date) -> String {
-        let holder = [occupant.name, occupant.detail].compactMap { $0 }.joined(separator: " · ")
-        let idle = max(0, Int(now.timeIntervalSince(occupant.lastActive)))
-        return "\(device.name) is in use by another agent (\(holder), last action \(idle)s ago). Do not use it: choose a device whose occupied_by is empty in list_devices, or ask the user to release it in PhoneUse. An unused claim lapses after \(Int(idleTimeout / 60)) minutes."
+        return cleared
     }
 
     /// `kill(pid, 0)` succeeds, or fails only for lack of permission, while the process exists.
@@ -242,33 +218,37 @@ public final class MCPDeviceClaims: @unchecked Sendable {
 
     // MARK: Private, called with the lock held
 
-    private func occupant(_ deviceID: String) -> DeviceOccupant? {
-        guard let claim = claims[deviceID] else { return nil }
+    private func occupant(_ claim: Activity) -> DeviceOccupant {
         let client = clients[claim.connection] ?? MCPClient()
         return DeviceOccupant(holderID: claim.connection.uuidString, name: client.displayName, detail: client.detail,
                               since: claim.since, lastActive: claim.lastActive,
-                              expires: claim.inFlight > 0 ? nil : claim.lastActive.addingTimeInterval(idleTimeout),
+                              expires: claim.running ? nil : claim.lastActive.addingTimeInterval(idleTimeout),
                               brand: client.brand)
     }
 
-    private func isStale(_ claim: Claim, at time: Date) -> Bool {
+    private func isStale(_ claim: Activity, at time: Date) -> Bool {
         if let client = clients[claim.connection] {
             if let pid = client.processID, !isAlive(pid) { return true }
             if let parent = client.parentProcessID, parent == 1 || !isAlive(parent) { return true }
         }
-        return claim.inFlight == 0 && time.timeIntervalSince(claim.lastActive) >= idleTimeout
+        return !claim.running && time.timeIntervalSince(claim.lastActive) >= idleTimeout
+    }
+
+    private func pruneActivities() {
+        let time = now()
+        for id in activities.keys {
+            activities[id]?.removeAll { isStale($0, at: time) }
+            if activities[id]?.isEmpty == true { activities[id] = nil }
+        }
     }
 
     /// Applies a change, drops lapsed claims and tells the observer when the occupants changed.
     private func mutate(_ change: () -> Void = {}) {
         let notify: (([String: DeviceOccupant]) -> Void, [String: DeviceOccupant])? = lock.withLock {
-            // Lapsed claims go first, so a change never sees one, and again for what it changed.
-            let time = now()
-            claims = claims.filter { !isStale($0.value, at: time) }
+            pruneActivities()
             change()
-            claims = claims.filter { !isStale($0.value, at: time) }
-            var current: [String: DeviceOccupant] = [:]
-            for id in claims.keys { current[id] = occupant(id) }
+            pruneActivities()
+            let current = activities.compactMapValues { $0.last.map(occupant) }
             guard current != published else { return nil }
             published = current
             return observer.map { ($0, current) }
@@ -278,6 +258,5 @@ public final class MCPDeviceClaims: @unchecked Sendable {
 }
 
 extension MCPCaller {
-    func begin(_ device: DeviceSummary) throws { try claims.begin(device, for: connection) }
-    func end(_ device: DeviceSummary) { claims.end(device.id, for: connection) }
+    func begin(_ device: DeviceSummary) -> MCPDeviceClaims.Call { claims.begin(device, for: connection) }
 }

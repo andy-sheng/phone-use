@@ -70,12 +70,7 @@ final class MCPDeviceClaimsTests: XCTestCase {
         (reply?["result"] as? [String: Any])?["isError"] as? Bool == true
     }
 
-    private func text(_ reply: [String: Any]?) -> String {
-        let content = (reply?["result"] as? [String: Any])?["content"] as? [[String: Any]]
-        return content?.first?["text"] as? String ?? ""
-    }
-
-    func testAnotherAgentIsRefusedUntilTheHolderDisconnects() async throws {
+    func testTwoAgentsCanOperateTheSameDeviceWithoutReleasing() async throws {
         let claims = makeClaims()
         let session = try TapSession(claimDevice("one"))
         let access = MCPDeviceAccess(devices: { [session.device] }, session: { _ in session })
@@ -85,20 +80,14 @@ final class MCPDeviceClaimsTests: XCTestCase {
         _ = await MCPServer.handle(hello("codex-mcp-client", pid: 200, parent: 201, directory: "/tmp/other"), access: access, caller: second)
 
         let tap = call("tap", ["device": "one", "x": 1, "y": 1])
-        let failed1 = isError(await MCPServer.handle(tap, access: access, caller: first))
-        XCTAssertFalse(failed1)
-        let refused = await MCPServer.handle(tap, access: access, caller: second)
-        XCTAssertTrue(isError(refused))
-        XCTAssertTrue(text(refused).contains("Claude Code · phone-use"), text(refused))
-        XCTAssertEqual(session.tapCount, 1, "a refused call must not reach the device")
-        let again = await MCPServer.handle(tap, access: access, caller: first)
-        XCTAssertFalse(isError(again), "the holder keeps using it")
-
+        for caller in [first, second, first, second] {
+            let reply = await MCPServer.handle(tap, access: access, caller: caller)
+            XCTAssertFalse(isError(reply))
+            XCTAssertEqual(claims.occupants["one"]?.holderID, caller.connection.uuidString)
+        }
         claims.disconnect(first.connection)
-        let failed2 = isError(await MCPServer.handle(tap, access: access, caller: second))
-        XCTAssertFalse(failed2)
         XCTAssertEqual(claims.occupants["one"]?.name, "Codex")
-        XCTAssertEqual(session.tapCount, 3)
+        XCTAssertEqual(session.tapCount, 4)
     }
 
     func testListDevicesNamesTheOccupantForEveryCaller() async throws {
@@ -128,8 +117,9 @@ final class MCPDeviceClaimsTests: XCTestCase {
         let holder = MCPCaller(claims: claims, connection: UUID()), other = MCPCaller(claims: claims, connection: UUID())
         _ = await MCPServer.handle(call("tap", ["device": "one", "x": 1, "y": 1]), access: access, caller: holder)
 
-        let failed3 = isError(await MCPServer.handle(call("release_device", ["device": "one"]), access: access, caller: other))
-        XCTAssertTrue(failed3)
+        let otherRelease = await MCPServer.handle(call("release_device", ["device": "one"]), access: access, caller: other)
+        XCTAssertFalse(isError(otherRelease))
+        XCTAssertEqual(((otherRelease?["result"] as? [String: Any])?["structuredContent"] as? [String: Any])?["released"] as? Bool, false)
         XCTAssertNotNil(claims.occupants["one"])
         let released = await MCPServer.handle(call("release_device", ["device": "one"]), access: access, caller: holder)
         XCTAssertEqual(((released?["result"] as? [String: Any])?["structuredContent"] as? [String: Any])?["released"] as? Bool, true)
@@ -142,14 +132,37 @@ final class MCPDeviceClaimsTests: XCTestCase {
         let claims = makeClaims()
         let device = try claimDevice("one")
         let holder = UUID(), other = UUID()
-        try claims.begin(device, for: holder)
+        let longCall = claims.begin(device, for: holder)
         clock.value += 3600
-        XCTAssertThrowsError(try claims.begin(device, for: other), "a long call keeps its claim")
-        claims.end(device.id, for: holder)
+        let shortCall = claims.begin(device, for: other)
+        XCTAssertEqual(claims.occupants[device.id]?.holderID, other.uuidString)
+        shortCall.end()
+        XCTAssertEqual(claims.occupants[device.id]?.holderID, holder.uuidString)
+        XCTAssertNil(claims.occupants[device.id]?.expires)
+        longCall.end()
         clock.value += 299
-        XCTAssertThrowsError(try claims.begin(device, for: other))
+        XCTAssertNotNil(claims.occupants[device.id])
         clock.value += 1
-        XCTAssertNoThrow(try claims.begin(device, for: other), "idle for the full timeout")
+        XCTAssertNil(claims.occupants[device.id])
+    }
+
+    func testLateCompletionCannotReviveClearedActivity() throws {
+        let claims = makeClaims()
+        let device = try claimDevice("one")
+        let first = UUID(), second = UUID()
+        let old = claims.begin(device, for: first)
+        let other = claims.begin(device, for: second)
+        XCTAssertTrue(claims.release(device.id, for: first))
+        let new = claims.begin(device, for: first)
+        old.end()
+        XCTAssertEqual(claims.occupants[device.id]?.holderID, first.uuidString)
+        XCTAssertNil(claims.occupants[device.id]?.expires)
+        claims.disconnect(first)
+        XCTAssertEqual(claims.occupants[device.id]?.holderID, second.uuidString)
+        claims.release(device.id)
+        new.end()
+        other.end()
+        XCTAssertNil(claims.occupants[device.id])
     }
 
     func testExitedOrOrphanedAgentLosesItsClaim() throws {
@@ -157,15 +170,15 @@ final class MCPDeviceClaimsTests: XCTestCase {
         let device = try claimDevice("one")
         let holder = UUID(), other = UUID()
         claims.register(MCPClient(name: "claude-code", processID: 100, parentProcessID: 101), for: holder)
-        try claims.begin(device, for: holder)
-        XCTAssertThrowsError(try claims.begin(device, for: other))
+        _ = claims.begin(device, for: holder)
+        XCTAssertEqual(claims.occupants[device.id]?.holderID, holder.uuidString)
         alive.value.remove(101) // The agent exited but its bridge lingers.
         XCTAssertNil(claims.occupants["one"])
-        XCTAssertNoThrow(try claims.begin(device, for: other))
+        claims.begin(device, for: other).end()
 
         claims.register(MCPClient(name: "claude-code", processID: 200, parentProcessID: 1), for: holder)
         let second = try claimDevice("two")
-        try claims.begin(second, for: holder)
+        _ = claims.begin(second, for: holder)
         XCTAssertNil(claims.occupants["two"], "a bridge reparented to launchd has no agent left")
     }
 
@@ -176,8 +189,7 @@ final class MCPDeviceClaimsTests: XCTestCase {
         let device = try claimDevice("one")
         let holder = UUID()
         claims.register(MCPClient(name: "claude-code", directory: "/Users/someone/Developer/phone-use"), for: holder)
-        try claims.begin(device, for: holder)
-        claims.end(device.id, for: holder)
+        claims.begin(device, for: holder).end()
         XCTAssertEqual(updates.value.last?["one"]?.name, "Claude Code")
         XCTAssertEqual(updates.value.last?["one"]?.detail, "phone-use")
         XCTAssertEqual(updates.value.last?["one"]?.brand, MCPClient(name: "claude-code").brand)
@@ -185,19 +197,33 @@ final class MCPDeviceClaimsTests: XCTestCase {
 
         claims.release(device.id)
         XCTAssertEqual(updates.value.last, [:])
-        XCTAssertNoThrow(try claims.begin(device, for: holder), "the holder's next call claims the free device again")
+        claims.begin(device, for: holder).end()
+        XCTAssertEqual(claims.occupants[device.id]?.holderID, holder.uuidString)
     }
 
     func testResumedSimulatorKeepsTheClaimUnderItsNewIdentifier() throws {
         let claims = makeClaims()
         let snapshot = try claimDevice("snapshot:abc"), resumed = try claimDevice("simulator:new")
         let holder = UUID()
-        try claims.begin(snapshot, for: holder)
-        claims.end(snapshot.id, for: holder)
-        claims.move(snapshot.id, to: resumed.id, for: holder)
+        claims.begin(snapshot, for: holder).end(movingTo: resumed.id)
         XCTAssertNil(claims.occupants[snapshot.id])
         XCTAssertNotNil(claims.occupants[resumed.id])
-        XCTAssertThrowsError(try claims.begin(resumed, for: UUID()))
+        let other = UUID()
+        claims.begin(resumed, for: other).end()
+        XCTAssertEqual(claims.occupants[resumed.id]?.holderID, other.uuidString)
+    }
+
+    func testAgentMarksFollowClientIdentity() {
+        let cases: [(String, DeviceOccupant.Brand.Mark)] = [
+            ("claude-code", .claude), ("claude-ai", .claude), ("Codex-MCP-Client", .codex),
+            ("cursor", .cursor), ("gemini-cli", .gemini), ("windsurf", .windsurf),
+            ("Visual Studio Code", .vscode), ("vscode", .vscode), ("zed", .zed),
+            ("T3 Code", .t3), ("opencode", .opencode)
+        ]
+        for (client, mark) in cases {
+            XCTAssertEqual(MCPClient(name: client).brand.mark, mark)
+        }
+        XCTAssertNil(MCPClient(name: "unknown-client").brand.mark)
     }
 
     func testClientNames() {

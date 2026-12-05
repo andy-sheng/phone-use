@@ -1,4 +1,5 @@
 import AppKit
+import PhoneUseKit
 import SwiftUI
 
 /// The navigation sidebar, the device stage and a floating glass panel, all kept inside the window.
@@ -20,7 +21,6 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
     @State private var dragStartHeight: CGFloat?
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var expandedSidebarWidth: CGFloat = 250
-    @State private var expandedColumns = NavigationSplitViewVisibility.all
     @State private var dragStartWidth: CGFloat?
 
     static var previewMinimumWidth: CGFloat { 300 }
@@ -42,6 +42,22 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
     }
 
     var body: some View {
+        Group {
+            if isCompact {
+                detail
+                    .ignoresSafeArea(.container, edges: .top)
+                    .containerBackground(.clear, for: .window)
+                    .toolbar(removing: .title)
+                    .toolbarVisibility(.hidden, for: .windowToolbar)
+            } else {
+                splitWorkspace
+            }
+        }
+        .frame(minWidth: isCompact || isResizingWindow ? CompactLayout.minimumSize.width : 940,
+               minHeight: isCompact || isResizingWindow ? CompactLayout.minimumSize.height - 60 : 680)
+    }
+
+    private var splitWorkspace: some View {
         GeometryReader { window in
             NavigationSplitView(columnVisibility: $columns) {
                 sidebar
@@ -81,15 +97,6 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
                 .frame(minWidth: isCompact || isResizingWindow ? nil : detailMinimumWidth)
             }
         }
-        .background {
-            if isCompact { Color(nsColor: .underPageBackgroundColor).ignoresSafeArea() }
-        }
-        .onChange(of: isCompact) { _, compact in
-            if compact { expandedColumns = columns }
-            columns = compact ? .detailOnly : expandedColumns
-        }
-        .frame(minWidth: isCompact || isResizingWindow ? CompactLayout.minimumSize.width : 940,
-               minHeight: isCompact || isResizingWindow ? CompactLayout.minimumSize.height - 60 : 680)
     }
 
     private func panelHeight(_ height: CGFloat, available: CGFloat) -> CGFloat {
@@ -145,5 +152,146 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
                     .onEnded { _ in dragStartWidth = nil }
             )
             .accessibilityHidden(true)
+    }
+}
+
+/// The floating device and its two rows of controls share one transparent window.
+struct CompactDeviceWorkspace<Actions: View, Stage: View, Controls: View>: View {
+    let title: String
+    let subtitle: String
+    var occupant: DeviceOccupant? = nil
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @ViewBuilder var actions: Actions
+    @ViewBuilder var stage: Stage
+    @ViewBuilder var controls: Controls
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    if let occupant {
+                        AgentMarkView(occupant: occupant)
+                            .frame(width: 22, height: 22)
+                            .accessibilityLabel(occupant.name)
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title).font(.headline)
+                        if !subtitle.isEmpty {
+                            Text(subtitle)
+                                .font(.caption)
+                                .foregroundStyle(occupant?.onFill.opacity(0.90) ?? Color.secondary)
+                        }
+                    }
+                    .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .gesture(WindowDragGesture())
+                .help("拖动以移动小窗")
+
+                actions
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .menuStyle(.borderlessButton)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, 16)
+            .padding(.trailing, 12)
+            .padding(.vertical, 6)
+            .foregroundStyle(occupant?.onFill ?? Color.primary)
+            .tint(occupant?.onFill)
+            .background { navigationBackground }
+            .frame(maxWidth: 380)
+            .padding(.horizontal, 16)
+            .frame(height: CompactLayout.navigationHeight)
+
+            stage
+                .environment(\.showsDeviceFrameShadow, false)
+
+            controls
+        }
+    }
+
+    @ViewBuilder
+    private var navigationBackground: some View {
+        if let occupant {
+            if reduceTransparency {
+                Capsule().fill(occupant.fill)
+            } else {
+                Capsule().fill(.clear)
+                    .glassCapsule()
+                    .opacity(0.45)
+                    .overlay {
+                        Capsule().fill(LinearGradient(colors: [occupant.fill.opacity(0.52), occupant.fill.opacity(0.30)],
+                                                      startPoint: .topLeading, endPoint: .bottomTrailing))
+                    }
+                    .overlay {
+                        Capsule().strokeBorder(.linearGradient(colors: [.white.opacity(0.30), .white.opacity(0.06)],
+                                                              startPoint: .topLeading, endPoint: .bottomTrailing),
+                                               lineWidth: 0.5)
+                    }
+            }
+        } else {
+            Capsule().fill(.clear).glassCapsule()
+        }
+    }
+}
+
+struct AgentMarkView: View {
+    let occupant: DeviceOccupant
+
+    var body: some View {
+        if let mark = occupant.brand?.mark {
+            Image("AgentMark-" + mark.rawValue, bundle: .module)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+        } else {
+            Image(systemName: "sparkle")
+        }
+    }
+}
+
+/// Wraps whole capsules into centered rows while keeping each control in the same view hierarchy.
+struct DeviceControlBarLayout: Layout {
+    let spacing: CGFloat
+
+    private func rows(for width: CGFloat, subviews: Subviews) -> [[CGRect]] {
+        var rows: [[CGRect]] = []
+        var row: [CGRect] = []
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            var x = row.last.map { $0.maxX + spacing } ?? 0
+            if !row.isEmpty, x + size.width > width {
+                rows.append(row)
+                row = []
+                x = 0
+            }
+            row.append(CGRect(origin: CGPoint(x: x, y: 0), size: size))
+        }
+        if !row.isEmpty { rows.append(row) }
+        return rows
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = rows(for: proposal.width ?? .infinity, subviews: subviews)
+        let width = rows.compactMap { $0.last?.maxX }.max() ?? 0
+        let height = rows.reduce(CGFloat.zero) { $0 + ($1.map(\.height).max() ?? 0) }
+        return CGSize(width: width, height: height + CGFloat(max(0, rows.count - 1)) * spacing)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var index = 0
+        var y = bounds.minY
+        for row in rows(for: bounds.width, subviews: subviews) {
+            let left = bounds.midX - (row.last?.maxX ?? 0) / 2
+            let height = row.map(\.height).max() ?? 0
+            for rect in row {
+                subviews[index].place(at: CGPoint(x: left + rect.midX, y: y + height / 2),
+                                      anchor: .center, proposal: ProposedViewSize(rect.size))
+                index += 1
+            }
+            y += height + spacing
+        }
     }
 }

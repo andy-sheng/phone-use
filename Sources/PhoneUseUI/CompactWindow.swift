@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Geometry of the compact window, which shows only the device frame and its controls.
@@ -7,6 +8,7 @@ enum CompactLayout {
     static let screenInsets = EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16)
     /// The device controls below the frame.
     static let controlsHeight: CGFloat = 60
+    static let navigationHeight: CGFloat = 52
     static let minimumSize = CGSize(width: 300, height: 420)
     /// The longest side of the device frame, so a large display does not get a giant phone.
     static let maximumFrameLength: CGFloat = 760
@@ -37,28 +39,70 @@ final class CompactWindowController: ObservableObject {
     weak var stage: NSView?
     @Published private(set) var isCompact = false
     @Published private(set) var isResizing = false
+    @Published private var unpinnedOrdering: (level: NSWindow.Level, behavior: NSWindow.CollectionBehavior)?
+    var isPinned: Bool { unpinnedOrdering != nil }
+    private var fullscreenExit: AnyCancellable?
     private var expandedFrame: NSRect?
-    private struct TitlebarAppearance {
-        let transparent: Bool
+    private struct WindowAppearance {
+        let title: NSWindow.TitleVisibility
+        let buttonVisibility: [(NSWindow.ButtonType, Bool)]
+        let opaque: Bool
+        let shadow: Bool
+        let transparentTitlebar: Bool
         let separator: NSTitlebarSeparatorStyle
         let background: NSColor
         let fullSizeContent: Bool
     }
 
-    private var expandedTitlebar: TitlebarAppearance?
+    private var expandedAppearance: WindowAppearance?
     private var revision = 0
 
-    func setCompact(_ compact: Bool, frameAspectRatio: CGFloat, reduceMotion: Bool) {
+    func togglePin(frameAspectRatio: CGFloat, reduceMotion: Bool) {
+        if isCompact, let window = stage?.window {
+            setPinned(!isPinned, in: window)
+        } else {
+            setCompact(true, frameAspectRatio: frameAspectRatio, reduceMotion: reduceMotion, pinOnEntry: true)
+        }
+    }
+
+    private func setPinned(_ pinned: Bool, in window: NSWindow) {
+        if pinned, unpinnedOrdering == nil {
+            let behavior = window.collectionBehavior
+            unpinnedOrdering = (window.level, behavior)
+            window.collectionBehavior = behavior
+                .subtracting([.moveToActiveSpace, .fullScreenPrimary, .fullScreenNone, .primary, .auxiliary])
+                .union([.canJoinAllSpaces, .fullScreenAuxiliary, .canJoinAllApplications])
+            window.level = .floating
+            window.orderFront(nil)
+        } else if !pinned, let unpinnedOrdering {
+            window.level = unpinnedOrdering.level
+            window.collectionBehavior = unpinnedOrdering.behavior
+            self.unpinnedOrdering = nil
+        }
+    }
+
+    func setCompact(_ compact: Bool, frameAspectRatio: CGFloat, reduceMotion: Bool, pinOnEntry: Bool = false) {
         guard compact != isCompact, let stage, let window = stage.window else { return }
-        let fullscreen = window.styleMask.contains(.fullScreen)
-        if compact, expandedFrame == nil, !fullscreen { expandedFrame = window.frame }
+        if compact, window.styleMask.contains(.fullScreen) {
+            guard fullscreenExit == nil else { return }
+            fullscreenExit = NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification, object: window)
+                .first()
+                .sink { [weak self] _ in
+                    self?.fullscreenExit = nil
+                    self?.setCompact(true, frameAspectRatio: frameAspectRatio, reduceMotion: reduceMotion, pinOnEntry: pinOnEntry)
+                }
+            window.toggleFullScreen(nil)
+            return
+        }
+        if compact, expandedFrame == nil { expandedFrame = window.frame }
 
         // Measure before the sidebar or inspector moves. The compact window closes around
         // the preview even when the user has dragged either divider away from its default.
         let centerX = window.convertToScreen(stage.convert(stage.bounds, to: nil)).midX
         let target = compact ? compactFrame(in: window, ratio: frameAspectRatio, centerX: centerX) : expandedFrame
-        updateTitlebar(in: window, compact: compact)
-        let resize = !fullscreen && target != nil
+        updateAppearance(in: window, compact: compact)
+        setPinned(compact && pinOnEntry, in: window)
+        let resize = !window.styleMask.contains(.fullScreen) && target != nil
         isResizing = resize
         let duration = target.map { window.animationResizeTime($0) } ?? 0.25
         withAnimation(reduceMotion ? nil : .easeInOut(duration: duration)) {
@@ -72,23 +116,33 @@ final class CompactWindowController: ObservableObject {
         }
     }
 
-    private func updateTitlebar(in window: NSWindow, compact: Bool) {
+    private func updateAppearance(in window: NSWindow, compact: Bool) {
         if compact {
-            let fullSizeContent = window.styleMask.contains(.fullSizeContentView)
-            expandedTitlebar = TitlebarAppearance(transparent: window.titlebarAppearsTransparent,
-                                                  separator: window.titlebarSeparatorStyle,
-                                                  background: window.backgroundColor, fullSizeContent: fullSizeContent)
-            // Extend the stage beneath the native toolbar and match its backing during the resize.
-            if !fullSizeContent { window.styleMask.insert(.fullSizeContentView) }
-            window.backgroundColor = .underPageBackgroundColor
+            let buttons: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+            let visibility = buttons.compactMap { type in window.standardWindowButton(type).map { (type, $0.isHidden) } }
+            expandedAppearance = WindowAppearance(title: window.titleVisibility, buttonVisibility: visibility,
+                                                  opaque: window.isOpaque, shadow: window.hasShadow,
+                                                  transparentTitlebar: window.titlebarAppearsTransparent,
+                                                  separator: window.titlebarSeparatorStyle, background: window.backgroundColor,
+                                                  fullSizeContent: window.styleMask.contains(.fullSizeContentView))
+            window.styleMask.insert(.fullSizeContentView)
+            window.titleVisibility = .hidden
+            for (type, _) in visibility { window.standardWindowButton(type)?.isHidden = true }
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.hasShadow = false
             window.titlebarAppearsTransparent = true
             window.titlebarSeparatorStyle = .none
-        } else if let expandedTitlebar {
-            if !expandedTitlebar.fullSizeContent { window.styleMask.remove(.fullSizeContentView) }
-            window.backgroundColor = expandedTitlebar.background
-            window.titlebarAppearsTransparent = expandedTitlebar.transparent
-            window.titlebarSeparatorStyle = expandedTitlebar.separator
-            self.expandedTitlebar = nil
+        } else if let appearance = expandedAppearance {
+            if !appearance.fullSizeContent { window.styleMask.remove(.fullSizeContentView) }
+            window.titleVisibility = appearance.title
+            for (type, hidden) in appearance.buttonVisibility { window.standardWindowButton(type)?.isHidden = hidden }
+            window.isOpaque = appearance.opaque
+            window.hasShadow = appearance.shadow
+            window.backgroundColor = appearance.background
+            window.titlebarAppearsTransparent = appearance.transparentTitlebar
+            window.titlebarSeparatorStyle = appearance.separator
+            expandedAppearance = nil
         }
     }
 
@@ -100,7 +154,7 @@ final class CompactWindowController: ObservableObject {
 
     private func compactFrame(in window: NSWindow, ratio: CGFloat, centerX: CGFloat) -> NSRect {
         let visible = (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame
-        let chrome = max(window.frame.height - window.contentLayoutRect.height, 0)
+        let chrome = CompactLayout.navigationHeight
         let stageSize = CompactLayout.stageSize(frameAspectRatio: ratio, available: visible.size, chromeHeight: chrome)
         let size = CGSize(width: stageSize.width, height: stageSize.height + chrome)
         return NSRect(x: min(max((centerX - size.width / 2).rounded(), visible.minX), visible.maxX - size.width),

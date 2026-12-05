@@ -105,6 +105,13 @@ public struct DeviceWorkspace<Panel: View>: View {
         return screen.stream
     }
 
+    private var showsDeviceFrame: Bool {
+        guard let device = model.selectedDevice, !device.isHibernated else { return false }
+        if liveStream != nil { return true }
+        if isManagingSelection && managingDevice?.action.interruptsPreview == true { return false }
+        return (device.isReady || device.canStartSimulator) && model.snapshotStage(for: device) == nil
+    }
+
     private var canControl: Bool { liveStream != nil && allowsInput && !screen.isChangingGeometry && !isManagingSelection }
     private var isManagingSelection: Bool {
         guard let managingDevice else { return false }
@@ -153,7 +160,7 @@ public struct DeviceWorkspace<Panel: View>: View {
                             panelAtBottom: selectedPanel?.placement == .bottom) {
             sidebar
         } detail: {
-            detail
+            if isCompact { compactDetail } else { detail }
         } panel: {
             inspector
         }
@@ -300,8 +307,8 @@ public struct DeviceWorkspace<Panel: View>: View {
         return DeviceRow(device: device, hasPasscode: devicesWithPasscode.contains(device.id), androidStatus: androidStatus,
                          snapshot: model.snapshot(for: device), occupant: occupant)
             .contextMenu {
-                if let occupant, let release = model.releaseOccupant {
-                    Button("让 \(occupant.name) 停止使用", systemImage: "person.crop.circle.badge.xmark") { release(device.id) }
+                if occupant != nil, let release = model.releaseOccupant {
+                    Button("清除使用提示", systemImage: "person.crop.circle.badge.xmark") { release(device.id) }
                     Divider()
                 }
                 if device.isHibernated {
@@ -323,18 +330,49 @@ public struct DeviceWorkspace<Panel: View>: View {
 
     // MARK: Detail
 
+    private var compactDetail: some View {
+        let occupant = model.selectedDevice.flatMap { model.occupants[$0.id] }
+        return CompactDeviceWorkspace(title: model.selectedDevice?.name ?? title, subtitle: windowSubtitle,
+                                      occupant: occupant) {
+            compactToggle
+            pinToggle
+            moreMenu.fixedSize()
+        } stage: {
+            measuredDeviceStage
+        } controls: {
+            if showsDeviceFrame {
+                previewControls
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 10)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var previewControls: some View {
+        if liveStream != nil {
+            controlBar
+        } else {
+            controlBar.hidden()
+        }
+    }
+
+    private var measuredDeviceStage: some View {
+        deviceStage
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(WindowStageReader { compactWindow.stage = $0 })
+    }
+
     private var detail: some View {
         ZStack {
             Color(nsColor: .underPageBackgroundColor)
                 .extendedUnderSidebar()
                 .ignoresSafeArea()
-            deviceStage
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(WindowStageReader { compactWindow.stage = $0 })
+            measuredDeviceStage
         }
         // An inset rather than an overlay, so the banner never covers the device frame.
         .safeAreaInset(edge: .top, spacing: 0) {
-            if !isCompact, let device = model.selectedDevice, let occupant = model.occupants[device.id] {
+            if let device = model.selectedDevice, let occupant = model.occupants[device.id] {
                 OccupantBanner(occupant: occupant, release: model.releaseOccupant.map { release in { release(device.id) } })
                     .padding(.top, 8)
                     .padding(.bottom, 4)
@@ -343,14 +381,10 @@ public struct DeviceWorkspace<Panel: View>: View {
         }
         .animation(.smooth(duration: 0.25), value: model.selectedDevice.flatMap { model.occupants[$0.id]?.holderID })
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if liveStream != nil || isCompact {
-                controlBar
-                    .opacity(liveStream == nil ? 0 : 1)
-                    .allowsHitTesting(liveStream != nil)
-                    .padding(.top, isCompact ? 0 : 8)
-                    .padding(.bottom, isCompact ? 0 : 16)
-                    .frame(height: isCompact ? CompactLayout.controlsHeight : nil)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            if showsDeviceFrame {
+                previewControls
+                    .padding(.top, 8)
+                    .padding(.bottom, 16)
             }
         }
         .animation(.smooth(duration: 0.25), value: liveStream != nil)
@@ -369,10 +403,17 @@ public struct DeviceWorkspace<Panel: View>: View {
                                     error: resumeErrors[device.id], allowsInput: allowsInput && managingDevice == nil,
                                     resume: { performManagement(DeviceManagementRequest(action: .resume, device: device)) },
                                     cancel: { managementTask?.cancel() })
-            } else if let stream = liveStream {
-                DeviceScreenView(screen: screen, stream: stream, allowsInput: allowsInput,
+            } else if showsDeviceFrame {
+                DeviceScreenView(screen: screen, stream: liveStream, allowsInput: allowsInput,
                                  frameStyle: DeviceFrameStyle(device), zoom: zoom,
-                                 onFitScale: { fitScale = $0 }, isCompact: isCompact)
+                                 onFitScale: { fitScale = $0 }, isCompact: isCompact) {
+                    DeviceStandbyView(device: device,
+                                      isConnecting: screen.isShowingDevice(device.id) && screen.isConnecting,
+                                      status: screen.isShowingDevice(device.id) ? screen.status : nil,
+                                      error: screen.isShowingDevice(device.id) ? screen.connectionError : nil,
+                                      connect: { requestPreview(device) },
+                                      cancel: { screen.cancelConnection() })
+                }
             } else if let stage = model.snapshotStage(for: device) {
                 // Hibernating, possibly at an MCP client's request.
                 ProgressView(stage.title)
@@ -380,13 +421,6 @@ public struct DeviceWorkspace<Panel: View>: View {
             } else if let request = managingDevice, request.device.id == device.id, request.action.interruptsPreview {
                 ProgressView(request.action.title)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if device.isReady || device.canStartSimulator {
-                DeviceStandbyView(device: device,
-                                  isConnecting: screen.isShowingDevice(device.id) && screen.isConnecting,
-                                  status: screen.isShowingDevice(device.id) ? screen.status : nil,
-                                  error: screen.isShowingDevice(device.id) ? screen.connectionError : nil,
-                                  connect: { requestPreview(device) },
-                                  cancel: { screen.cancelConnection() })
             } else {
                 DeviceSetupView(device: device, pairWirelessly: { showingPairing = true })
                     .padding(isCompact ? 16 : 24)
@@ -422,6 +456,7 @@ public struct DeviceWorkspace<Panel: View>: View {
 
         ToolbarItemGroup(placement: .primaryAction) {
             compactToggle
+            pinToggle
             moreMenu
         }
 
@@ -443,6 +478,18 @@ public struct DeviceWorkspace<Panel: View>: View {
         }
         .help(isCompact ? "显示完整窗口 (⇧⌘M)" : "仅显示设备屏幕 (⇧⌘M)")
         .keyboardShortcut("m", modifiers: [.command, .shift])
+        .disabled(!isCompact && model.selectedDevice == nil)
+    }
+
+    private var pinToggle: some View {
+        Button {
+            showingLaunch = false
+            compactWindow.togglePin(frameAspectRatio: frameAspectRatio, reduceMotion: reduceMotion)
+        } label: {
+            Label(compactWindow.isPinned ? "取消置顶" : "置顶小窗",
+                  systemImage: compactWindow.isPinned ? "pin.fill" : "pin")
+        }
+        .help(compactWindow.isPinned ? "取消置顶，保留小窗" : (isCompact ? "将当前小窗置顶" : "缩小并置顶"))
         .disabled(!isCompact && model.selectedDevice == nil)
     }
 
@@ -709,11 +756,10 @@ public struct DeviceWorkspace<Panel: View>: View {
         compactWindow.setCompact(compact, frameAspectRatio: frameAspectRatio, reduceMotion: reduceMotion)
     }
 
-    /// Device buttons floating below the screen in two glass capsules, shared by both layouts:
-    /// navigation and capture, then the hardware side buttons.
+    /// Keep each group of related controls together when the window gets narrow.
     private var controlBar: some View {
         let isAndroid = model.selectedDevice?.isAndroid ?? false
-        return HStack(spacing: 10) {
+        return DeviceControlBarLayout(spacing: isCompact ? 6 : 10) {
             HStack(spacing: 2) {
                 Group {
                     if isAndroid {
@@ -762,7 +808,7 @@ public struct DeviceWorkspace<Panel: View>: View {
             .disabled(!canControl)
             .padding(4)
             .glassCapsule()
-            if screen.canRotate && !isCompact {
+            if screen.canRotate {
                 ControlBarButton(screen.canFold ? "向右旋转 90°" : "向左旋转 90°",
                                  assetImage: screen.canFold ? "DeviceRotateRight" : "DeviceRotateLeft") {
                     screen.rotate(primaryRotationDirection)
@@ -789,31 +835,10 @@ public struct DeviceWorkspace<Panel: View>: View {
     private func hardwareControls(_ title: String, _ icon: String, _ busy: Bool,
                                   _ action: @escaping () -> Void) -> some View {
         HStack(spacing: 2) {
-            if isCompact && (screen.canFold || screen.canRotate) {
-                // Keep all fold presets visible even in the 300-point compact window.
-                Menu {
-                    Button(action: action) { Label(title, systemImage: icon) }
-                        .disabled(busy)
-                    Button("音量 −") { screen.press(.volumeDown) }
-                    Button("音量 +") { screen.press(.volumeUp) }
-                    if screen.canRotate {
-                        Divider()
-                        rotationMenu
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .frame(width: 28, height: 32)
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .help("设备操作")
-                .accessibilityLabel("设备操作")
-            } else {
-                ControlBarButton(title, systemImage: icon, action: action)
-                    .disabled(busy)
-                ControlBarButton("音量 −", systemImage: "speaker.wave.1") { screen.press(.volumeDown) }
-                ControlBarButton("音量 +", systemImage: "speaker.wave.3") { screen.press(.volumeUp) }
-            }
+            ControlBarButton(title, systemImage: icon, action: action)
+                .disabled(busy)
+            ControlBarButton("音量 −", systemImage: "speaker.wave.1") { screen.press(.volumeDown) }
+            ControlBarButton("音量 +", systemImage: "speaker.wave.3") { screen.press(.volumeUp) }
         }
     }
 
@@ -1121,7 +1146,7 @@ extension DeviceOccupant {
         let last = lastActive.formatted(date: .omitted, time: .standard)
         var lines = ["\(name) 自 \(started) 起使用此设备，最近一次操作于 \(last)。"]
         if let detail { lines.append("工作目录：\(detail)") }
-        if let expires { lines.append("若无新操作，\(expires.formatted(date: .omitted, time: .shortened)) 自动释放。") }
+        if let expires { lines.append("若无新操作，\(expires.formatted(date: .omitted, time: .shortened)) 自动隐藏提示。") }
         else { lines.append("正在执行操作。") }
         return lines.joined(separator: "\n")
     }
@@ -1220,7 +1245,7 @@ private struct OccupantBanner: View {
                 .background(occupant.fill, in: Circle())
                 .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 0.75))
             VStack(alignment: .leading, spacing: 1) {
-                Text("\(occupant.name) 正在使用")
+                Text(occupant.expires == nil ? "\(occupant.name) 正在使用" : "\(occupant.name) 最近使用")
                     .font(.callout.weight(.semibold))
                 status
                     .font(.caption)
@@ -1229,10 +1254,10 @@ private struct OccupantBanner: View {
             }
             .lineLimit(1)
             if let release {
-                Button("释放", action: release)
+                Button("清除提示", action: release)
                     .controlSize(.small)
                     .glassButton()
-                    .help("结束 \(occupant.name) 对此设备的占用。它的下一次操作会重新占用空闲的设备。")
+                    .help("隐藏当前活动提示，设备上的操作会继续。")
             }
         }
         .padding(.leading, 6)
@@ -1243,11 +1268,11 @@ private struct OccupantBanner: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// "phone-use · 8 秒前操作 · 空闲 5 分钟释放"
+    /// "phone-use · 8 秒前操作 · 空闲 5 分钟后隐藏"
     private var status: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let parts = [occupant.detail, DeviceOccupant.ago(occupant.lastActive, now: context.date) + "操作",
-                         occupant.idleMinutes.map { "空闲 \($0) 分钟释放" } ?? "正在执行操作"]
+                         occupant.idleMinutes.map { "空闲 \($0) 分钟后隐藏" } ?? "正在执行操作"]
             Text(parts.compactMap { $0 }.joined(separator: " · "))
         }
     }

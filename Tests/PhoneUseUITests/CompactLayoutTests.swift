@@ -1,4 +1,5 @@
 import AppKit
+import PhoneUseKit
 import SwiftUI
 import XCTest
 @testable import PhoneUseUI
@@ -43,6 +44,140 @@ final class CompactLayoutTests: XCTestCase {
         }
     }
 
+    func testStandbyAndLiveScreensUseTheSameBoundsInBothLayouts() async throws {
+        _ = NSApplication.shared
+        let model = ScreenModel()
+        let stream = LayoutScreenStream()
+        let device = try JSONDecoder().decode(DeviceSummary.self, from: Data(
+            #"{"udid":"fixture","name":"iPhone","connection":"usb","state":"ready","session":"closed"}"#.utf8))
+        var standbySurface: NSView?
+        func preview(compact: Bool, live: Bool) -> some View {
+            DeviceScreenView(screen: model, stream: live ? stream : nil, isCompact: compact) {
+                DeviceStandbyView(device: device, isConnecting: false, status: nil, error: nil,
+                                  connect: {}, cancel: {})
+                    .background(WindowStageReader { standbySurface = $0 })
+            }
+        }
+
+        let host = NSHostingController(rootView: preview(compact: false, live: false))
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.orderBack(nil)
+        defer { window.close() }
+        for compact in [false, true] {
+            let size = compact ? CGSize(width: 320, height: 620) : CGSize(width: 840, height: 800)
+            window.setContentSize(size)
+            host.rootView = preview(compact: compact, live: false)
+            try await Task.sleep(for: .milliseconds(200))
+            let standby = try XCTUnwrap(standbySurface)
+            let standbyFrame = standby.convert(standby.bounds, to: nil)
+            XCTAssertGreaterThan(standbyFrame.height, size.height * 0.8)
+
+            host.rootView = preview(compact: compact, live: true)
+            try await Task.sleep(for: .milliseconds(200))
+            let surface = try XCTUnwrap(stream.layer.superlayer?.delegate as? NSView)
+            let liveFrame = surface.convert(surface.bounds, to: nil)
+            XCTAssertEqual(standbyFrame.minX, liveFrame.minX, accuracy: 1)
+            XCTAssertEqual(standbyFrame.minY, liveFrame.minY, accuracy: 1)
+            XCTAssertEqual(standbyFrame.width, liveFrame.width, accuracy: 1)
+            XCTAssertEqual(standbyFrame.height, liveFrame.height, accuracy: 1)
+        }
+    }
+
+    func testCompactControlCapsulesStayVisibleWhenTheWindowNarrows() throws {
+        func render(width: CGFloat, groups: [CGFloat]) throws -> NSBitmapImageRep {
+            let bar = DeviceControlBarLayout(spacing: 6) {
+                ForEach(groups.indices, id: \.self) { index in
+                    Capsule().fill(.white).frame(width: groups[index], height: 40)
+                }
+            }
+            .frame(width: width)
+            return NSBitmapImageRep(cgImage: try XCTUnwrap(ImageRenderer(content: bar).cgImage))
+        }
+
+        let minimum = CompactLayout.minimumSize.width
+        let phone = try render(width: minimum, groups: [120, 120, 44])
+        XCTAssertEqual(phone.pixelsHigh, 40)
+        let foldable = [CGFloat(158), 120, 44, 120]
+        let narrow = try render(width: minimum, groups: foldable)
+        XCTAssertEqual(narrow.pixelsHigh, 86)
+        // Every capsule must retain its width; wrapping must not clip either row.
+        func opaqueWidth(_ image: NSBitmapImageRep, at y: Int) -> Int {
+            (0..<image.pixelsWide).filter { (image.colorAt(x: $0, y: y)?.alphaComponent ?? 0) > 0.9 }.count
+        }
+        XCTAssertEqual([opaqueWidth(narrow, at: 20), opaqueWidth(narrow, at: 66)].sorted(), [164, 278])
+        let wide = try render(width: 500, groups: foldable)
+        XCTAssertEqual(wide.pixelsHigh, 40)
+        XCTAssertEqual(opaqueWidth(wide, at: 20), 442)
+    }
+
+    func testEveryAgentMarkRendersAtCapsuleSize() throws {
+        for mark in DeviceOccupant.Brand.Mark.allCases {
+            let occupant = DeviceOccupant(holderID: "fixture", name: mark.rawValue, since: .now, lastActive: .now,
+                                          brand: .init(background: 0, mark: mark))
+            let renderer = ImageRenderer(content: AgentMarkView(occupant: occupant).frame(width: 22, height: 22))
+            renderer.scale = 2
+            let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+            let filled = (0..<bitmap.pixelsWide).reduce(0) { total, x in
+                total + (0..<bitmap.pixelsHigh).filter { (bitmap.colorAt(x: x, y: $0)?.alphaComponent ?? 0) > 0.5 }.count
+            }
+            XCTAssertGreaterThan(filled, 30, mark.rawValue)
+            XCTAssertLessThan(filled, bitmap.pixelsWide * bitmap.pixelsHigh, mark.rawValue)
+        }
+    }
+
+    func testOccupiedNavigationIsDistinctInLightAndDarkWindows() async throws {
+        _ = NSApplication.shared
+        let codex = DeviceOccupant(holderID: "codex", name: "Codex", since: .now, lastActive: .now,
+                                   brand: .init(background: 0x0D0D0D, darkBackground: 0xF2F2F2, darkForeground: 0x0D0D0D, mark: .codex))
+        let claude = DeviceOccupant(holderID: "claude", name: "Claude", since: .now, lastActive: .now,
+                                    brand: .init(background: 0xC15F3C, mark: .claude))
+        func navigation(_ occupant: DeviceOccupant?) -> some View {
+            CompactDeviceWorkspace(title: "iPhone", subtitle: "USB · 60 fps",
+                                   occupant: occupant) {
+                Image(systemName: "pin.fill")
+            } stage: { Spacer() } controls: { EmptyView() }
+        }
+
+        let host = NSHostingController(rootView: navigation(nil))
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.styleMask = [.borderless]
+        window.backgroundColor = .clear
+        window.isOpaque = false
+        window.setContentSize(CGSize(width: 360, height: 64))
+        window.orderBack(nil)
+        defer { window.close() }
+
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: appearance)
+            var samples: [NSColor] = []
+            for occupant: DeviceOccupant? in [nil, codex, claude] {
+                host.rootView = navigation(occupant)
+                try await Task.sleep(for: .milliseconds(250))
+                let view = host.view
+                let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                // Sample empty space between the title and the pin, over a representative desktop.
+                let y = Int(CompactLayout.navigationHeight / 2 * CGFloat(bitmap.pixelsHigh) / view.bounds.height)
+                let color = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: y)?.usingColorSpace(.sRGB))
+                if occupant != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+                    XCTAssertLessThan(color.alphaComponent, 0.75, "The desktop should remain visible through the tint.")
+                }
+                let desktop = appearance == .aqua ? NSColor.white : NSColor.black
+                samples.append(try XCTUnwrap(color.withAlphaComponent(1).blended(withFraction: 1 - color.alphaComponent,
+                                                                                of: desktop)?.usingColorSpace(.sRGB)))
+            }
+            for active in samples.dropFirst() {
+                let idle = samples[0]
+                let difference = max(abs(active.redComponent - idle.redComponent),
+                                     abs(active.greenComponent - idle.greenComponent),
+                                     abs(active.blueComponent - idle.blueComponent))
+                XCTAssertGreaterThan(difference, 0.20, "The occupied capsule should be visibly distinct from idle.")
+            }
+        }
+    }
+
     func testSmallScreenKeepsWindowOnScreen() {
         let available = CGSize(width: 1280, height: 700)
         let ratio = DeviceFrameStyle.iPhone.outerAspectRatio(screenAspectRatio: 393.0 / 852.0)
@@ -61,7 +196,7 @@ final class CompactLayoutTests: XCTestCase {
         XCTAssertEqual(frame.width / frame.height, ratio, accuracy: 0.02)
     }
 
-    func testWindowClosesAroundStageAndRestoresFrameWithoutReplacingSurface() async throws {
+    func testCompactWindowIsTransparentAtNormalLevelAndRestoresExpandedFrame() async throws {
         _ = NSApplication.shared
         let controller = CompactWindowController()
         let layer = CALayer()
@@ -84,7 +219,7 @@ final class CompactLayoutTests: XCTestCase {
         let original = window.frame
         let stage = try XCTUnwrap(controller.stage)
         let originalCenter = window.convertToScreen(stage.convert(stage.bounds, to: nil)).midX
-        let surface = try XCTUnwrap(layer.superlayer)
+        let originalLevel = window.level
         let ratio = DeviceFrameStyle.iPhone.outerAspectRatio(screenAspectRatio: 393.0 / 852.0)
         for reduceMotion in [false, true] {
             window.appearance = NSAppearance(named: reduceMotion ? .aqua : .darkAqua)
@@ -95,18 +230,19 @@ final class CompactLayoutTests: XCTestCase {
             let halfWidth = window.frame.width / 2
             XCTAssertEqual(window.frame.midX, min(max(originalCenter, visible.minX + halfWidth),
                                                  visible.maxX - halfWidth), accuracy: 2)
-            XCTAssertEqual(stage.bounds.width, window.contentLayoutRect.width, accuracy: 2)
-            XCTAssertTrue(layer.superlayer === surface)
+            XCTAssertFalse(controller.isPinned)
+            XCTAssertEqual(window.level, originalLevel)
+            XCTAssertTrue(try XCTUnwrap(controller.stage).window === window)
+            XCTAssertNotNil(layer.superlayer)
 
             for focused in [true, false] {
                 if focused { window.makeKey() } else { window.resignKey() }
                 window.displayIfNeeded()
-                try assertContinuousWindowBackground(window)
+                try assertTransparentCompactWindow(window)
                 XCTAssertTrue(window.titlebarAppearsTransparent)
                 XCTAssertEqual(window.titlebarSeparatorStyle, .none)
-                XCTAssertEqual(window.backgroundColor, .underPageBackgroundColor)
-                XCTAssertTrue(window.toolbar?.isVisible == true)
-                XCTAssertEqual(window.title, "Test Device")
+                XCTAssertFalse(window.isOpaque)
+                XCTAssertEqual(window.titleVisibility, .hidden)
             }
 
             controller.setCompact(false, frameAspectRatio: ratio, reduceMotion: reduceMotion)
@@ -116,8 +252,9 @@ final class CompactLayoutTests: XCTestCase {
             XCTAssertEqual(window.titlebarSeparatorStyle, .line)
             XCTAssertEqual(window.backgroundColor, originalBackground)
             XCTAssertEqual(window.frame, original)
-            XCTAssertTrue(layer.superlayer === surface)
-            XCTAssertEqual(window.convertToScreen(stage.convert(stage.bounds, to: nil)).midX,
+            XCTAssertNotNil(layer.superlayer)
+            let restoredStage = try XCTUnwrap(controller.stage)
+            XCTAssertEqual(window.convertToScreen(restoredStage.convert(restoredStage.bounds, to: nil)).midX,
                            originalCenter, accuracy: 2)
         }
 
@@ -129,22 +266,81 @@ final class CompactLayoutTests: XCTestCase {
         XCTAssertFalse(controller.isCompact)
     }
 
-    private func assertContinuousWindowBackground(_ window: NSWindow) throws {
-        let frame = try XCTUnwrap(window.contentView?.superview)
-        let bitmap = try XCTUnwrap(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
-        frame.cacheDisplay(in: frame.bounds, to: bitmap)
-        let scale = CGFloat(bitmap.pixelsWide) / frame.bounds.width
-        // Sample the margin beside the device and the same column at both ends of the window.
-        let x = Int(8 * scale)
-        let inset = Int(24 * scale)
-        let stage = try XCTUnwrap(bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB))
-        for y in [inset, bitmap.pixelsHigh - 1 - inset] {
-            let edge = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
-            XCTAssertEqual(edge.redComponent, stage.redComponent, accuracy: 2.0 / 255)
-            XCTAssertEqual(edge.greenComponent, stage.greenComponent, accuracy: 2.0 / 255)
-            XCTAssertEqual(edge.blueComponent, stage.blueComponent, accuracy: 2.0 / 255)
-            XCTAssertEqual(edge.alphaComponent, 1, accuracy: 0.01)
+    func testPinCompactsWindowAndRestoresItsPresentationOnUnpinOrExpand() async throws {
+        _ = NSApplication.shared
+        let controller = CompactWindowController()
+        let host = NSHostingController(rootView: CompactFixture(controller: controller, layer: CALayer()))
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.setContentSize(CGSize(width: 1040, height: 720))
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenPrimary, .primary]
+        window.orderBack(nil)
+        defer { window.close() }
+        try await waitForResize(controller)
+        let originalFrame = window.frame
+        let originalLevel = window.level
+        let originalStyle = window.styleMask
+        let originalOpacity = window.isOpaque
+        let originalShadow = window.hasShadow
+        let originalBehavior = window.collectionBehavior
+        controller.togglePin(frameAspectRatio: 0.5, reduceMotion: true)
+        try await waitForResize(controller)
+        let compactFrame = window.frame
+        XCTAssertLessThan(compactFrame.width, originalFrame.width)
+        XCTAssertTrue(controller.isCompact)
+        XCTAssertTrue(controller.isPinned)
+        XCTAssertEqual(window.level, .floating)
+        XCTAssertEqual(window.titleVisibility, .hidden)
+        XCTAssertTrue(window.standardWindowButton(.closeButton)?.isHidden == true)
+        XCTAssertFalse(window.isOpaque)
+        XCTAssertFalse(window.hasShadow)
+        XCTAssertTrue(window.canBecomeKey)
+        try assertTransparentCompactWindow(window)
+        XCTAssertTrue(window.collectionBehavior.contains([.canJoinAllSpaces, .fullScreenAuxiliary, .canJoinAllApplications]))
+
+        let other = NSWindow(contentRect: compactFrame, styleMask: [.titled], backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false
+        defer { other.close() }
+        other.makeKeyAndOrderFront(nil)
+        let order = try XCTUnwrap(NSWindow.windowNumbers(options: []))
+        XCTAssertLessThan(try XCTUnwrap(order.firstIndex(of: NSNumber(value: window.windowNumber))),
+                          try XCTUnwrap(order.firstIndex(of: NSNumber(value: other.windowNumber))))
+
+        let compactStage = try XCTUnwrap(controller.stage)
+        controller.togglePin(frameAspectRatio: 0.5, reduceMotion: true)
+        try await waitForResize(controller)
+        try assertTransparentCompactWindow(window)
+        XCTAssertTrue(controller.stage === compactStage)
+        XCTAssertFalse(controller.isPinned)
+        XCTAssertTrue(controller.isCompact)
+        XCTAssertEqual(window.frame, compactFrame)
+        XCTAssertEqual(window.level, originalLevel)
+        XCTAssertEqual(window.collectionBehavior, originalBehavior)
+
+        controller.togglePin(frameAspectRatio: 0.5, reduceMotion: true)
+        XCTAssertTrue(controller.isPinned)
+        XCTAssertEqual(window.frame, compactFrame)
+        controller.setCompact(false, frameAspectRatio: 0.5, reduceMotion: true)
+        try await waitForResize(controller)
+        XCTAssertFalse(controller.isCompact)
+        XCTAssertFalse(controller.isPinned)
+        XCTAssertEqual(window.frame, originalFrame)
+        XCTAssertEqual(window.styleMask, originalStyle)
+        XCTAssertEqual(window.isOpaque, originalOpacity)
+        XCTAssertEqual(window.hasShadow, originalShadow)
+        XCTAssertEqual(window.level, originalLevel)
+        XCTAssertEqual(window.collectionBehavior, originalBehavior)
+    }
+
+    private func assertTransparentCompactWindow(_ window: NSWindow) throws {
+        let frameView = try XCTUnwrap(window.contentView?.superview)
+        let bitmap = try XCTUnwrap(frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds))
+        frameView.cacheDisplay(in: frameView.bounds, to: bitmap)
+        for y in [3, bitmap.pixelsHigh / 2, bitmap.pixelsHigh - 4] {
+            XCTAssertLessThan(try XCTUnwrap(bitmap.colorAt(x: 3, y: y)).alphaComponent, 0.02)
         }
+        XCTAssertGreaterThan(try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 2,
+                                                          y: bitmap.pixelsHigh / 2)).alphaComponent, 0.98)
     }
 
     private func waitForResize(_ controller: CompactWindowController) async throws {
@@ -185,14 +381,40 @@ private struct CompactFixture: View {
                             showsPanel: !controller.isCompact) {
             List { Text("Device") }
         } detail: {
-            ZStack {
-                Color(nsColor: .underPageBackgroundColor).ignoresSafeArea()
-                ScreenSurface(screenLayer: layer, acceptsInput: false, onTouch: { _, _ in })
-                    .padding(16)
+            Group {
+                if controller.isCompact {
+                    CompactDeviceWorkspace(title: "iPhone", subtitle: "USB · 60 fps") {
+                        Image(systemName: "pin.fill")
+                    } stage: {
+                        DeviceFrame(screenAspectRatio: 0.5) {
+                            ScreenSurface(screenLayer: layer, acceptsInput: false, onTouch: { _, _ in })
+                        }
+                        .padding(CompactLayout.screenInsets)
+                    } controls: {
+                        Image(systemName: "camera.viewfinder").padding(8).glassCapsule()
+                            .frame(height: CompactLayout.controlsHeight)
+                    }
+                } else {
+                    ZStack {
+                        Color(nsColor: .underPageBackgroundColor).ignoresSafeArea()
+                        ScreenSurface(screenLayer: layer, acceptsInput: false, onTouch: { _, _ in })
+                            .padding(16)
+                    }
+                }
             }
             .background(WindowStageReader { controller.stage = $0 })
         } panel: {
             Text("Inspector")
         }
     }
+}
+
+@MainActor
+private final class LayoutScreenStream: ScreenStream {
+    let kind = ScreenStreamKind.simulator
+    let layer = CALayer()
+    var onFrame: ((Double) -> Void)?
+    var onError: ((String) -> Void)?
+    func start() async throws {}
+    func stop() {}
 }

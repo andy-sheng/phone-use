@@ -5,13 +5,19 @@ import Foundation
 public struct DeviceOccupant: Equatable, Sendable {
     /// The holder's own colors, as 0xRRGGBB, for a solid label in light and dark appearance.
     public struct Brand: Equatable, Sendable {
+        public enum Mark: String, CaseIterable, Sendable {
+            case claude, codex, cursor, gemini, windsurf, vscode, zed, t3, opencode
+        }
+
+        public let mark: Mark?
         public let background: UInt32
         public let foreground: UInt32
         public let darkBackground: UInt32
         public let darkForeground: UInt32
 
         public init(background: UInt32, foreground: UInt32 = 0xFFFFFF,
-                    darkBackground: UInt32? = nil, darkForeground: UInt32? = nil) {
+                    darkBackground: UInt32? = nil, darkForeground: UInt32? = nil, mark: Mark? = nil) {
+            self.mark = mark
             self.background = background
             self.foreground = foreground
             self.darkBackground = darkBackground ?? background
