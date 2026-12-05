@@ -71,7 +71,9 @@ final class CompactLayoutTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(200))
             let standby = try XCTUnwrap(standbySurface)
             let standbyFrame = standby.convert(standby.bounds, to: nil)
-            XCTAssertGreaterThan(standbyFrame.height, size.height * 0.8)
+            let viewportHeight = host.view.bounds.height
+            XCTAssertGreaterThan(viewportHeight, 0)
+            XCTAssertGreaterThan(standbyFrame.height, viewportHeight * 0.8)
 
             host.rootView = preview(compact: compact, live: true)
             try await Task.sleep(for: .milliseconds(200))

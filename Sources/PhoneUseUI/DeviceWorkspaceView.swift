@@ -242,13 +242,24 @@ struct AgentMarkView: View {
 
     var body: some View {
         if let mark = occupant.brand?.mark {
-            Image("AgentMark-" + mark.rawValue, bundle: .module)
+            markImage(mark)
                 .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
         } else {
             Image(systemName: "sparkle")
         }
+    }
+
+    private func markImage(_ mark: DeviceOccupant.Brand.Mark) -> Image {
+        let name = "AgentMark-" + mark.rawValue
+        // The native SwiftPM build system copies the catalog directory without compiling it.
+        if let url = Bundle.module.url(forResource: mark.rawValue, withExtension: "svg",
+                                       subdirectory: "AgentMarks.xcassets/\(name).imageset"),
+           let image = NSImage(contentsOf: url) {
+            return Image(nsImage: image)
+        }
+        return Image(name, bundle: .module)
     }
 }
 
