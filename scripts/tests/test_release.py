@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import importlib.util
 import io
@@ -130,20 +131,21 @@ class PublishTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.output = Path(self.temporary.name)
         name = "phone-use-0.3.0-arm64.zip"
-        (self.output / name).write_bytes(b"signed release fixture")
-        digest = hashlib.sha256((self.output / name).read_bytes()).hexdigest()
-        (self.output / f"{name}.sha256").write_text(digest)
+        hashes = {}
+        self.assets = []
+        for filename in [name, name.replace(".zip", ".dmg"), name.replace(".zip", ".html"), "appcast.xml"]:
+            asset = self.output / filename
+            asset.write_bytes(filename.encode())
+            digest = hashlib.sha256(asset.read_bytes()).hexdigest()
+            asset.with_name(filename + ".sha256").write_text(digest)
+            hashes[filename] = digest
+            self.assets.append({"name": filename, "digest": f"sha256:{digest}"})
         self.manifest = {"repository": "owner/releases", "version": "0.3.0", "build": 1001,
-                         "notarization": {"status": "Accepted"}, "artifacts": {name: digest},
-                         "feed": "https://owner.github.io/releases/appcast.xml"}
+                         "source_commit": "abc123", "notarization": {"status": "Accepted"}, "artifacts": hashes,
+                         "feed": "https://github.com/owner/releases/releases/latest/download/appcast.xml"}
         (self.output / "release-manifest.json").write_text(json.dumps(self.manifest))
-        pages = self.output / "pages"
-        pages.mkdir()
-        (pages / "appcast.xml").write_text("<rss/>")
-        (pages / ".nojekyll").touch()
-        self.assets = [{"name": name, "digest": f"sha256:{digest}"}]
 
-    def test_release_becomes_public_before_the_feed_is_updated(self):
+    def test_signed_feed_and_archives_are_uploaded_before_publishing_latest(self):
         events = []
 
         def api(path, *, method="GET", data=None, optional=False):
@@ -154,10 +156,6 @@ class PublishTests(unittest.TestCase):
                 return {"id": 1, "draft": True, "assets": self.assets}
             if path.endswith("/releases/1"):
                 return {"id": 1, "draft": method != "PATCH", "assets": self.assets}
-            if "/git/ref/heads/" in path:
-                return None
-            if path.endswith("/git/trees") or path.endswith("/git/commits"):
-                return {"sha": "public-static-content"}
             return {}
 
         class Uploaded:
@@ -166,11 +164,14 @@ class PublishTests(unittest.TestCase):
 
         with patch.object(publisher, "api", side_effect=api), patch.object(publisher.subprocess, "run", return_value=Uploaded()):
             publisher.publish(self.output)
-        published = next(i for i, e in enumerate(events) if e[1] == "PATCH" and "/releases/1" in e[0])
-        feed_write = next(i for i, e in enumerate(events) if e[0].endswith("/git/trees"))
-        self.assertLess(published, feed_write)
-        tree = events[feed_write][2]
-        self.assertEqual({item["path"] for item in tree["tree"]}, {"appcast.xml", ".nojekyll"})
+        self.assertEqual(events[-1][1:], ("PATCH", {"draft": False, "make_latest": "true"}))
+        self.assertFalse(any("/git/" in path for path, _, _ in events))
+
+    def test_missing_signed_feed_is_rejected(self):
+        self.manifest["artifacts"].pop("appcast.xml")
+        (self.output / "release-manifest.json").write_text(json.dumps(self.manifest))
+        with patch.object(publisher, "api", return_value={"private": False}), self.assertRaises(ValueError):
+            publisher.publish(self.output)
 
     def test_published_assets_with_different_hashes_never_update_the_feed(self):
         events = []
@@ -186,40 +187,26 @@ class PublishTests(unittest.TestCase):
                 publisher.publish(self.output)
         self.assertFalse(any("/git/" in path for path in events))
 
-    def test_automation_uses_its_own_tag_and_pages_directory(self):
-        old = self.output / self.assets[0]["name"]
-        archive = old.with_name("automation-0.3.0-arm64.zip")
-        old.rename(archive)
-        old.with_name(old.name + ".sha256").rename(archive.with_name(archive.name + ".sha256"))
-        digest = self.manifest["artifacts"][old.name]
-        self.manifest.update(product="automation", artifacts={archive.name: digest},
-                             feed="https://owner.github.io/releases/automation/appcast.xml")
+    def test_legacy_migration_updates_only_the_root_feed_and_can_be_retried(self):
+        self.manifest.update(repository="andy-sheng/phone-use", migrate_legacy_feed=True)
         (self.output / "release-manifest.json").write_text(json.dumps(self.manifest))
-        (self.output / "pages/.nojekyll").unlink()
-        events = {}
-
-        def api(path, *, method="GET", data=None, optional=False):
-            events[method, path] = data
-            if path == "repos/owner/releases":
-                return {"private": False, "default_branch": "main"}
-            if "/releases/tags/" in path or "?per_page=" in path:
-                return None if optional else []
-            if path.endswith("/releases") or path.endswith("/releases/1"):
-                return {"id": 1, "draft": True, "assets": [{"name": archive.name, "digest": f"sha256:{digest}"}]}
-            if path.endswith("/git/ref/heads/gh-pages"):
-                return {"object": {"sha": "pages-head"}}
-            if path.endswith("/git/commits/pages-head"):
-                return {"tree": {"sha": "existing-pages-tree"}}
-            return {"sha": "next-pages-object"}
-
-        with patch.object(publisher, "api", side_effect=api), patch.object(publisher, "upload_draft_assets"):
-            publisher.publish(self.output)
-
-        self.assertEqual(events["POST", "repos/owner/releases/releases"]["tag_name"], "automation-v0.3.0")
-        self.assertEqual(events["PATCH", "repos/owner/releases/releases/1"]["make_latest"], "false")
-        tree = events["POST", "repos/owner/releases/git/trees"]
-        self.assertEqual(tree["base_tree"], "existing-pages-tree")
-        self.assertEqual([item["path"] for item in tree["tree"]], ["automation/appcast.xml"])
+        path = "repos/andy-sheng/phone-use-releases/contents/appcast.xml"
+        old = {"sha": "old-blob", "content": base64.b64encode(b"<rss><channel/></rss>").decode()}
+        with patch.object(publisher, "api", return_value=old) as api:
+            publisher.migrate_legacy_feed(self.output)
+        self.assertEqual(api.call_args_list[0].args, (path + "?ref=gh-pages",))
+        update = api.call_args
+        self.assertEqual((update.args, update.kwargs["method"]), ((path,), "PUT"))
+        self.assertEqual(update.kwargs["data"]["sha"], old["sha"])
+        current = dict(old, content=update.kwargs["data"]["content"])
+        with patch.object(publisher, "api", return_value=current) as api:
+            publisher.migrate_legacy_feed(self.output)
+            api.assert_called_once()
+        self.manifest["migrate_legacy_feed"] = False
+        (self.output / "release-manifest.json").write_text(json.dumps(self.manifest))
+        with patch.object(publisher, "api") as api:
+            publisher.migrate_legacy_feed(self.output)
+            api.assert_not_called()
 
     def test_an_unnotarized_manifest_never_contacts_github(self):
         self.manifest["notarization"]["status"] = "In Progress"

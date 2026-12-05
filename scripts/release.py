@@ -27,16 +27,13 @@ class Product(NamedTuple):
     app_name: str
     bundle_id: str
     tag_prefix: str
-    pages_directory: str
 
     def feed_url(self, repository):
-        owner, repo = repository.split("/")
-        return f"https://{owner}.github.io/{repo}/{self.pages_directory}appcast.xml"
+        return f"https://github.com/{repository}/releases/latest/download/appcast.xml"
 
 
 PRODUCTS = {
-    "phone-use": Product("PhoneUse", "cn.andysheng.phoneuse", "v", ""),
-    "automation": Product("Automation", "cn.andysheng.automation", "automation-v", "automation/"),
+    "phone-use": Product("PhoneUse", "cn.andysheng.phoneuse", "v"),
 }
 
 
@@ -133,7 +130,7 @@ def release(args):
     if args.build_number < 1:
         raise ValueError("build number must be a positive integer")
     product = PRODUCTS[args.product]
-    output = ROOT / "dist" / product.pages_directory
+    output = ROOT / "dist"
     stem = f"{args.product}-{args.version}-arm64"
     update = output / f"{stem}.zip"
     image = output / f"{stem}.dmg"
@@ -152,6 +149,11 @@ def release(args):
     # Reject downgrades before performing an expensive build or notarization.
     expected_feed = product.feed_url(args.repository)
     previous_feed(expected_feed, feed / "appcast.xml", args.build_number, args.version)
+    # The first release here must also be newer than releases from the original feed.
+    migrate_legacy_feed = not (feed / "appcast.xml").exists() and args.repository == "andy-sheng/phone-use"
+    if migrate_legacy_feed:
+        previous_feed("https://andy-sheng.github.io/phone-use-releases/appcast.xml",
+                      feed / "appcast.xml", args.build_number, args.version)
     environment = os.environ.copy()
     environment.update(VERSION=args.version, BUILD_NUMBER=str(args.build_number), NOTARY_PROFILE="")
     if not args.skip_build:
@@ -194,22 +196,15 @@ def release(args):
     signing = (["--ed-key-file", args.sparkle_key] if args.sparkle_key else ["--account", "phone-use"])
     download = f"https://github.com/{args.repository}/releases/download/{product.tag_prefix}{args.version}/"
     run([tools / "generate_appcast", *signing, "--download-url-prefix", download,
-         "--release-notes-url-prefix", feed_url.removesuffix("appcast.xml"),
+         "--release-notes-url-prefix", download,
          "--versions", str(args.build_number), "--maximum-deltas", "0", feed])
     run([tools / "sign_update", "--verify", *signing, feed / "appcast.xml"])
-    publish = output / "pages"
-    publish.mkdir(exist_ok=True)
-    shutil.copy2(feed / "appcast.xml", publish / "appcast.xml")
-    shutil.copy2(feed / f"{stem}.html", publish / f"{stem}.html")
-    if not product.pages_directory:
-        (publish / ".nojekyll").touch()
-    (publish / "index.html").write_text(
-        f'<!doctype html><meta charset="utf-8"><title>{product.app_name}</title><h1>{product.app_name}</h1>'
-        f'<p><a href="{download}{image.name}">下载 macOS Apple Silicon 版本 {args.version}</a></p>'
-        f'<p>需要 macOS 15 或更新版本。打开 DMG 后将 {product.app_name} 拖入 Applications。</p>'
-        '<p><a href="appcast.xml">自动更新清单</a></p>\n')
+    signed_feed = output / "appcast.xml"
+    release_notes = output / f"{stem}.html"
+    shutil.copy2(feed / "appcast.xml", signed_feed)
+    shutil.copy2(feed / release_notes.name, release_notes)
     hashes = {}
-    for artifact in [update, image]:
+    for artifact in [update, image, signed_feed, release_notes]:
         with artifact.open("rb") as stream:
             hashes[artifact.name] = hashlib.file_digest(stream, "sha256").hexdigest()
         artifact.with_name(artifact.name + ".sha256").write_text(f"{hashes[artifact.name]}  {artifact.name}\n")
@@ -217,9 +212,9 @@ def release(args):
     metadata = {"product": args.product, "source_commit": source_commit,
                 "version": args.version, "build": args.build_number, "artifacts": hashes,
                 "notarization": {"app": app_submission, "dmg": dmg_submission, "status": "Accepted"},
-                "feed": feed_url, "repository": args.repository}
+                "feed": feed_url, "repository": args.repository, "migrate_legacy_feed": migrate_legacy_feed}
     (output / "release-manifest.json").write_text(json.dumps(metadata, indent=2) + "\n")
-    print(f"Release verified. Archives: {output}; Pages files: {publish}", flush=True)
+    print(f"Release verified. Artifacts: {output}", flush=True)
 
 
 def parser():

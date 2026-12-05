@@ -17,12 +17,6 @@ let modernAppearance: [LinkerSetting] = [
     .unsafeFlags(["-Xlinker", "-platform_version", "-Xlinker", "macos", "-Xlinker", "15.0", "-Xlinker", "26.0"]),
 ]
 
-// Targets keep three layers apart so they can later move into separate repositories:
-// - PhoneUseKit / PhoneUseUI: the device framework (sessions, platforms, streams, daemon client,
-//   shared device views). It knows no app, no MCP and no MaaFramework.
-// - phone-use: PhoneUseApp, PhoneUseCLI, PhoneUseMCP and PhoneUseMCPServer.
-// - automation: AutomationApp and AutomationBridge, plus the Python runtime in Automation/.
-// The two apps never depend on each other.
 let package = Package(
     name: "phone-use",
     platforms: [.macOS(.v15)],
@@ -34,8 +28,6 @@ let package = Package(
         .executable(name: "phone-use", targets: ["PhoneUseCLI"]),
         .executable(name: "phone-use-mcp", targets: ["PhoneUseMCPServer"]),
         .executable(name: "phone-use-app", targets: ["PhoneUseApp"]),
-        .executable(name: "automation-app", targets: ["AutomationApp"]),
-        .executable(name: "automation-bridge", targets: ["AutomationBridge"]),
     ],
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1"),
@@ -61,14 +53,6 @@ let package = Package(
             // needs is embedded straight into the binary. Packaged builds get a real Info.plist.
             linkerSettings: infoPlist("PhoneUseApp-Info.plist") + modernAppearance
         ),
-
-        // automation
-        .executableTarget(
-            name: "AutomationApp",
-            dependencies: ["PhoneUseKit", "PhoneUseUI", "AppUpdates"],
-            linkerSettings: infoPlist("AutomationApp-Info.plist") + modernAppearance
-        ),
-        .executableTarget(name: "AutomationBridge", dependencies: ["PhoneUseKit"]),
 
         .testTarget(name: "PhoneUseKitTests", dependencies: ["PhoneUseKit"]),
         .testTarget(name: "PhoneUseCLITests", dependencies: ["PhoneUseCLI"]),

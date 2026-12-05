@@ -1,10 +1,5 @@
 #!/bin/zsh
-# Builds dist/PhoneUse.app (default) or dist/Automation.app from the Xcode project (generated
-# from project.yml). phone-use carries its MCP server and CLI in Contents/Helpers and the embedded
-# daemon runtime; automation carries automation-bridge, the daemon runtime with MaaFramework, the
-# plugin runtime and OCR resources. Building needs Xcode; running the result does not.
-#
-#   scripts/build-app.sh [phone-use|automation]
+# Builds dist/PhoneUse.app from project.yml.
 #
 #   SIGN_IDENTITY   e.g. "Developer ID Application: Example (TEAMID)"; ad-hoc by default
 #   TEAM_ID         development team for SIGN_IDENTITY
@@ -14,12 +9,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
-PRODUCT=${1:-phone-use}
-case "$PRODUCT" in
-    phone-use) APP_NAME=PhoneUse; ENTITLEMENTS=$ROOT/Support/DeviceHub.entitlements ;;
-    automation) APP_NAME=Automation; ENTITLEMENTS=$ROOT/Support/Automation.entitlements ;;
-    *) echo "usage: scripts/build-app.sh [phone-use|automation]" >&2; exit 64 ;;
-esac
+PRODUCT=phone-use
+if (( $# > 1 )) || [[ "${1:-$PRODUCT}" != "$PRODUCT" ]]; then
+    echo "usage: scripts/build-app.sh [phone-use]" >&2
+    exit 64
+fi
+APP_NAME=PhoneUse
+ENTITLEMENTS=$ROOT/Support/DeviceHub.entitlements
 DERIVED=${DERIVED_DATA:-$ROOT/.build/xcode}
 APP=$ROOT/dist/$APP_NAME.app
 

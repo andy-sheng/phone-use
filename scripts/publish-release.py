@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Publish verified artifacts, then update a static gh-pages branch using GH_TOKEN."""
+"""Publish the verified archives and signed Sparkle feed in one GitHub release."""
 import argparse
+import base64
 import hashlib
 import json
 import subprocess
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from importlib.util import module_from_spec, spec_from_file_location
@@ -78,10 +80,12 @@ def publish(output):
     if repo["private"]:
         raise ValueError("Update downloads require a public release repository")
     tag = f"{product.tag_prefix}{version}"
+    stem = f"{product_id}-{version}-arm64"
+    expected_names = {"appcast.xml", f"{stem}.zip", f"{stem}.dmg", f"{stem}.html"}
+    if set(manifest["artifacts"]) != expected_names:
+        raise ValueError("Expected signed feed, release notes, ZIP and DMG")
     artifacts = []
     for name, expected in manifest["artifacts"].items():
-        if Path(name).name != name or not name.startswith(f"{product_id}-{version}-arm64."):
-            raise ValueError("Unexpected artifact name")
         path = output / name
         with path.open("rb") as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
@@ -91,7 +95,7 @@ def publish(output):
     release = find_release(repository, tag)
     if release is None:
         release = api(f"repos/{repository}/releases", method="POST", data={
-            "tag_name": tag, "target_commitish": repo["default_branch"], "name": f"{product.app_name} {version}",
+            "tag_name": tag, "target_commitish": manifest["source_commit"], "name": f"{product.app_name} {version}",
             "draft": True, "body": ("macOS 15+ · Apple Silicon\n\n已完成 Developer ID 签名和 Apple 公证。"
                                     f"打开 DMG，将 {product.app_name} 拖入 Applications 安装。")})
     if release["draft"]:
@@ -104,33 +108,47 @@ def publish(output):
     print("Remote archive checksums verified.", flush=True)
     if release["draft"]:
         api(f"repos/{repository}/releases/{release['id']}", method="PATCH", data={
-            "draft": False, "make_latest": "false" if product.pages_directory else "true"})
-    # The download is public before the feed can advertise it. Only static files
-    # go to gh-pages, even when the source repository is private.
-    branch = api(f"repos/{repository}/git/ref/heads/gh-pages", optional=True)
-    tree_data = {"tree": [{"path": product.pages_directory + p.name, "mode": "100644", "type": "blob", "content": p.read_text()}
-                           for p in sorted((output / "pages").iterdir()) if p.is_file()]}
-    parents = []
-    if branch:
-        head = branch["object"]["sha"]
-        commit = api(f"repos/{repository}/git/commits/{head}")
-        tree_data["base_tree"] = commit["tree"]["sha"]
-        parents = [head]
-    tree = api(f"repos/{repository}/git/trees", method="POST", data=tree_data)
-    commit = api(f"repos/{repository}/git/commits", method="POST", data={
-        "message": f"Publish {product_id} {version} update feed", "tree": tree["sha"], "parents": parents})
-    if branch:
-        api(f"repos/{repository}/git/refs/heads/gh-pages", method="PATCH", data={"sha": commit["sha"], "force": False})
-    else:
-        api(f"repos/{repository}/git/refs", method="POST", data={"ref": "refs/heads/gh-pages", "sha": commit["sha"]})
+            "draft": False, "make_latest": "true"})
     print(f"Published https://github.com/{repository}/releases/tag/{tag}")
-    print(f"Updated Pages feed: {manifest['feed']}")
+    print(f"Signed update feed: {manifest['feed']}")
+
+
+def migrate_legacy_feed(output):
+    manifest = json.loads((output / "release-manifest.json").read_text())
+    if not manifest.get("migrate_legacy_feed"):
+        return
+    if manifest["repository"] != "andy-sheng/phone-use" or manifest["notarization"]["status"] != "Accepted":
+        raise ValueError("Expected a verified PhoneUse release")
+    signed_feed = (output / "appcast.xml").read_bytes()
+    if hashlib.sha256(signed_feed).hexdigest() != manifest["artifacts"]["appcast.xml"]:
+        raise ValueError("Signed feed does not match the verified release")
+
+    # Old clients only read the root feed. A conditional contents update preserves
+    # Automation's subdirectory and permits retry after a partial publish.
+    path = "repos/andy-sheng/phone-use-releases/contents/appcast.xml"
+    old = api(path + "?ref=gh-pages")
+    contents = base64.b64decode(old["content"])
+    if contents == signed_feed:
+        return
+    versions = ET.fromstring(contents).findall(
+        "./channel/item/{http://www.andymatuschak.org/xml-namespaces/sparkle}version")
+    if any(int(version.text) >= manifest["build"] for version in versions):
+        raise ValueError("Refusing to overwrite a newer or conflicting legacy feed")
+    api(path, method="PUT", data={
+        "message": f"Move PhoneUse updates to the source repository ({manifest['version']})",
+        "branch": "gh-pages", "sha": old["sha"], "content": base64.b64encode(signed_feed).decode("ascii"),
+    })
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
+    parser.add_argument("--migrate-legacy-feed", action="store_true", help="bridge existing installs after publishing")
+    args = parser.parse_args()
     try:
-        publish(parser.parse_args().output)
+        if args.migrate_legacy_feed:
+            migrate_legacy_feed(args.output)
+        else:
+            publish(args.output)
     except (ValueError, RuntimeError) as error:
         raise SystemExit(str(error))

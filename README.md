@@ -2,15 +2,7 @@
 
 在 macOS 上连接、预览和操作 iPhone 与 Android 真机以及本机的 iOS 模拟器，提供原生应用、命令行和 MCP 服务。iOS 与 Android 的连接、输入和视频流分别实现，共用设备列表与预览界面。
 
-本仓库目前同时包含三部分，稳定后会拆分为独立仓库：
-
-| 部分 | 内容 | 面向 |
-| --- | --- | --- |
-| PhoneUseKit | 设备 framework：`PhoneUseKit`、`PhoneUseUI` 与 Python 守护进程 `devicehubd` | 两个应用 |
-| phone-use | 应用、CLI、MCP 服务 | 开发者与 AI 代理 |
-| automation | 基于 MaaFramework 的插件运行底座，见[插件自动化](Automation/README.md) | 游戏代打用户 |
-
-两个应用都只依赖 PhoneUseKit，各自带一份守护进程，状态目录也彼此独立。
+本仓库维护 PhoneUse 应用、CLI、MCP 服务，以及它们使用的设备 framework 和守护进程。插件与任务宿主已迁至独立的 [Automation 仓库](https://github.com/andy-sheng/Automation)。
 
 ## 获取仓库资源
 
@@ -21,7 +13,7 @@ git lfs install --local
 git lfs pull
 ```
 
-下载生成的 ADB、OCR 模型和 scrcpy由下方的准备脚本写入 `.build/`，不提交到 Git。
+下载生成的 ADB 和 scrcpy 由下方的准备脚本写入 `.build/`，不提交到 Git。
 项目协作、目录职责和测试命令见 [AGENTS.md](AGENTS.md)。
 
 ## 开发运行
@@ -31,10 +23,6 @@ git lfs pull
 ```sh
 scripts/setup-dev.sh
 swift run phone-use-app
-
-# automation 另需插件运行环境；任务通过 .build/debug/automation-bridge 连接设备。
-scripts/setup-automation.sh
-swift build && swift run automation-app
 ```
 
 应用运行后，可以使用 CLI 操作已连接设备：
@@ -46,9 +34,9 @@ swift build && swift run automation-app
 
 Android 设备需要启用 USB 调试并授权电脑；输入控制还可能需要厂商的 USB 调试安全设置。
 
-在 PhoneUse 或 Automation 的设备预览中，支持方向控制的 iPhone、iPad、iOS 模拟器和 Android 设备会显示旋转按钮。点按可旋转 90°，右键可选择向左或向右旋转。精简窗口中从「设备操作」菜单切换。iOS 真机需要支持该设备方向控制的 Xcode。Android 通过 ADB 临时指定显示方向，退出预览后恢复原有的自动旋转或方向锁定设置。
+在 PhoneUse 的设备预览中，支持方向控制的 iPhone、iPad、iOS 模拟器和 Android 设备会显示旋转按钮。点按可旋转 90°，右键可选择向左或向右旋转。精简窗口中从「设备操作」菜单切换。iOS 真机需要支持该设备方向控制的 Xcode。Android 通过 ADB 临时指定显示方向，退出预览后恢复原有的自动旋转或方向锁定设置。
 
-点击 PhoneUse 或 Automation 原生预览中的文本框后，可以用 Mac 键盘输入英文字母、数字和美式键盘标点。支持回车、Tab、退格和方向键，按住 Shift 配合方向键可以选择文本。输入中文时，请在设备端切换到拼音输入法。⌘ 快捷键仍由 Mac 处理。支持 Android、iOS 模拟器，以及 iOS / iPadOS 27 及以上真机。
+点击 PhoneUse 原生预览中的文本框后，可以用 Mac 键盘输入英文字母、数字和美式键盘标点。支持回车、Tab、退格和方向键，按住 Shift 配合方向键可以选择文本。输入中文时，请在设备端切换到拼音输入法。⌘ 快捷键仍由 Mac 处理。支持 Android、iOS 模拟器，以及 iOS / iPadOS 27 及以上真机。
 
 ### 本地 Web 视频预览
 
@@ -147,7 +135,7 @@ iOS 只在设备加入某个 Wi-Fi 时接受新连接（咖啡馆 Wi-Fi、随身
 ## iOS 模拟器
 
 本机自建、已启动或有使用记录的 iOS / iPadOS 模拟器会自动出现在设备列表中，连接方式显示为「Simulator」，ID 形如 `simulator:<UDID>`。
-在 PhoneUse 或 Automation 的侧栏点「+」，选 iPhone 或 iPad，再选择已安装的系统版本和兼容机型。名称留空会使用机型名。创建后，设备以关机状态加入「Available」，点「启动」即可预览。
+在 PhoneUse 的侧栏点「+」，选 iPhone 或 iPad，再选择已安装的系统版本和兼容机型。名称留空会使用机型名。创建后，设备以关机状态加入「Available」，点「启动」即可预览。
 右键模拟器行或打开所选设备的「更多」菜单，选择「删除模拟器…」并确认，会永久删除该实例及其数据。Xcode 自动预置且从未启动的模拟器默认隐藏。
 需要安装 Xcode，并通过 `xcode-select` 或 `DEVELOPER_DIR` 选中它；无需配对、开发者模式或 USB。
 不用的模拟器可以「休眠」：右键模拟器选择「休眠…」，PhoneUse 会关机，只把模拟器中安装的 App（App 本体、沙箱数据容器，以及 App 签名中声明的 App Group 容器）压缩成快照，校验通过后删除整台模拟器，释放系统盘空间。系统设置、钥匙串、照片、系统 App 的数据和 iOS 自动下载的资源都不保存。休眠的模拟器显示在侧栏「休眠」分组，点「恢复」会新建同机型、同系统的模拟器，装回这些 App，关机后把数据放回系统新分配的容器，再开机（UDID 会改变）；再次休眠会更新原快照。快照位置在「设置 → 模拟器快照」中修改，建议放在外置磁盘，修改时会移动已有快照。256 KiB 以上的文件（App 本体、数据库、图片等）按内容放进快照位置下的共享 `Objects` 池，所有快照和每次休眠共用一份，恢复时原样写回并校验；删除快照后不再被引用的文件会自动清理。
@@ -179,10 +167,9 @@ phone-use --device "$target" simulator-push com.example.shop notification.apns
 
 ```sh
 scripts/build-app.sh             # dist/PhoneUse.app
-scripts/build-app.sh automation  # dist/Automation.app
 ```
 
-`dist/PhoneUse.app` 包含 Python 运行时、CLI、MCP 服务和独立 ADB；使用者无需安装 Android Studio 或自行下载 ADB。`dist/Automation.app` 包含同样的守护进程运行时（额外安装 MaaFramework）、`automation-bridge`、插件运行时和 OCR 资源。Xcode 工程由 `project.yml` 生成，名称为 `phone-use.xcodeproj`，scheme 为 `phone-use` 和 `automation`。
+`dist/PhoneUse.app` 包含 Python 运行时、CLI、MCP 服务和独立 ADB；使用者无需安装 Android Studio 或自行下载 ADB。Xcode 工程由 `project.yml` 生成，名称为 `phone-use.xcodeproj`，scheme 为 `phone-use`。
 
 打包前先完成上述依赖准备。Release 构建会在编译前检查 Android 资源，打包阶段只校验、复制已准备的固定版本并签名，不自动联网下载 Android 资源。ADB、所需动态库及上游许可证位于 `Contents/Resources/android/platform-tools/`。如需打包自定义版本，可显式设置 `DEVICEHUB_ADB`；此时使用指定工具及其相邻的 `lib64/`、`NOTICE.txt`、`source.properties`，不应用固定版本校验。
 
@@ -276,7 +263,7 @@ MCP 也可通过 `list_devices` → `select_device` → `connect_device` 完成�
 
 ## 安装应用
 
-在 PhoneUse 或 Automation 中选中已就绪的设备，打开工具栏「更多（…）→ 安装应用」，选择「从本地文件安装…」或「从网络链接安装…」。网络链接支持 HTTP 和 HTTPS，由 Mac 下载，可使用局域网地址或带签名参数的直链。安装无需先打开投屏。
+在 PhoneUse 中选中已就绪的设备，打开工具栏「更多（…）→ 安装应用」，选择「从本地文件安装…」或「从网络链接安装…」。网络链接支持 HTTP 和 HTTPS，由 Mac 下载，可使用局域网地址或带签名参数的直链。安装无需先打开投屏。
 
 | 目标 | 安装包 |
 | --- | --- |
@@ -317,7 +304,7 @@ MCP 通过 CoreDevice 或 ADB 读取文件，不依赖 Finder 挂载，沿用设
 
 ## 自动更新与发布
 
-正式应用通过 Sparkle 检查并安装更新；安装包由 GitHub Releases 提供，更新清单由 GitHub Pages 托管。推送 `vMAJOR.MINOR.PATCH` 标签可触发 Actions 完成测试、签名、公证和发布。首次配置、密钥管理与验证步骤见 [自动更新与发布](Documentation/AutomaticUpdates.md)。
+正式应用通过 Sparkle 检查并安装更新；安装包、更新 ZIP 和签名清单随本仓库的 [GitHub Release](https://github.com/andy-sheng/phone-use/releases) 一起发布。推送 `vMAJOR.MINOR.PATCH` 标签可触发 Actions 完成测试、签名、公证和发布。首次配置、密钥管理与验证步骤见 [自动更新与发布](Documentation/AutomaticUpdates.md)。
 
 ## 改名兼容
 
@@ -325,18 +312,17 @@ MCP 通过 CoreDevice 或 ADB 读取文件，不依赖 Finder 挂载，沿用设
 
 ## 连接故障与诊断日志
 
-PhoneUse 和 Automation 默认保存诊断日志。发生连接、截图或任务超时后，在出现问题的应用中选择 **帮助 → 导出诊断日志…**，保存 ZIP，并说明发生时间、USB / Wi-Fi 连接方式及操作步骤。无需连接开发机，也无需提前开启调试模式。只有安装包含此功能的版本之后发生的问题才会有这些记录。
+PhoneUse 默认保存诊断日志。发生连接、截图或任务超时后，在出现问题的应用中选择 **帮助 → 导出诊断日志…**，保存 ZIP，并说明发生时间、USB / Wi-Fi 连接方式及操作步骤。无需连接开发机，也无需提前开启调试模式。只有安装包含此功能的版本之后发生的问题才会有这些记录。
 
 - PhoneUse：`~/Library/Logs/DeviceHub/`。
-- Automation：`~/Library/Logs/cn.andysheng.automation/`。
 - 「帮助 → 打开诊断日志文件夹」可直接查看原始文件；`DEVICEHUB_HOME` / `DEVICEHUB_LOG_DIR` 自定义身份仍生效。
 
 结构化 JSONL 记录应用版本、macOS 版本、UTC 时间、进程与会话 ID，以及设备连接类型、设备系统版本、截图起止、服务重连、底层超时、预览错误和守护进程输出。设备 ID 在新增的结构化字段中用摘要表示。请求不记录参数或图像内容；日志不写入 CLI、MCP 或桥接协议的 stdout。守护进程和 worker 的 stderr 由应用持续收集，关闭应用后仍可查看。
 
-每个 Swift 进程日志文件上限约 2 MiB，保留一个轮转文件；同一应用目录最多保留 40 个该类日志文件（约 80 MiB，创建/轮转时清理）。导出至多包含这 40 个文件；每个文件只取末尾 2 MiB，截断情况和读取失败会写入 `manifest.json`。Automation 另外收集最近三次运行的文本日志，详情见 [Automation 文档](Automation/README.md#诊断日志)。磁盘不可写时诊断功能降级，不阻止设备操作。
+每个 Swift 进程日志文件上限约 2 MiB，保留一个轮转文件；同一应用目录最多保留 40 个该类日志文件（约 80 MiB，创建/轮转时清理）。导出至多包含这 40 个文件；每个文件只取末尾 2 MiB，截断情况和读取失败会写入 `manifest.json`。磁盘不可写时诊断功能降级，不阻止设备操作。
 
 诊断包不收集截图、配对凭据、插件资源、任务文件或环境变量。原有守护进程及插件的文本消息仍可能包含设备名称、网络地址、路径及用户内容，分享前可解压检查。导出不会自动发送任何数据。
 
 插件与任务功能已移至 Automation 应用（`cn.andysheng.automation`）。它继续读取原有的插件目录 `~/Library/Application Support/DeviceHub/Plugins` 和任务库，插件格式不变；守护进程状态放在 `~/Library/Application Support/cn.andysheng.automation`。
 
-详见[插件自动化](Automation/README.md)和[平台隔离与视频流](Documentation/DevicePlatforms.md)。
+详见[Automation 仓库](https://github.com/andy-sheng/Automation)和[平台隔离与视频流](Documentation/DevicePlatforms.md)。
