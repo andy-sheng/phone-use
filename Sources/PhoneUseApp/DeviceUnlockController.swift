@@ -1,3 +1,5 @@
+import CryptoKit
+import Darwin
 import Foundation
 import PhoneUseKit
 import Security
@@ -8,6 +10,11 @@ struct UnlockCredential {
     let deviceID: String
     private static let noPasscode = "no device passcode"
     private static let pending = "pending device verification"
+    private let reservation = pending + ":" + UUID().uuidString
+
+    private static func isPending(_ comment: String?) -> Bool {
+        comment == pending || comment?.hasPrefix(pending + ":") == true
+    }
 
     private static let serviceQuery: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
@@ -63,13 +70,9 @@ struct UnlockCredential {
         case missing = "未保存密码"
         case noPasscode = "已设为无锁屏密码"
         case saved = "已保存密码"
-        case pending = "上次输入未确认，请核对后重新保存密码。"
+        case pending = "上次解锁未确认"
 
         var hasPIN: Bool { self == .saved || self == .pending }
-
-        func requiresConfiguration(isSimulator: Bool) -> Bool {
-            self == .missing && !isSimulator
-        }
     }
 
     /// List metadata only; displaying badges never requests the PIN data.
@@ -84,20 +87,18 @@ struct UnlockCredential {
         var statuses = [String: Status]()
         for attributes in result as? [[String: Any]] ?? [] {
             if let account = attributes[kSecAttrAccount as String] as? String {
-                switch attributes[kSecAttrComment as String] as? String {
-                case pending: statuses[account] = .pending
-                case noPasscode: statuses[account] = .noPasscode
-                default: statuses[account] = .saved
-                }
+                let comment = attributes[kSecAttrComment as String] as? String
+                if isPending(comment) { statuses[account] = .pending }
+                else { statuses[account] = comment == noPasscode ? .noPasscode : .saved }
             }
         }
         return statuses
     }
 
-    private func savedItem() throws -> [String: Any]? {
+    private func savedItem(includePIN: Bool = true) throws -> [String: Any]? {
         var lookup = query
         lookup[kSecReturnAttributes as String] = true
-        lookup[kSecReturnData as String] = true
+        if includePIN { lookup[kSecReturnData as String] = true }
         var value: CFTypeRef?
         let status = SecItemCopyMatching(lookup as CFDictionary, &value)
         if status == errSecItemNotFound { return nil }
@@ -117,32 +118,52 @@ struct UnlockCredential {
         return try decodedPIN(item)
     }
 
-    func reserve() throws -> String? {
+    func reserve(manualRetry: Bool = false) throws -> String? {
         guard let item = try savedItem(), item[kSecAttrComment as String] as? String != Self.noPasscode else { return nil }
-        guard item[kSecAttrComment as String] as? String != Self.pending else {
-            throw DeviceHubError.serviceFailed("上次密码输入未确认。请在 PhoneUse 设备设置中核对并重新保存密码。")
+        let comment = item[kSecAttrComment as String] as? String ?? ""
+        guard manualRetry || !Self.isPending(comment) else {
+            throw DeviceHubError.serviceFailed("上次解锁未确认。可在 PhoneUse 设备设置中点击「解锁」。")
         }
         let pin = try decodedPIN(item)
         // Including the previous comment in the match makes claiming the item atomic even
         // if two signed copies of PhoneUse are running in different processes.
         var available = query
-        available[kSecAttrComment as String] = ""
-        try Self.check(SecItemUpdate(available as CFDictionary, [kSecAttrComment: Self.pending] as CFDictionary))
+        available[kSecAttrComment as String] = comment
+        try Self.check(SecItemUpdate(available as CFDictionary, [kSecAttrComment: reservation] as CFDictionary))
         return pin
     }
 
-    func setPending(_ pending: Bool) throws {
+    func releaseReservation() throws {
+        try clear(comment: reservation)
+    }
+
+    func clearPreviousAttempt() throws {
+        if let comment = try savedItem(includePIN: false)?[kSecAttrComment as String] as? String, Self.isPending(comment) {
+            try clear(comment: comment)
+        }
+    }
+
+    private func clear(comment: String) throws {
         var match = query
-        match[kSecAttrComment as String] = pending ? "" : Self.pending
-        let status = SecItemUpdate(match as CFDictionary, [kSecAttrComment: pending ? Self.pending : ""] as CFDictionary)
+        match[kSecAttrComment as String] = comment
+        let status = SecItemUpdate(match as CFDictionary, [kSecAttrComment: ""] as CFDictionary)
         if status != errSecItemNotFound { try Self.check(status) }
     }
 }
 
 actor DeviceUnlockController {
+    typealias UnlockSession = (String, @Sendable (String) async throws -> String?) async throws -> DeviceUnlockResult
     static let shared = DeviceUnlockController()
+    private let unlockSession: UnlockSession
     private var active = Set<String>()
-    private var reserved = [String: String]()
+    private var reserved = [String: UnlockCredential]()
+
+    init(unlockSession: @escaping UnlockSession = { id, takePIN in
+        let session = try await DeviceHub.shared.session(for: id)
+        return try await session.unlock(takePIN: takePIN)
+    }) {
+        self.unlockSession = unlockSession
+    }
 
     func statuses(for devices: [DeviceSummary]) async throws -> [String: UnlockCredential.Status] {
         let saved = try UnlockCredential.savedStatuses()
@@ -172,37 +193,51 @@ actor DeviceUnlockController {
         try item.apply(setting)
     }
 
-    private func reserve(_ credentialID: String, device: String) throws -> String? {
-        let pin = try UnlockCredential(deviceID: credentialID).reserve()
-        if pin != nil { reserved[device] = credentialID }
+    private func reserve(_ credentialID: String, device: String, manualRetry: Bool) throws -> String? {
+        let credential = UnlockCredential(deviceID: credentialID)
+        let pin = try credential.reserve(manualRetry: manualRetry)
+        if pin != nil { reserved[device] = credential }
         return pin
     }
 
-    func unlock(_ device: DeviceSummary, requireConfiguration: Bool = false) async throws -> DeviceUnlockResult {
+    func unlock(_ device: DeviceSummary, manualRetry: Bool = false) async throws -> DeviceUnlockResult {
         let id = device.id
         guard active.insert(id).inserted else { throw DeviceHubError.serviceFailed("设备正在解锁。") }
         defer {
             active.remove(id)
             reserved.removeValue(forKey: id)
         }
-        if requireConfiguration {
-            guard let status = try await statuses(for: [device])[id] else {
-                throw DeviceHubError.serviceFailed("无法读取当前设备用户的密码状态，请重新连接后再试。")
-            }
-            if status.requiresConfiguration(isSimulator: device.isSimulator) { return .needsPasscode }
-            if status == .pending { throw DeviceHubError.serviceFailed(status.rawValue) }
+        // A GUI retry may reclaim a persistent pending record, but only after the
+        // process handling the previous attempt has finished or exited.
+        let digest = SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("phoneuse-unlock-" + digest).path
+        let fd = open(path, O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else {
+            if errno == EWOULDBLOCK { throw DeviceHubError.serviceFailed("设备正在解锁。") }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
+        defer { close(fd) }
         try Task.checkCancellation()
-        let session = try await DeviceHub.shared.session(for: id)
         let result: DeviceUnlockResult
-        do { result = try await session.unlock { try await self.reserve($0, device: id) } }
+        do { result = try await unlockSession(id) { try await self.reserve($0, device: id, manualRetry: manualRetry) } }
         catch {
-            if reserved[id] != nil { return .unconfirmed }
+            // The adapters report uncertain delivery as .unconfirmed. A thrown
+            // preparation error (such as a screenshot timeout) precedes PIN input.
+            try reserved[id]?.releaseReservation()
             throw error
         }
-        // These results are verified success or a stop before any PIN tap.
-        if [.unlocked, .alreadyUnlocked, .needsUserUnlock].contains(result), let credentialID = reserved[id] {
-            try UnlockCredential(deviceID: credentialID).setPending(false)
+        if let attempt = reserved[id] {
+            if result != .unconfirmed { try attempt.releaseReservation() }
+        } else if manualRetry && (result == .alreadyUnlocked || result == .unlocked) {
+            // A previous attempt may already have unlocked the device; no PIN was requested.
+            if device.isAndroid {
+                let prefix = id + ":user:"
+                let pending = try? UnlockCredential.savedStatuses().contains { $0.key.hasPrefix(prefix) && $0.value == .pending }
+                guard pending == true else { return result }
+            }
+            if let account = try? await device.unlockCredentialID() {
+                try UnlockCredential(deviceID: account).clearPreviousAttempt()
+            }
         }
         return result
     }

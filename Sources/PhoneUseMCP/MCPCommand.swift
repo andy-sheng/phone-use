@@ -32,7 +32,7 @@ enum MCPGesture: String, CaseIterable {
 /// Decode once before opening a device. Invalid input must never turn into a default action.
 struct MCPCommand {
     enum Action {
-        case listDevices, selectDevice, connectDevice, unlockDevice, screenshot
+        case listDevices, selectDevice, connectDevice, releaseDevice, unlockDevice, screenshot
         case listSimulatorOptions, createSimulator(name: String?, deviceType: String, runtime: String)
         case management(MCPManagement, name: String?, directory: URL?)
         case settings(MCPSettingsCommand)
@@ -117,7 +117,8 @@ struct MCPCommand {
         }
         if let management = MCPManagement(rawValue: name) {
             guard !management.needsIdentifier || device != nil else { throw ToolFailure(message: "An explicit device identifier is required.") }
-            let newName = management == .rename ? try Self.string(arguments, "name") : nil
+            let newName = management == .rename ? try Self.string(arguments, "name")
+                : management == .hibernate ? try Self.string(arguments, "name", optional: true) : nil
             var directory: URL?
             if management == .sysdiagnose {
                 let path = try Self.string(arguments, "directory")!
@@ -218,6 +219,7 @@ struct MCPCommand {
             guard device != nil else { throw ToolFailure(message: "select_device requires a device identifier or name.") }
             action = .selectDevice
         case "connect_device": action = .connectDevice
+        case "release_device": action = .releaseDevice
         case "start_recording": action = .startRecording
         case "stop_recording":
             guard let id = UUID(uuidString: try Self.string(arguments, "recording_id")!) else {

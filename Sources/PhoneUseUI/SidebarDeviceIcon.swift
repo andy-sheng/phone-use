@@ -60,6 +60,7 @@ struct SidebarDeviceIcon: View {
 
     private var statusDescription: String {
         if let androidStatus { return androidStatus.subtitle(for: device) }
+        if device.isHibernated { return "已休眠" }
         if !device.isSimulator {
             if device.isReady { return "已连接" }
             return device.isAttached ? "尚未就绪" : "未连接"
@@ -99,8 +100,16 @@ struct SidebarDeviceIcon: View {
                 .frame(width: deviceWidth, height: 20)
         }
         .frame(width: 32, height: 32)
+        .overlay(alignment: .bottomTrailing) {
+            if device.isHibernated {
+                Image(systemName: "moon.zzz.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .offset(x: -1, y: -1)
+            }
+        }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(device.isSimulator ? "模拟器" : device.platformName)，\(statusDescription)")
+        .accessibilityLabel("\(device.isSimulator || device.isHibernated ? "模拟器" : device.platformName)，\(statusDescription)")
         .help(statusDescription)
     }
 }

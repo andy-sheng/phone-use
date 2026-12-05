@@ -48,6 +48,9 @@ final class USBScreenStream: ScreenStream {
     var canRecord: Bool { recordingAvailable }
     /// CoreMediaIO delivers upright frames that turn with the foreground interface.
     var presentsInterfaceOrientation: Bool { true }
+    /// CoreMediaIO sends about 60 frames a second even for a still screen, and none at all
+    /// while the iPhone's display is off.
+    var sendsFramesContinuously: Bool { true }
     func copyFrame() -> CGImage? { recordingSink.frameCapture.copyFrame() }
     func copyPixelBuffer() -> CVPixelBuffer? { recordingSink.frameCapture.copyPixelBuffer() }
 
@@ -78,6 +81,10 @@ final class USBScreenStream: ScreenStream {
         captureSession.addInput(input)
         let output = AVCaptureVideoDataOutput()
         output.alwaysDiscardsLateVideoFrames = true
+        let owner = WeakBox(self)
+        recordingSink.onFrameRate = { fps in
+            Task { @MainActor in owner.value?.onFrame?(fps) }
+        }
         output.setSampleBufferDelegate(recordingSink, queue: DispatchQueue(label: "phoneuse.usb.recording"))
         if captureSession.canAddOutput(output) {
             captureSession.addOutput(output)

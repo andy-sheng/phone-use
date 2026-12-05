@@ -7,6 +7,10 @@ usage: phone-use [--device <name|udid|android:serial|simulator:udid>] <command>
   list-simulator-options           list runtime ID, device type ID and model
   create-simulator <runtime-id> <device-type-id> [name]
   delete-simulator <simulator:udid>
+  hibernate-simulator <simulator:udid> [snapshot-name]
+                                   save the simulator as a snapshot, then delete it
+  resume-simulator <snapshot:id>   create and boot a simulator from a snapshot
+  delete-simulator-snapshot <snapshot:id>
   simulator-status-bar <screenshot|clear>
   simulator-open-url <url>
   simulator-push <bundle-id> <file.apns>
@@ -94,6 +98,36 @@ func run() async throws {
             throw DeviceHubError.deviceNotFound(id)
         }
         try await SimulatorLifecycle.remove(device)
+    case "delete-simulator-snapshot":
+        guard arguments.count == 2, deviceQuery == nil else { print(usage); exit(2) }
+        // A snapshot a running simulator was resumed from is listed as that simulator, not as a device.
+        guard let snapshot = SimulatorSnapshots.list().first(where: {
+            $0.deviceID.caseInsensitiveCompare(arguments[1]) == .orderedSame
+        }) else {
+            throw DeviceHubError.deviceNotFound(arguments[1])
+        }
+        try await SimulatorSnapshots.delete(snapshot)
+    case "hibernate-simulator", "resume-simulator":
+        let hibernating = command == "hibernate-simulator"
+        guard arguments.count == 2 || (hibernating && arguments.count == 3), deviceQuery == nil else { print(usage); exit(2) }
+        let id = arguments[1]
+        guard let device = try await hub.devices().first(where: {
+            (hibernating ? $0.isSimulator : $0.isHibernated) && $0.id.caseInsensitiveCompare(id) == .orderedSame
+        }) else {
+            throw DeviceHubError.deviceNotFound(id)
+        }
+        await hub.closeSession(for: device.id)
+        switch command {
+        case "hibernate-simulator":
+            let result = try await SimulatorSnapshots.hibernate(device, name: arguments.count == 3 ? arguments[2] : nil)
+            print([result.snapshot.deviceID, result.snapshot.directory.path,
+                   ByteCountFormatter.string(fromByteCount: result.snapshot.totalBytes, countStyle: .file),
+                   "stored " + ByteCountFormatter.string(fromByteCount: result.storedBytes, countStyle: .file),
+                   "freed " + ByteCountFormatter.string(fromByteCount: result.freedBytes, countStyle: .file)].joined(separator: "\t"))
+            for path in result.skipped { FileHandle.standardError.write(Data("skipped unreadable \(path)\n".utf8)) }
+        default:
+            print(try await SimulatorSnapshots.resume(device).device)
+        }
     case "simulator-status-bar", "simulator-open-url", "simulator-push":
         let action: SimulatorDeveloperAction
         switch command {

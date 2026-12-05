@@ -38,6 +38,10 @@ public protocol ScreenStream: AnyObject {
     /// Whether frames already follow the device's interface orientation, such as USB screen
     /// capture of a physical iPhone. Other streams deliver the native portrait framebuffer.
     var presentsInterfaceOrientation: Bool { get }
+    /// Whether frames keep coming while the screen is still, so a pause means the device stopped
+    /// sending them, as an iPhone does once its display turns off. Streams that send frames only
+    /// on change return false.
+    var sendsFramesContinuously: Bool { get }
 }
 
 public extension ScreenStream {
@@ -47,6 +51,7 @@ public extension ScreenStream {
     var statusMessage: String? { nil }
     var canRecord: Bool { false }
     var presentsInterfaceOrientation: Bool { false }
+    var sendsFramesContinuously: Bool { false }
     func startRecording(to destination: URL) throws -> any ScreenRecordingSession {
         throw DeviceHubError.capabilityUnavailable("Recording this screen stream")
     }

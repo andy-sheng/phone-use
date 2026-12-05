@@ -14,18 +14,22 @@ public struct PhoneUseConfiguration: Sendable, Equatable {
     public var logDirectory: URL
     /// Shown on iPhones and iPads during nearby pairing and in user-facing daemon errors.
     public var displayName: String
+    /// Whether simulators can hibernate into snapshots kept by this app (`SimulatorSnapshots`).
+    public var simulatorSnapshots: Bool
 
-    public init(supportDirectory: URL, logDirectory: URL, displayName: String) {
+    public init(supportDirectory: URL, logDirectory: URL, displayName: String, simulatorSnapshots: Bool = false) {
         self.supportDirectory = supportDirectory
         self.logDirectory = logDirectory
         self.displayName = displayName
+        self.simulatorSnapshots = simulatorSnapshots
     }
 
     /// phone-use keeps the DeviceHub locations so existing installs retain their state.
     public static let phoneUse = PhoneUseConfiguration(
         supportDirectory: library("Application Support/DeviceHub"),
         logDirectory: library("Logs/DeviceHub"),
-        displayName: "PhoneUse"
+        displayName: "PhoneUse",
+        simulatorSnapshots: true
     )
 
     /// An app that keeps its daemon state under its own bundle identifier.
@@ -45,16 +49,19 @@ public struct PhoneUseConfiguration: Sendable, Equatable {
 
     /// Variables that carry this identity to the daemon and helper processes.
     public var environment: [String: String] {
-        [
+        var variables = [
             Self.homeVariable: supportDirectory.path,
             Self.logVariable: logDirectory.path,
             Self.displayNameVariable: displayName,
         ]
+        if simulatorSnapshots { variables[Self.snapshotsVariable] = "1" }
+        return variables
     }
 
     static let homeVariable = "DEVICEHUB_HOME"
     static let logVariable = "DEVICEHUB_LOG_DIR"
     static let displayNameVariable = "DEVICEHUB_DISPLAY_NAME"
+    static let snapshotsVariable = "DEVICEHUB_SIMULATOR_SNAPSHOTS"
 
     /// Reads an identity a parent process passed through `environment`, if any.
     public static func inherited(from environment: [String: String] = ProcessInfo.processInfo.environment)
@@ -65,7 +72,8 @@ public struct PhoneUseConfiguration: Sendable, Equatable {
         return PhoneUseConfiguration(supportDirectory: support,
                                      logDirectory: logs ?? support.appendingPathComponent("Logs", isDirectory: true),
                                      displayName: environment[displayNameVariable].flatMap { $0.isEmpty ? nil : $0 }
-                                         ?? support.lastPathComponent)
+                                         ?? support.lastPathComponent,
+                                     simulatorSnapshots: environment[snapshotsVariable] == "1")
     }
 
     private static let lock = NSLock()

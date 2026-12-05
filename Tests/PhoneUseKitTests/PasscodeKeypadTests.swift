@@ -153,19 +153,37 @@ extension PasscodeKeypadTests {
         }
     }
 
-    func testInterruptedBurstDoesNotRepeatOrFinishRemainingDigits() async {
+    func testInterruptedBurstDoesNotRepeatOrFinishRemainingDigits() async throws {
         let pad = PasscodeKeypad(keys: keys, isEmpty: true)
         var pressed = [CGPoint]()
-        do {
-            _ = try await PasscodeKeypad.unlock(isLocked: { true }, locate: { pad },
+        let result = try await PasscodeKeypad.unlock(isLocked: { true }, locate: { pad },
                 takePIN: { "0123" }, tap: { point in
                     pressed.append(point)
                     if pressed.count == 2 { throw CancellationError() }
                 })
-            XCTFail("Expected interrupted delivery")
-        } catch {
-            XCTAssertTrue(error is CancellationError)
-        }
+        XCTAssertEqual(result, .unconfirmed)
         XCTAssertEqual(pressed, "01".compactMap { keys[$0] })
+    }
+
+    func testScreenshotFailureBeforeInputPropagates() async throws {
+        do {
+            _ = try await PasscodeKeypad.unlock(isLocked: { true }, locate: { throw CancellationError() },
+                takePIN: { "0123" }, tap: { _ in XCTFail("Unexpected tap") })
+            XCTFail("Expected the capture error")
+        } catch is CancellationError {}
+    }
+
+    func testTransientVerificationFailureRechecksStateWithoutRepeatingPIN() async throws {
+        let pad = PasscodeKeypad(keys: keys, isEmpty: true)
+        var pressed = [CGPoint](), verificationReads = 0
+        let result = try await PasscodeKeypad.unlock(isLocked: {
+            if pressed.isEmpty { return true }
+            verificationReads += 1
+            if verificationReads == 1 { throw DeviceHubError.connectionClosed }
+            return false
+        }, locate: { pad }, takePIN: { "0123" }, tap: { pressed.append($0) })
+        XCTAssertEqual(result, .unlocked)
+        XCTAssertEqual(verificationReads, 2)
+        XCTAssertEqual(pressed, "0123".compactMap { keys[$0] })
     }
 }

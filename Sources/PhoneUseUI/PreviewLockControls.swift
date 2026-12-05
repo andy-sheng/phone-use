@@ -1,55 +1,6 @@
 import PhoneUseKit
 import SwiftUI
 
-enum PreviewLockAction: Equatable {
-    case lock, unlock, check
-
-    init(_ state: DeviceLockStatus.State) {
-        switch state {
-        case .locked: self = .unlock
-        case .unlocked: self = .lock
-        case .unknown: self = .check
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .lock: "锁定屏幕"
-        case .unlock: "解锁屏幕"
-        case .check: "检查锁屏状态"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .lock: "lock"
-        case .unlock: "lock.open"
-        case .check: "lock.rotation"
-        }
-    }
-
-    /// A stale click must never send the opposite action. Some iOS versions need a manual choice.
-    func perform(current: DeviceLockStatus.State, manual: Bool,
-                 lock: () async throws -> Void, unlock: () async throws -> DeviceUnlockResult) async throws -> PreviewLockNotice? {
-        let available = PreviewLockAction(current)
-        if available == .check && !manual { return .unknown }
-        guard available == self || (manual && available == .check) else { return nil }
-        switch self {
-        case .check: return nil
-        case .lock:
-            try await lock()
-            try await Task.sleep(for: .milliseconds(350))
-            return nil
-        case .unlock:
-            switch try await unlock() {
-            case .alreadyUnlocked, .unlocked: return nil
-            case .needsPasscode: return .missingPasscode
-            case let result: return .message(result.displayMessage)
-            }
-        }
-    }
-}
-
 public extension DeviceUnlockResult {
     var displayMessage: String {
         switch self {
@@ -58,84 +9,52 @@ public extension DeviceUnlockResult {
         case .noPasscodeRequired: "设备当前无需密码，未确认锁屏界面状态。"
         case .needsUserUnlock: "请在设备上解锁，当前无法确认系统密码键盘。"
         case .needsPasscode: "请先保存这台设备的数字密码。"
-        case .unconfirmed: "未确认解锁。请在设备上核对，然后重新保存密码。"
-        }
-    }
-}
-
-enum PreviewLockNotice: Equatable {
-    case missingPasscode, unknown, message(String)
-}
-
-struct PreviewLockControls<Content: View>: View {
-    let device: DeviceSummary
-    let state: DeviceLockStatus.State
-    let refreshState: () async -> DeviceLockStatus.State
-    let lock: () async throws -> Void
-    let unlock: () async throws -> DeviceUnlockResult
-    let configure: (() -> Void)?
-    let content: (String, String, Bool, @escaping () -> Void) -> Content
-
-    private struct Request: Equatable {
-        let action: PreviewLockAction
-        var manual = false
-    }
-
-    @State private var request: Request?
-    @State private var notice: PreviewLockNotice?
-
-    var body: some View {
-        let action = PreviewLockAction(state)
-        content(action.title, action.icon, request != nil) {
-            guard request == nil else { return }
-            request = Request(action: action)
-        }
-        .task(id: request) { await update(request) }
-        .alert(alertTitle, isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } }),
-               presenting: notice) { notice in
-            switch notice {
-            case .missingPasscode:
-                if let configure { Button("设置密码…", action: configure) }
-                Button("取消", role: .cancel) {}
-            case .unknown:
-                Button("锁定屏幕") { request = Request(action: .lock, manual: true) }
-                Button("解锁屏幕") { request = Request(action: .unlock, manual: true) }
-                Button("取消", role: .cancel) {}
-            case .message:
-                Button("好") {}
-            }
-        } message: { notice in
-            switch notice {
-            case .missingPasscode: Text("请在「设置密码」里选择「无密码」，或填写「\(device.name)」已有的数字密码。")
-            case .unknown: Text("「\(device.name)」未报告锁屏状态。请根据设备屏幕选择操作。")
-            case .message(let message): Text(message)
-            }
-        }
-    }
-
-    private var alertTitle: String {
-        switch notice {
-        case .missingPasscode: "检查设备解锁设置"
-        case .unknown: "无法确认锁屏状态"
-        default: "设备锁屏操作"
+        case .unconfirmed: "未能确认设备已解锁，可以重试。"
         }
     }
 
     @MainActor
-    private func update(_ pending: Request?) async {
-        guard let pending else { return }
-        do {
-            let state = await refreshState()
-            try Task.checkCancellation()
-            let result = try await pending.action.perform(current: state, manual: pending.manual, lock: lock, unlock: unlock)
-            try Task.checkCancellation()
-            notice = result
-        } catch {
-            guard !Task.isCancelled else { return }
-            notice = .message(String(describing: error))
+    func present(configure: (() -> Void)?, showMessage: (String) -> Void) {
+        if self == .needsPasscode, let configure {
+            configure()
+        } else {
+            showMessage(displayMessage)
         }
-        _ = await refreshState()
-        guard !Task.isCancelled else { return }
-        request = nil
+    }
+}
+
+/// The preview's lock button offers unlocking only for a screen known to be locked, and locking
+/// otherwise. Physical iPhones before iOS 27.2 cannot report an unlocked screen: devicectl's
+/// `passcodeRequired` is true once locked, but false is also what a device without a passcode,
+/// or one within its grace period, reports, so it stays unknown and gets the lock button.
+enum PreviewLockButton: Equatable {
+    case lock, unlock
+
+    init(_ state: DeviceLockStatus.State) {
+        self = state == .locked ? .unlock : .lock
+    }
+}
+
+struct PreviewUnlockControl<Content: View>: View {
+    let unlock: () async throws -> DeviceUnlockResult
+    let configure: (() -> Void)?
+    let showMessage: (String) -> Void
+    let content: (Bool, @escaping () -> Void) -> Content
+
+    @State private var isUnlocking = false
+
+    var body: some View {
+        content(isUnlocking) { isUnlocking = true }
+            .task(id: isUnlocking) {
+                guard isUnlocking else { return }
+                defer { isUnlocking = false }
+                do {
+                    let result = try await unlock()
+                    try Task.checkCancellation()
+                    result.present(configure: configure, showMessage: showMessage)
+                } catch {
+                    if !Task.isCancelled { showMessage(String(describing: error)) }
+                }
+            }
     }
 }

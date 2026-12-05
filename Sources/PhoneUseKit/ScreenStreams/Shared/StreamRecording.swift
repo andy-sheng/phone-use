@@ -6,6 +6,10 @@ final class ScreenRecordingSink: NSObject, AVCaptureVideoDataOutputSampleBufferD
     let frameCapture = ScreenFrameCapture()
     private let lock = NSLock()
     private var recording: StreamRecording?
+    private var meter = FrameMeter()
+    /// Called about once a second with the frame rate while a capture output delivers frames.
+    /// Nothing is called while the device sends none, such as when its screen is off.
+    var onFrameRate: (@Sendable (Double) -> Void)?
 
     func start(to destination: URL) throws -> StreamRecording {
         try lock.withLock {
@@ -28,6 +32,7 @@ final class ScreenRecordingSink: NSObject, AVCaptureVideoDataOutputSampleBufferD
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
         append(sampleBuffer)
+        if let fps = lock.withLock({ meter.tick() }) { onFrameRate?(fps) }
     }
 }
 

@@ -30,6 +30,8 @@ public actor MCPBridge {
     private let launchTimeout: Duration
     private let output: @Sendable (Data) -> Void
     private var link: Link?
+    /// Who the app should show as using a device; `clientInfo` arrives with `initialize`.
+    private var client = MCPClient(processID: getpid(), directory: FileManager.default.currentDirectoryPath)
 
     /// - Parameter output: writes one message; the bridge appends no newline.
     public init(socketPath: String = MCPPaths.socket,
@@ -46,6 +48,13 @@ public actor MCPBridge {
     public func receive(_ line: Data) async {
         guard let message = MCPServer.decode(line) else { return }
         guard let id = message["id"] else { return } // Notifications need no reply.
+        if message["method"] as? String == "initialize",
+           let info = (message["params"] as? [String: Any])?["clientInfo"] as? [String: Any] {
+            let reported = MCPClient(params: info)
+            client.name = reported.name
+            client.title = reported.title
+            client.version = reported.version
+        }
         guard message["method"] as? String == "tools/call" else {
             if let reply = MCPServer.localReply(to: message) { send(reply) }
             return
@@ -82,6 +91,13 @@ public actor MCPBridge {
         } else {
             try await launchApp()
             stream = try await waitForApp()
+        }
+        // Sent first on every connection, so the app can name the agent behind each call. The
+        // app answers notifications with nothing, which keeps replies matched to requests.
+        var client = client
+        client.parentProcessID = getppid()
+        if link == nil, let hello = MCPServer.encode(["jsonrpc": "2.0", "method": MCPClient.notification, "params": client.params]) {
+            try? await stream.write(hello + Data([0x0A]))
         }
         // Another call may have connected while this one waited.
         if let link {

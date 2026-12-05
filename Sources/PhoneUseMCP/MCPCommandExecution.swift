@@ -104,7 +104,7 @@ extension MCPCommand {
         return candidates[0]
     }
 
-    func execute(access: MCPDeviceAccess, workspace: MCPWorkspaceAccess? = nil) async throws -> [String: Any] {
+    func execute(access: MCPDeviceAccess, workspace: MCPWorkspaceAccess? = nil, caller: MCPCaller? = nil) async throws -> [String: Any] {
         switch action {
         case .listSimulatorOptions:
             let options = try await SimulatorLifecycle.creationOptions()
@@ -120,18 +120,15 @@ extension MCPCommand {
             guard let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(devices)) as? [[String: Any]],
                   encoded.count == devices.count else { throw ToolFailure(message: "Could not encode device list") }
             let statuses = await access.lockStatuses(for: devices)
+            let snapshots = SimulatorSnapshots.list()
             let rows = devices.enumerated().map { index, device in
-                let row = encoded[index].merging(statuses[index].fields(canUnlock: workspace?.unlock != nil)) { _, new in new }
-                var capabilities = ["screenshot", "describe_ui", "tap", "long_press", "swipe", "touch_path", "gesture", "button", "launch_app", "install_app"]
-                if workspace?.unlock != nil { capabilities.append("unlock_device") }
-                if device.isSimulator {
-                    capabilities += ["start_recording", "set_simulator_status_bar", "open_simulator_url", "send_simulator_push"]
+                var occupancy: [String: Any] = [:]
+                if let caller, let holder = caller.claims.occupant(of: device.id, for: caller.connection) {
+                    occupancy["occupied_by"] = [holder.occupant.name, holder.occupant.detail].compactMap { $0 }.joined(separator: " · ")
+                    occupancy["occupied_by_you"] = holder.isCaller
                 }
-                if !device.isAndroid { capabilities += ["element_targeting", "list_management_actions"] }
-                if device.isSimulator || !device.isAndroid && device.osMajorVersion >= 27 { capabilities.append("type_text") }
-                return row.merging(["capabilities": capabilities, "selected": device.udid == selection,
-                    "ui_scope": device.isAndroid ? "active window accessibility" : device.isSimulator ? "accessibility" : "development-signed foreground app (get-task-allow=true); no element geometry",
-                    "coordinate_unit": device.isAndroid ? "pixels" : "points"]) { _, new in new }
+                return Self.listRow(device, index: index, encoded: encoded, statuses: statuses, snapshots: snapshots,
+                                    selection: selection, workspace: workspace).merging(occupancy) { _, new in new }
             }
             return ["content": [mcpText(try json(rows))], "structuredContent": ["devices": rows]]
         }
@@ -139,9 +136,25 @@ extension MCPCommand {
         if case .selectDevice = action {
             let selected = try Self.resolve(device, in: devices, requiresReady: false)
             guard let workspace else { throw ToolFailure(message: "Device selection requires the PhoneUse app host.") }
+            try caller?.begin(selected)
+            defer { caller?.end(selected) }
             try await workspace.select(selected)
             return ["content": [mcpText("Selected \(selected.name). Call connect_device to connect.")],
                     "structuredContent": ["device": selected.udid, "selected": true, "state": selected.state.rawValue]]
+        }
+        if case .releaseDevice = action {
+            let target = try Self.resolve(query, in: devices, requiresReady: false)
+            guard let caller else { throw ToolFailure(message: "Device claims require the PhoneUse app host.") }
+            switch caller.claims.release(target.id, for: caller.connection) {
+            case .released:
+                return ["content": [mcpText("Released \(target.name). Other agents can use it now.")],
+                        "structuredContent": ["device": target.udid, "released": true]]
+            case .notClaimed:
+                return ["content": [mcpText("\(target.name) was not claimed by this agent.")],
+                        "structuredContent": ["device": target.udid, "released": false]]
+            case .claimedByOther(let occupant):
+                throw ToolFailure(message: "\(target.name) is claimed by another agent (\(occupant.name)); only that agent or the user can release it.")
+            }
         }
         let management: MCPManagement?
         if case .management(let op, _, _) = action { management = op } else { management = nil }
@@ -151,6 +164,57 @@ extension MCPCommand {
                 throw ToolFailure(message: "Pass the exact target device identifier from list_devices.")
             }
         }
+        try caller?.begin(selected)
+        let result: [String: Any]
+        do {
+            result = try await perform(selected: selected, access: access, workspace: workspace)
+        } catch {
+            caller?.end(selected)
+            throw error
+        }
+        caller?.end(selected)
+        if let caller, let management {
+            switch management {
+            case .remove, .deleteSnapshot:
+                _ = caller.claims.release(selected.id, for: caller.connection)
+            default:
+                // Resuming or hibernating a simulator gives it a new identifier.
+                if let moved = (result["structuredContent"] as? [String: Any])?["device"] as? String {
+                    caller.claims.move(selected.id, to: moved, for: caller.connection)
+                }
+            }
+        }
+        return result
+    }
+
+    private static func listRow(_ device: DeviceSummary, index: Int, encoded: [[String: Any]], statuses: [DeviceLockStatus],
+                                snapshots: [SimulatorSnapshot], selection: String?, workspace: MCPWorkspaceAccess?) -> [String: Any] {
+        if device.isHibernated {
+            var row = encoded[index]
+            if let snapshot = snapshots.first(where: { $0.id == device.deviceIdentifier }) {
+                row.merge(MCPManagement.fields(snapshot)) { _, new in new }
+                if snapshot.isBusy { row["busy"] = true }
+            }
+            return row.merging(["capabilities": ["start_simulator", "list_management_actions"],
+                                "selected": device.udid == selection, "lock_state": "unknown"]) { _, new in new }
+        }
+        var row = encoded[index].merging(statuses[index].fields(canUnlock: workspace?.unlock != nil)) { _, new in new }
+        let source = snapshots.first { $0.resumedDevice?.caseInsensitiveCompare(device.udid) == .orderedSame }
+        if let source { row["resumed_from"] = source.deviceID }
+        var capabilities = ["screenshot", "describe_ui", "tap", "long_press", "swipe", "touch_path", "gesture", "button", "launch_app", "install_app"]
+        if workspace?.unlock != nil { capabilities.append("unlock_device") }
+        if device.isSimulator {
+            capabilities += ["start_recording", "set_simulator_status_bar", "open_simulator_url", "send_simulator_push"]
+            if SimulatorSnapshots.isEnabled { capabilities.append("hibernate_simulator") }
+        }
+        if !device.isAndroid { capabilities += ["element_targeting", "list_management_actions"] }
+        if device.isSimulator || !device.isAndroid && device.osMajorVersion >= 27 { capabilities.append("type_text") }
+        return row.merging(["capabilities": capabilities, "selected": device.udid == selection,
+            "ui_scope": device.isAndroid ? "active window accessibility" : device.isSimulator ? "accessibility" : "development-signed foreground app (get-task-allow=true); no element geometry",
+            "coordinate_unit": device.isAndroid ? "pixels" : "points"]) { _, new in new }
+    }
+
+    private func perform(selected: DeviceSummary, access: MCPDeviceAccess, workspace: MCPWorkspaceAccess?) async throws -> [String: Any] {
         let exclusive: Bool
         switch action {
         case .touchPath, .geometry, .unlockDevice, .installApp: exclusive = true

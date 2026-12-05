@@ -4,7 +4,7 @@ import PhoneUseMCP
 /// The default stdio surface stays small even in clients that cache tools/list.
 struct ToolDiscovery {
     typealias Definition = [String: Any]
-    private static let core = ["list_devices", "select_device", "connect_device", "describe_ui", "screenshot"]
+    private static let core = ["list_devices", "select_device", "connect_device", "release_device", "describe_ui", "screenshot"]
     private static let groups = ["device", "simulator", "input", "apps", "capture", "webkit", "chrome"]
     private let all: [Definition]
     private let byName: [String: Definition]

@@ -6,7 +6,7 @@ PhoneUseKit 的共享设备会话执行；无需另装 sim-use、idb、XcodeBuil
 
 ## 按需发现工具
 
-默认 `tools/list` 提供 7 个入口：`list_devices`、`select_device`、`connect_device`、`describe_ui`、`screenshot`、`search_tools` 和 `run_tool`。后文使用具体操作名。对尚未列出的操作，可以分步查找并执行：
+默认 `tools/list` 提供 8 个入口：`list_devices`、`select_device`、`connect_device`、`release_device`、`describe_ui`、`screenshot`、`search_tools` 和 `run_tool`。后文使用具体操作名。对尚未列出的操作，可以分步查找并执行：
 
 1. 调用 `search_tools`，传入 `{"group":"chrome","query":"console"}` 查看控制台相关操作。省略参数会得到各组的操作数。多项匹配每次最多返回 8 条名称和说明，用 `next_offset` 翻页。
 2. 传入 `{"query":"chrome_list_console_messages"}` 查看该操作的完整参数和注解。
@@ -27,6 +27,23 @@ PhoneUseKit 的共享设备会话执行；无需另装 sim-use、idb、XcodeBuil
    Android 可用同一工具读取当前窗口，按控件的像素坐标点击。iOS 真机中的系统/App Store/TestFlight 应用或未暴露无障碍节点的自绘控件使用 `screenshot`，根据返回图像的坐标操作。
 4. 操作后再次读取 UI 树或截图验证。返回 `input_sent: true` 仅表示输入已发送，
    `ui_change_verified` 仍为 `false`，不表示页面或字段已经按预期变化。
+
+### 设备占用
+
+每个 agent 对一台设备的第一次调用（包括 `select_device`）会占用这台设备，之后其他 agent 针对它的调用都会报错，
+错误信息说明占用者，且不会把操作发到设备上。`list_devices` 的每一行用 `occupied_by` 给出占用者名称和工作目录，
+`occupied_by_you` 表示是否为调用方自己。占用者名称取自 MCP 客户端 `initialize` 时的 `clientInfo`。
+PhoneUse 侧栏和设备画面顶部会显示正在使用设备的 agent。
+
+占用在以下任一情况下解除，避免占用标识残留导致设备一直不可用：
+
+- agent 调用 `release_device`；
+- agent 与 PhoneUse 的 MCP 连接断开（agent 或 `phone-use-mcp` 退出）；
+- `phone-use-mcp` 进程或启动它的 agent 进程已不存在，或 `phone-use-mcp` 已被 launchd 接管；
+- 5 分钟内没有新的调用，且没有仍在执行的调用；
+- 用户在 PhoneUse 中点击"释放"，或在侧栏右键菜单中让该 agent 停止使用。
+
+释放后，原 agent 的下一次调用会重新占用空闲设备。占用只针对 MCP 调用；PhoneUse 界面中的操作和命令行 `phone-use` 不受限制。
 
 ### 引导模型打开实时控制页
 
@@ -89,6 +106,7 @@ PhoneUse 窗口右侧的“界面结构”页签会实时显示同一份 `descri
 | `list_devices` | 无 | 列出 iOS / Android 真机以及运行中或此前启动过的 iOS 模拟器，返回设备状态和能力 |
 | `select_device` | `device` | 切换 PhoneUse 界面选中设备，不建立连接 |
 | `connect_device` | `device?` | 连接设备、请求原生界面预览，并自动校验 Web 地址，返回浏览器下一步 |
+| `release_device` | `device?` | 解除调用方对设备的占用，不断开或改动设备；其他 agent 占用的设备会报错 |
 | `unlock_device` | `device?` | 使用 PhoneUse 为该设备保存的数字密码解锁，返回 `status` 和 `unlock_verified` |
 | `get_web_preview` | `device?`, `port?: 8765` | 检查已运行的本地 Web 服务，返回匹配设备的控制页地址 |
 | `list_web_pages` | `device?` | 枚举 iPhone / iPad 真机上可检查的 Safari 标签页和 App WebView，返回标题、URL 和 `page_id` |
@@ -123,7 +141,7 @@ PhoneUse 窗口右侧的“界面结构”页签会实时显示同一份 `descri
 并报告选择已改变。配对、信任和开发者模式仍由设备与应用设置完成。
 旧的直接调用方式仍可用：`screenshot`、`tap` 等会按需建立共享会话，无须强制先执行这两个新工具。
 
-在 PhoneUse 设备列表中右击目标设备，选择「设置解锁密码…」，选择「无密码」，或输入设备已有的 4 位、6 位数字密码，再点「保存」。这只设置本机 PhoneUse 的解锁方式。iOS 模拟器默认先尝试无密码解锁。「设备设置 → 设备解锁」显示当前密码状态，点击「设置密码…」或「更改密码…」即可打开同一弹窗。已保存密码的设备在列表中显示钥匙图标。GUI 的「一键解锁」和
+在 PhoneUse 设备列表中右击目标设备，选择「设置解锁密码…」，选择「无密码」，或输入设备已有的 4 位、6 位数字密码，再点「保存」。这只设置本机 PhoneUse 的解锁方式。iOS 模拟器默认先尝试无密码解锁。「设备设置 → 设备解锁」显示当前密码状态，点击「设置密码…」或「更改密码…」即可打开同一弹窗。已保存密码的设备在列表中显示钥匙图标。设备设置与预览工具栏中的「解锁」和
 `unlock_device` 共用这项配置。MCP 调用只接受设备标识。无密码的普通锁屏可以直接尝试解锁。
 iPhone 的 USB 镜像可能只显示密码页背景。iOS 解锁会先读取本机钥匙串，再从第一张可识别的原生截图确认空密码框和十个数字键。
 PhoneUse 按这张图上的坐标连续输入整个 PIN，最后回读系统锁屏状态。键盘无法确认或输入框已有内容时返回 `needs_user_unlock`。
@@ -132,7 +150,7 @@ PhoneUse 在读取钥匙串后，从一次系统界面快照确认空密码框�
 
 `unlocked` 和 `already_unlocked` 表示回读成功。`no_passcode_required` 表示真机当前无需密码，
 但系统没有提供锁屏界面状态。`needs_saved_pin` 要求用户在 GUI 保存密码，`needs_user_unlock` 要求用户在设备上解锁。
-`unlock_unconfirmed` 或输入中断后，请核对设备和已保存的密码。一次输入结果未确认时，PhoneUse 会暂停使用该密码，直到用户重新保存。
+`unlock_unconfirmed` 表示密码可能已经发出，但设备未确认解锁。在「设备设置 → 设备解锁」中再次点击「解锁」，或再次点击预览工具栏的解锁按钮，即可用已保存的密码再试一次。MCP 会暂停再次输入该密码，等待用户手动重试或更新密码。iOS 在首次点按前遇到截图或锁屏状态读取错误时可直接重试。
 
 输入操作（不含选择、连接与解锁）共同支持 `device`、`pre_delay`、`post_delay` 和 `return_screen`。
 新参数 `duration`、`pre_delay`、`post_delay` 均以**秒**为单位；时长须大于 0 且不超过
@@ -141,13 +159,15 @@ PhoneUse 在读取钥匙串后，从一次系统界面快照确认空密码框�
 
 ### 设备管理、旋转与折叠
 
-先调用 `list_management_actions` 查询所选设备在当前状态下可用的管理操作。每次执行时会重新检查设备与本机工具链。关机模拟器可从 `list_devices` 取标识后直接传给 `start_simulator`；它会等待启动完成，设备发现列表可能稍后刷新。
+先调用 `list_management_actions` 查询所选设备在当前状态下可用的管理操作。休眠的模拟器在 `list_devices` 中以 `connection: snapshot` 列出，并附带 `apps`、`snapshot_bytes`、`hibernated_at`；由快照恢复的模拟器行带 `resumed_from`。Agent 用完自己恢复的模拟器后应调用 `hibernate_simulator` 释放空间；其他模拟器只在用户要求时休眠。每次执行时会重新检查设备与本机工具链。关机模拟器可从 `list_devices` 取标识后直接传给 `start_simulator`；它会等待启动完成，设备发现列表可能稍后刷新。
 
 | 工具 | 参数与效果 |
 | --- | --- |
 | `list_simulator_options` | 列出本机已安装的 iOS 运行时和各版本兼容的 iPhone / iPad 机型，无需选择设备 |
 | `create_simulator` | 传入同一组选项中的运行时标识 `runtime` 与机型标识 `device_type`，可选 `name`。返回新设备的 `simulator:<UDID>`，保持关机，等待设备发现刷新后即可管理 |
-| `start_simulator`、`shutdown_simulator` | 启动或关闭指定的模拟器 |
+| `start_simulator`、`shutdown_simulator` | 启动或关闭指定的模拟器。对休眠的模拟器（`connection: snapshot`），`start_simulator` 会从快照新建模拟器、恢复应用和数据并启动，返回新的 `simulator:<UDID>` 和 `resumed_from` |
+| `hibernate_simulator` | 关机后把模拟器中安装的 App 及其沙箱和 App Group 数据压缩为快照（系统设置、钥匙串、照片等不保存），校验通过再删除模拟器以释放磁盘；须显式传完整设备标识 `device`，可选 `name` 作为快照名。从快照恢复的模拟器会更新原快照。返回 `snapshot`、`snapshot_bytes`（单独存放时的大小）、`snapshot_shared_bytes`、`stored_bytes`（本次实际新增，大文件与其他快照共享）、`freed_bytes` |
+| `delete_simulator_snapshot` | 永久删除休眠模拟器的快照；须显式传 `snapshot:` 标识 |
 | `restart_device`、`rename_device` | 对模拟器或支持该能力的 iPhone / iPad 重启、改名；改名传 `name` |
 | `erase_simulator`、`delete_simulator` | 分别抹掉应用、数据与设置，或删除整台模拟器；均须显式传完整设备标识 `device` |
 | `unpair_device` | 解除与 Xcode 的配对；须显式传完整真机标识 `device` |

@@ -34,6 +34,16 @@ private final class Counter: @unchecked Sendable {
     var count: Int { lock.withLock { value } }
 }
 
+private final class Box<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value
+    init(_ value: Value) { stored = value }
+    var value: Value {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+}
+
 final class MCPBridgeTests: XCTestCase {
     private var socketPath = ""
     private var servers: [MCPSocketServer] = []
@@ -59,9 +69,9 @@ final class MCPBridgeTests: XCTestCase {
     /// A stand-in for the app that answers every call with the tool name it was asked for.
     private func makeApp(reply: Bool = true) -> MCPSocketServer {
         let server = MCPSocketServer(path: socketPath, handler: { data in
-            guard reply, let message = MCPServer.decode(data) else { return nil }
+            guard reply, let message = MCPServer.decode(data), let id = message["id"] else { return nil }
             let name = (message["params"] as? [String: Any])?["name"] as? String ?? ""
-            return MCPServer.encode(["jsonrpc": "2.0", "id": message["id"]!,
+            return MCPServer.encode(["jsonrpc": "2.0", "id": id,
                                      "result": ["content": [["type": "text", "text": "ran \(name)"]]]])
         })
         servers.append(server)
@@ -107,6 +117,37 @@ final class MCPBridgeTests: XCTestCase {
         XCTAssertEqual(messages.map { $0["id"] as? Int }, [7, 8])
         XCTAssertEqual(messages.map(text), ["ran tap", "ran swipe"])
         XCTAssertEqual(launches.count, 0)
+    }
+
+    func testEachConnectionFirstNamesTheAgentForDeviceClaims() async throws {
+        let received = Transcript()
+        let connections = Box<Set<UUID>>([])
+        let server = MCPSocketServer(path: socketPath, connectionHandler: { data, connection in
+            received.append(data)
+            connections.value.insert(connection)
+            guard let message = MCPServer.decode(data), let id = message["id"] else { return nil }
+            return MCPServer.encode(["jsonrpc": "2.0", "id": id, "result": ["content": [[String: Any]]()]])
+        })
+        servers.append(server)
+        try await server.start()
+        let transcript = Transcript()
+        let bridge = MCPBridge(socketPath: socketPath, launchApp: {}, output: transcript.append)
+        await bridge.receive(line(["jsonrpc": "2.0", "id": 1, "method": "initialize",
+                                   "params": ["clientInfo": ["name": "claude-code", "version": "2.1"]]]))
+        await bridge.receive(call(2))
+        await bridge.receive(call(3))
+        _ = try await transcript.wait(for: 3)
+
+        let lines = try await received.wait(for: 3)
+        XCTAssertEqual(lines.count, 3, "one notification, then the calls")
+        XCTAssertEqual(lines[0]["method"] as? String, MCPClient.notification)
+        let client = MCPClient(params: lines[0]["params"] as? [String: Any] ?? [:])
+        XCTAssertEqual(client.name, "claude-code")
+        XCTAssertEqual(client.version, "2.1")
+        XCTAssertEqual(client.processID, getpid())
+        XCTAssertEqual(client.parentProcessID, getppid())
+        XCTAssertEqual(lines[1]["id"] as? Int, 2)
+        XCTAssertEqual(connections.value.count, 1)
     }
 
     func testFirstToolCallLaunchesTheAppAndWaitsForIt() async throws {

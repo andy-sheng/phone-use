@@ -208,7 +208,7 @@ final class MCPCommandTests: XCTestCase {
         let reply = MCPServer.localReply(to: ["id": 1, "method": "tools/list"])!
         let tools = (reply["result"] as! [String: Any])["tools"] as! [[String: Any]]
         let names = Set(tools.compactMap { $0["name"] as? String })
-        XCTAssertEqual(names, Set(MCPManagement.allCases.map(\.rawValue)).union(["list_simulator_options", "create_simulator", "rotate_simulator", "set_simulator_posture", "set_simulator_status_bar", "open_simulator_url", "send_simulator_push", "touch_path", "get_device_settings", "set_appearance", "set_location", "set_audio", "select_device", "connect_device", "get_web_preview", "describe_web_protocol", "send_web_command", "read_web_events", "read_web_data", "get_web_dom", "get_web_css_styles", "start_web_network", "get_web_response_body", "reload_web_page", "list_web_pages", "attach_web_page", "read_web_console", "evaluate_web_javascript", "detach_web_page", "list_devices", "unlock_device", "start_recording", "stop_recording", "screenshot", "describe_ui", "tap", "long_press", "swipe", "gesture", "button", "launch_app", "install_app", "type_text", "list_apps", "list_sandbox_files", "read_sandbox_file", "download_sandbox_file"]))
+        XCTAssertEqual(names, Set(MCPManagement.allCases.map(\.rawValue)).union(["list_simulator_options", "create_simulator", "rotate_simulator", "set_simulator_posture", "set_simulator_status_bar", "open_simulator_url", "send_simulator_push", "touch_path", "get_device_settings", "set_appearance", "set_location", "set_audio", "select_device", "connect_device", "release_device", "get_web_preview", "describe_web_protocol", "send_web_command", "read_web_events", "read_web_data", "get_web_dom", "get_web_css_styles", "start_web_network", "get_web_response_body", "reload_web_page", "list_web_pages", "attach_web_page", "read_web_console", "evaluate_web_javascript", "detach_web_page", "list_devices", "unlock_device", "start_recording", "stop_recording", "screenshot", "describe_ui", "tap", "long_press", "swipe", "gesture", "button", "launch_app", "install_app", "type_text", "list_apps", "list_sandbox_files", "read_sandbox_file", "download_sandbox_file"]))
         XCTAssertNotNil(MCPServer.encode(reply), "every schema must remain JSON serializable")
         let handoffTools = tools.filter { ($0["description"] as? String)?.contains("handoff") == true }
         XCTAssertEqual(handoffTools.compactMap { $0["name"] as? String }, ["connect_device"])
@@ -334,9 +334,25 @@ final class MCPCommandTests: XCTestCase {
         operations.leave("A")
     }
 
+    func testHibernationToolTakesAnOptionalSnapshotName() throws {
+        let tool = try XCTUnwrap(MCPToolCatalog.definitions.first { $0["name"] as? String == "hibernate_simulator" })
+        let schema = try XCTUnwrap(tool["inputSchema"] as? [String: Any])
+        XCTAssertEqual(schema["required"] as? [String], ["device"])
+        XCTAssertNotNil((schema["properties"] as? [String: Any])?["name"])
+        XCTAssertEqual((tool["annotations"] as? [String: Any])?["destructiveHint"] as? Bool, true)
+        guard case .management(.hibernate, let name, _) = try MCPCommand(name: "hibernate_simulator",
+                                                                          arguments: ["device": "simulator:A", "name": "Wardrobe"]).action,
+              case .management(.hibernate, nil, _) = try MCPCommand(name: "hibernate_simulator", arguments: ["device": "simulator:A"]).action else {
+            return XCTFail("hibernate_simulator must parse as management")
+        }
+        XCTAssertEqual(name, "Wardrobe")
+        let deletion = try XCTUnwrap(MCPToolCatalog.definitions.first { $0["name"] as? String == "delete_simulator_snapshot" })
+        XCTAssertEqual((deletion["inputSchema"] as? [String: Any])?["required"] as? [String], ["device"])
+    }
+
     func testManagementRequiresExactTargetsAndGeometryUsesSelectedSession() async throws {
         let session = try TestSession()
-        for tool in ["erase_simulator", "delete_simulator", "unpair_device"] {
+        for tool in ["erase_simulator", "delete_simulator", "unpair_device", "hibernate_simulator", "delete_simulator_snapshot"] {
             XCTAssertThrowsError(try MCPCommand(name: tool, arguments: [:]))
             let bad = try await result(tool, ["device": session.device.name], session: session)
             XCTAssertEqual(bad["isError"] as? Bool, true)

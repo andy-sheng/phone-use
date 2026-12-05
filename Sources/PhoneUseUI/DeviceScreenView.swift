@@ -87,8 +87,12 @@ struct DeviceScreenView: View {
                 onTouch: { phase, point in screen.touch(phase, at: point) },
                 onKey: screen.sendKeystroke, onKeyboardBlur: screen.discardPendingKeystrokes
             )
+            .overlay {
+                if screen.isScreenOff { ScreenOffCover(screen: screen, allowsInput: allowsInput) }
+            }
+            .animation(.smooth(duration: 0.3), value: screen.isScreenOff)
             .overlay(alignment: .top) {
-                if screen.lockState == .locked {
+                if screen.lockState == .locked && !screen.isScreenOff {
                     Label("设备已锁定", systemImage: "lock.fill")
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(.white)
@@ -280,5 +284,33 @@ struct DeviceFrame<Content: View>: View {
         case .landscapeLeft:
             return CGRect(x: upright.minY, y: width - upright.maxX, width: upright.height, height: upright.width)
         }
+    }
+}
+
+/// Stands in for the last frame while the device's display is off, which would otherwise stay
+/// on screen as if it were live.
+private struct ScreenOffCover: View {
+    @ObservedObject var screen: ScreenModel
+    let allowsInput: Bool
+
+    var body: some View {
+        ZStack {
+            Color.black
+            VStack(spacing: 10) {
+                Image(systemName: screen.lockState == .locked ? "lock.fill" : "moon.fill")
+                    .font(.system(size: 22, weight: .semibold))
+                Text("屏幕已关闭")
+                    .font(.headline)
+                Text(screen.lockState == .locked ? "设备已锁定" : "设备暂时没有发送画面")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.6))
+                Button("唤醒屏幕") { screen.press(.home) }
+                    .glassButton()
+                    .disabled(!allowsInput)
+                    .padding(.top, 6)
+            }
+            .foregroundStyle(.white)
+        }
+        .transition(.opacity)
     }
 }

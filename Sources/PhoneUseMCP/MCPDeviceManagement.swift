@@ -5,35 +5,45 @@ enum MCPManagement: String, CaseIterable {
     case available = "list_management_actions"
     case start = "start_simulator", shutdown = "shutdown_simulator", restart = "restart_device"
     case rename = "rename_device", erase = "erase_simulator", remove = "delete_simulator"
+    case hibernate = "hibernate_simulator", deleteSnapshot = "delete_simulator_snapshot"
     case finder = "show_device_in_finder", unpair = "unpair_device"
     case sysdiagnose = "collect_sysdiagnose", carPlay = "open_carplay_simulator"
 
     var description: String {
         switch self {
         case .available: "List management tools available for the specified Apple device in its current state."
-        case .start: "Boot a shut down iOS simulator and wait for boot to complete. Discovery may take a moment to update."
+        case .start: "Boot a shut down iOS simulator and wait for boot to complete. For a hibernated simulator (connection: snapshot), create a simulator from its snapshot, restore its apps and data, and boot it. Returns the device identifier to use next; a resumed simulator has a new simulator: identifier."
+        case .hibernate: "Save the apps installed on a simulator, with their sandbox and app group data, as a snapshot, then delete the simulator to free disk space. System settings, keychain items, photos and other system data are not kept: resuming creates a fresh simulator and installs the apps again. Shuts it down first and ends its preview and recordings. It reappears in list_devices with connection: snapshot; start_simulator resumes it. A simulator resumed from a snapshot updates that snapshot. Optional name names the snapshot."
+        case .deleteSnapshot: "Permanently delete the explicitly identified hibernated simulator's snapshot (connection: snapshot) from this Mac."
         case .shutdown: "Shut down a booted simulator. Ends its preview and active recordings."
         case .restart: "Restart a booted simulator or supported iPhone/iPad. Ends its preview and active recordings."
-        case .rename: "Rename the selected simulator or supported iPhone/iPad."
+        case .rename: "Rename the selected simulator, hibernated simulator or supported iPhone/iPad."
         case .erase: "Erase all apps, content and settings on the explicitly identified simulator."
         case .remove: "Permanently delete the explicitly identified simulator and its data from this Mac."
-        case .finder: "Open the selected Apple device's directory in Finder on the host Mac and return its local path."
+        case .finder: "Open the selected Apple device's directory, or a hibernated simulator's snapshot folder, in Finder on the host Mac and return its local path."
         case .unpair: "Remove the specified iPhone/iPad's Xcode pairing with this Mac."
         case .sysdiagnose: "Collect sysdiagnose from a supported iPhone/iPad into an existing absolute directory on the Mac. May take several minutes."
         case .carPlay: "Open the installed CarPlay Simulator on the Mac for a ready USB-connected iPhone."
         }
     }
 
-    var disruptive: Bool { [.shutdown, .restart, .erase, .remove, .unpair].contains(self) }
-    var needsIdentifier: Bool { [.erase, .remove, .unpair].contains(self) }
+    var disruptive: Bool { [.shutdown, .restart, .erase, .remove, .unpair, .hibernate, .deleteSnapshot].contains(self) }
+    var needsIdentifier: Bool { [.erase, .remove, .unpair, .hibernate, .deleteSnapshot].contains(self) }
 
     @MainActor static func available(for device: DeviceSummary) async -> Set<Self> {
+        if device.isHibernated {
+            guard SimulatorSnapshots.isEnabled, let snapshot = SimulatorSnapshots.snapshot(for: device), !snapshot.isBusy else { return [] }
+            return [.start, .rename, .finder, .deleteSnapshot]
+        }
         if device.isSimulator {
             guard await SimulatorLifecycle.isAvailable(for: device) else { return [] }
             var operations = Set<Self>()
             if device.canStartSimulator { operations.insert(.start) }
             if device.isReady { operations.formUnion([.shutdown, .restart]) }
-            if ["Booted", "Shutdown"].contains(device.simulatorState) { operations.formUnion([.rename, .erase, .remove, .finder]) }
+            if ["Booted", "Shutdown"].contains(device.simulatorState) {
+                operations.formUnion([.rename, .erase, .remove, .finder])
+                if SimulatorSnapshots.isEnabled { operations.insert(.hibernate) }
+            }
             return operations
         }
         guard !device.isAndroid else { return [] }
@@ -65,6 +75,7 @@ enum MCPManagement: String, CaseIterable {
             await workspace?.endPreview(device)
             await DeviceHub.shared.closeSession(for: device.id)
         }
+        if device.isHibernated { return try await executeSnapshot(device, name: name, output: output) }
         switch self {
         case .start: try await SimulatorLifecycle.start(device)
         case .shutdown: try await SimulatorLifecycle.shutDown(device)
@@ -77,6 +88,15 @@ enum MCPManagement: String, CaseIterable {
             else { try await IOSDeviceManagement.rename(device, to: name) }
         case .erase: try await SimulatorLifecycle.erase(device)
         case .remove: try await SimulatorLifecycle.remove(device)
+        case .hibernate:
+            let result = try await SimulatorSnapshots.hibernate(device, name: name)
+            output.merge(Self.fields(result.snapshot)) { _, new in new }
+            output["device"] = result.snapshot.deviceID
+            output["hibernated_device"] = device.udid
+            output["freed_bytes"] = result.freedBytes
+            output["stored_bytes"] = result.storedBytes
+            if !result.skipped.isEmpty { output["skipped_unreadable_files"] = result.skipped }
+        case .deleteSnapshot: break
         case .unpair: try await IOSDeviceManagement.unpairFromXcode(device)
         case .finder:
             let url = try await device.isSimulator ? SimulatorLifecycle.directory(for: device) : IOSDeviceManagement.directory(for: device)
@@ -95,6 +115,55 @@ enum MCPManagement: String, CaseIterable {
         case .available: break
         }
         return try mcpObject(output)
+    }
+
+    @MainActor private func executeSnapshot(_ device: DeviceSummary, name: String?, output: [String: Any]) async throws -> [String: Any] {
+        var output = output
+        switch self {
+        case .start:
+            let result = try await SimulatorSnapshots.resume(device)
+            output.merge(Self.fields(result.snapshot)) { _, new in new }
+            output["device"] = result.device
+            output["resumed_from"] = device.udid
+            if result.runtimeBuildChanged { output["runtime_build_changed"] = true }
+            output["next"] = "Call select_device and connect_device with device \(result.device). Call hibernate_simulator with it when finished to free disk space again."
+            // Discovery lists a new simulator within a few seconds; wait so the next call finds it.
+            for _ in 0..<30 {
+                if let devices = try? await DeviceHub.shared.devices(),
+                   devices.contains(where: { $0.udid.caseInsensitiveCompare(result.device) == .orderedSame && $0.isReady }) { break }
+                try await Task.sleep(for: .milliseconds(500))
+            }
+        case .rename:
+            guard let name else { throw ToolFailure(message: "Missing name.") }
+            try await SimulatorSnapshots.rename(device, to: name)
+        case .finder:
+            guard let snapshot = SimulatorSnapshots.snapshot(for: device) else { throw DeviceHubError.deviceNotFound(device.udid) }
+            guard NSWorkspace.shared.open(snapshot.directory) else { throw ToolFailure(message: "Finder could not open \(snapshot.directory.path).") }
+            output["local_path"] = snapshot.directory.path
+        case .deleteSnapshot:
+            try await SimulatorSnapshots.delete(device)
+            output["deleted"] = true
+        default:
+            throw ToolFailure(message: "\(rawValue) is unavailable for hibernated simulators.")
+        }
+        return try mcpObject(output)
+    }
+
+    /// Snapshot details for list_devices rows and hibernation results.
+    static func fields(_ snapshot: SimulatorSnapshot) -> [String: Any] {
+        let formatter = ISO8601DateFormatter()
+        var fields: [String: Any] = [
+            "snapshot": snapshot.deviceID, "snapshot_name": snapshot.name,
+            "snapshot_bytes": snapshot.totalBytes, "snapshot_shared_bytes": snapshot.pooledBytes, "snapshot_data_bytes": snapshot.dataSize,
+            "hibernated_at": formatter.string(from: snapshot.hibernatedAt), "snapshot_path": snapshot.directory.path,
+            "apps": snapshot.apps.map { app -> [String: Any] in
+                var row: [String: Any] = ["bundle_id": app.bundleID, "name": app.name]
+                if let version = app.version { row["version"] = version }
+                return row
+            },
+        ]
+        if let build = snapshot.runtimeBuild { fields["runtime_build"] = build }
+        return fields
     }
 }
 

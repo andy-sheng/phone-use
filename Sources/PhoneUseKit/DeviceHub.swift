@@ -17,8 +17,9 @@ public actor DeviceHub {
         return connected
     }
 
+    /// Discovered devices, followed by hibernated simulators when this app keeps snapshots.
     public func devices() async throws -> [DeviceSummary] {
-        try await daemon().devices()
+        SimulatorSnapshots.merging(try await daemon().devices())
     }
 
     /// Read-only. Listing devices must not boot a simulator or open a device session.
@@ -43,6 +44,17 @@ public actor DeviceHub {
 
     public func deviceUpdates() async throws -> AsyncStream<[DeviceSummary]> {
         try await daemon().deviceUpdates()
+    }
+
+    /// The active preview needs only the screen state. An open iOS session can
+    /// read SpringBoard directly without launching devicectl on each refresh.
+    public func screenLockState(for device: DeviceSummary) async -> DeviceLockStatus.State {
+        guard device.isReady else { return .unknown }
+        if device.isAndroid || device.isSimulator { return await lockStatus(for: device).state }
+        if let locked = try? await sessions[device.udid]?.physicalScreenLock() {
+            return locked ? .locked : .unlocked
+        }
+        return (try? await device.physicalLockStatus().state) ?? .unknown
     }
 
     /// Resolves `query` against UDID or name; `nil` picks the first ready device.

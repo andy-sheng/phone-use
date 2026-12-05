@@ -175,7 +175,12 @@ actor AndroidDeviceConnection: DeviceConnection {
         guard let pin = try await takePIN(identity) else {
             return try await perform("prepareUnlock", ["stage": "keypad"])
         }
-        return try await perform("submitUnlockPIN", ["identity": identity, "pin": pin])
+        do {
+            return try await perform("submitUnlockPIN", ["identity": identity, "pin": pin])
+        } catch {
+            // Without a reply we cannot know whether the worker started tapping.
+            return .unconfirmed
+        }
     }
 
     func launchApp(bundleID: String) async throws {

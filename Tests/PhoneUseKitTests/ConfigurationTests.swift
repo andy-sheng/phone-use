@@ -25,6 +25,12 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertNil(PhoneUseConfiguration.inherited(from: [:]))
     }
 
+    func testOnlyPhoneUseHibernatesSimulatorsByDefault() {
+        XCTAssertTrue(PhoneUseConfiguration.phoneUse.simulatorSnapshots)
+        XCTAssertEqual(PhoneUseConfiguration.inherited(from: PhoneUseConfiguration.phoneUse.environment)?.simulatorSnapshots, true)
+        XCTAssertFalse(PhoneUseConfiguration.application(identifier: "dev.example.other", displayName: "Other").simulatorSnapshots)
+    }
+
     func testInheritedIdentityFillsMissingValues() {
         let inherited = PhoneUseConfiguration.inherited(from: ["DEVICEHUB_HOME": "/tmp/kit-home"])
         XCTAssertEqual(inherited?.logDirectory.path, "/tmp/kit-home/Logs")

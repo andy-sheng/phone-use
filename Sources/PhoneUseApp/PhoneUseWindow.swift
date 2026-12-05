@@ -51,7 +51,7 @@ struct PhoneUseWindow: View {
                         configurePasscode: { passcodeDevice = $0 },
                         unlockDevice: { device in
                             defer { credentialRevision += 1 }
-                            return try await DeviceUnlockController.shared.unlock(device, requireConfiguration: true)
+                            return try await DeviceUnlockController.shared.unlock(device, manualRetry: true)
                         },
                         browseSandbox: { filesDevice = $0 }) { tab, screen in
             switch Tab(rawValue: tab.id) ?? .settings {
@@ -73,8 +73,8 @@ struct PhoneUseWindow: View {
                 MCPActivityPanel(activity: activity)
             case .settings:
                 VStack(spacing: 0) {
-                    if let device = model.selectedDevice {
-                        DeviceUnlockPanel(device: device, credentialStatus: credentialStates[device.id],
+                    if let device = model.selectedDevice, !device.isHibernated {
+                        DeviceUnlockPanel(device: device, screen: screen, credentialStatus: credentialStates[device.id],
                                           editPasscode: { passcodeDevice = device }) {
                             credentialRevision += 1
                         }

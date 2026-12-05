@@ -8,6 +8,12 @@ public final class ScreenModel: ObservableObject {
     @Published private(set) var lockState = DeviceLockStatus.State.unknown
     @Published private(set) var aspectRatio: CGFloat = 393.0 / 852.0
     @Published private(set) var framesPerSecond: Double?
+    /// A stream that sends frames even for a still screen went quiet: the device's display is
+    /// off, normally because it locked. The last frame no longer shows what is on the device.
+    @Published private(set) var isScreenOff = false
+    static let screenOffDelay: Duration = .seconds(2)
+    private var lastFrame: ContinuousClock.Instant?
+    private var frameWatch: Task<Void, Never>?
     @Published private(set) var status: String?
     @Published private(set) var display: DisplayInfo?
     @Published private(set) var isAndroid = false
@@ -48,6 +54,7 @@ public final class ScreenModel: ObservableObject {
     private var runGeneration = UUID()
     private var geometryChangeCount = 0
     private var lockReadGeneration = 0
+    private var lockDeviceID: String?
     private var lastPublishedLockRead = 0
     private let prepareSession: @MainActor (DeviceSummary) async -> Void
     private let openSession: @MainActor (String) async throws -> DeviceSession
@@ -95,6 +102,10 @@ public final class ScreenModel: ObservableObject {
         currentDeviceID == deviceID
     }
 
+    public func observedLockState(for deviceID: String) -> DeviceLockStatus.State {
+        lockDeviceID == deviceID ? lockState : .unknown
+    }
+
     /// Read through the preview's existing shared session; selecting a device alone never opens one.
     func uiTree(for deviceID: String) async throws -> UITree? {
         guard currentDeviceID == deviceID, let session, session.device.id == deviceID else { return nil }
@@ -119,7 +130,6 @@ public final class ScreenModel: ObservableObject {
         canRecord = false
         stream?.stop()
         stream = nil
-        lockState = .unknown
         session = nil
         display = nil
         canFold = false
@@ -130,6 +140,7 @@ public final class ScreenModel: ObservableObject {
         posture = nil
         isChangingGeometry = false
         framesPerSecond = nil
+        stopWatchingFrames()
         isAndroid = device?.isAndroid ?? false
         currentDeviceID = device?.id
         aspectRatio = device?.isPad == true ? 3.0 / 4.0 : 393.0 / 852.0
@@ -210,8 +221,6 @@ public final class ScreenModel: ObservableObject {
         attach(stream)
         status = nil
         isConnecting = false
-        let lockMonitor = Task { await monitorLockState(for: device) }
-        defer { lockMonitor.cancel() }
         Task {
             let settings = await DeviceSettings.resolve(for: device)
             guard isCurrentRequest(device.id, generation: generation) else { return }
@@ -250,6 +259,7 @@ public final class ScreenModel: ObservableObject {
             finishRecording()
             self.stream?.stop()
             self.stream = nil
+            stopWatchingFrames()
         }
         if self.session !== session || runGeneration == generation || requestedDeviceID != device.id {
             do { try await session.restorePreviewRotation() }
@@ -257,25 +267,30 @@ public final class ScreenModel: ObservableObject {
         }
     }
 
-    private func monitorLockState(for device: DeviceSummary) async {
-        let generation = runGeneration
-        while isCurrentRequest(device.id, generation: generation) {
-            await refreshLockState(for: device)
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
-        }
+    func observeLockState(for device: DeviceSummary?) {
+        lockDeviceID = device?.isReady == true ? device?.id : nil
+        lockReadGeneration += 1
+        lastPublishedLockRead = lockReadGeneration
+        lockState = .unknown
+    }
+
+    func didUnlock(deviceID: String) {
+        guard lockDeviceID == deviceID else { return }
+        lockReadGeneration += 1
+        lastPublishedLockRead = lockReadGeneration
+        if lockState != .unlocked { lockState = .unlocked }
     }
 
     @discardableResult
     func refreshLockState(for device: DeviceSummary,
                           readState: (DeviceSummary) async -> DeviceLockStatus.State = {
-                              await DeviceHub.shared.lockStatus(for: $0).state
+                              await DeviceHub.shared.screenLockState(for: $0)
                           }) async -> DeviceLockStatus.State {
-        let generation = runGeneration
-        guard isCurrentRequest(device.id, generation: generation) else { return .unknown }
+        guard lockDeviceID == device.id, !Task.isCancelled else { return .unknown }
         lockReadGeneration += 1
         let read = lockReadGeneration
         let state = await readState(device)
-        guard isCurrentRequest(device.id, generation: generation) else { return .unknown }
+        guard lockDeviceID == device.id, !Task.isCancelled else { return .unknown }
         // A toolbar action can start a newer read while the periodic read is in flight.
         guard read > lastPublishedLockRead else { return lockState }
         lastPublishedLockRead = read
@@ -291,8 +306,18 @@ public final class ScreenModel: ObservableObject {
         framesPerSecond = nil
         streamError = nil
         fallbackMessage = stream.statusMessage
+        stopWatchingFrames()
+        if stream.sendsFramesContinuously {
+            frameWatch = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    self?.checkFrames()
+                }
+            }
+        }
         stream.onFrame = { [weak self, weak stream] fps in
             guard let self, let stream, self.stream === stream else { return }
+            self.frameArrived()
             // Streams report every frame; publish only what the UI shows, so the window is not
             // re-rendered for each frame.
             let shown = fps.rounded()
@@ -307,6 +332,30 @@ public final class ScreenModel: ObservableObject {
             self.framesPerSecond = nil
             self.show(message)
         }
+    }
+
+    func frameArrived(at now: ContinuousClock.Instant = .now) {
+        lastFrame = now
+        guard isScreenOff else { return }
+        isScreenOff = false
+        Diagnostics.record("preview.screen.on")
+    }
+
+    /// Marks the screen off once frames have paused for `screenOffDelay`. Nothing is concluded
+    /// before the first frame, while the stream may still be starting.
+    func checkFrames(at now: ContinuousClock.Instant = .now) {
+        guard let lastFrame, !isScreenOff, now - lastFrame >= Self.screenOffDelay else { return }
+        isScreenOff = true
+        // The last rate describes frames that stopped arriving.
+        framesPerSecond = nil
+        Diagnostics.record("preview.screen.off", ["lock": lockState.rawValue])
+    }
+
+    private func stopWatchingFrames() {
+        frameWatch?.cancel()
+        frameWatch = nil
+        lastFrame = nil
+        isScreenOff = false
     }
 
     /// A deliberate reset is required after Android changes display geometry. The view disables
@@ -441,13 +490,6 @@ public final class ScreenModel: ObservableObject {
         CGPoint(x: min(max(point.x, 0), 1), y: min(max(point.y, 0), 1))
     }
 
-    func lockScreen(for deviceID: String) async throws {
-        guard let session, requestedDeviceID == deviceID, session.device.id == deviceID else {
-            throw DeviceHubError.connectionClosed
-        }
-        try await session.press(.lock)
-    }
-
     func press(_ button: HardwareButton) {
         guard let session else { return }
         Task {
@@ -537,7 +579,7 @@ public final class ScreenModel: ObservableObject {
         }
     }
 
-    private func show(_ message: String) {
+    func show(_ message: String) {
         notice = message
         noticeTask?.cancel()
         noticeTask = Task {

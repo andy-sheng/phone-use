@@ -16,6 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Launched as a bare SwiftPM executable, so opt into a Dock icon and focus explicitly.
         NSApp.setActivationPolicy(.regular)
         if !MCPHost.launchedInBackground { NSApp.activate() }
+        mcp.onOccupantsChange = { [model] in model.setOccupants($0) }
+        model.releaseOccupant = { [mcp] in mcp.claims.release($0) }
         mcp.start(workspace: MCPWorkspaceAccess(
             selectedDevice: { [model] in await model.selection },
             select: { [model] device in await model.selectDevice(device) },
@@ -24,6 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             endPreview: { [model] device in await model.endPreview(for: device) },
             changeGeometry: { [model] device, change in try await model.changeGeometry(for: device, change: change) }
         )) { [model] in try await model.launcher.start() }
+        // A hibernation or resumption that an earlier exit interrupted leaves files or a half-made simulator.
+        Task.detached(priority: .utility) { await SimulatorSnapshots.recoverInterruptedOperations() }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -103,6 +107,8 @@ struct PhoneUseMacApp: App {
             TabView {
                 MCPSettingsView()
                     .tabItem { Label("AI 助手", systemImage: "sparkles") }
+                SimulatorSnapshotSettingsView()
+                    .tabItem { Label("模拟器快照", systemImage: "moon.zzz") }
             }
         }
     }

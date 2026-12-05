@@ -30,20 +30,33 @@ public final class MCPSocketServer: @unchecked Sendable {
     }
 
     public typealias Handler = @Sendable (Data) async -> Data?
+    /// Receives each line with the ID of the connection it arrived on.
+    public typealias ConnectionHandler = @Sendable (Data, UUID) async -> Data?
 
     private let path: String
-    private let handler: Handler
+    private let handler: ConnectionHandler
     private let onConnectionCountChange: @Sendable (Int) -> Void
+    private let onConnectionClosed: @Sendable (UUID) -> Void
     private let queue = DispatchQueue(label: "devicehub.mcp.listener")
     private let lock = NSLock()
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: ByteStream] = [:]
 
-    public init(path: String = MCPPaths.socket, handler: @escaping Handler,
-                onConnectionCountChange: @escaping @Sendable (Int) -> Void = { _ in }) {
+    public convenience init(path: String = MCPPaths.socket, handler: @escaping Handler,
+                            onConnectionCountChange: @escaping @Sendable (Int) -> Void = { _ in }) {
+        self.init(path: path, connectionHandler: { line, _ in await handler(line) },
+                  onConnectionCountChange: onConnectionCountChange)
+    }
+
+    /// - Parameter onConnectionClosed: called once for every connection that ends, including
+    ///   those `stop` closes.
+    public init(path: String = MCPPaths.socket, connectionHandler: @escaping ConnectionHandler,
+                onConnectionCountChange: @escaping @Sendable (Int) -> Void = { _ in },
+                onConnectionClosed: @escaping @Sendable (UUID) -> Void = { _ in }) {
         self.path = path
-        self.handler = handler
+        self.handler = connectionHandler
         self.onConnectionCountChange = onConnectionCountChange
+        self.onConnectionClosed = onConnectionClosed
     }
 
     /// Starts listening. A leftover socket file is replaced, but a live server is left alone.
@@ -120,19 +133,21 @@ public final class MCPSocketServer: @unchecked Sendable {
             return connections.count
         }
         onConnectionCountChange(count)
-        let handler = handler
+        let handler = handler, onConnectionClosed = onConnectionClosed
+        let id = UUID()
         Task { [weak self] in
             do {
                 try await stream.open()
                 while true {
                     let line = try await stream.readLine()
-                    guard !line.isEmpty, let reply = await handler(line) else { continue }
+                    guard !line.isEmpty, let reply = await handler(line, id) else { continue }
                     try await stream.write(reply + Data([0x0A]))
                 }
             } catch {
                 // The peer went away or the server stopped; nothing to report back to.
             }
             stream.close()
+            onConnectionClosed(id)
             self?.finished(key)
         }
     }

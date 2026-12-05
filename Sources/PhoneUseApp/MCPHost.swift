@@ -17,11 +17,16 @@ final class MCPHost {
     private static let log = Logger(subsystem: "cn.andysheng.phoneuse", category: "mcp")
 
     let activity = MCPActivityStore()
+    /// Which agent connection uses each device. Claims end with their connection, among others.
+    let claims = MCPDeviceClaims()
+    /// Receives the current occupants on the main actor whenever they change.
+    var onOccupantsChange: (@MainActor ([String: DeviceOccupant]) -> Void)?
 
     private let idleGrace: Duration
     private var server: MCPSocketServer?
     private(set) var connectionCount = 0
     private var idleQuit: Task<Void, Never>?
+    private var pruning: Task<Void, Never>?
 
     init(idleGrace: Duration = .seconds(60)) {
         self.idleGrace = idleGrace
@@ -30,14 +35,30 @@ final class MCPHost {
     /// Starts serving; `prepare` runs before each tool call to make sure the daemon is up.
     func start(workspace: MCPWorkspaceAccess, prepare: @escaping @MainActor @Sendable () async throws -> Void) {
         let server = MCPSocketServer(
-            handler: { [activity] line in
-                await activity.handle(line: line) { line in
-                    await MCPServer.handle(line: line, prepare: prepare, workspace: workspace)
+            connectionHandler: { [activity, claims] line, connection in
+                let caller = MCPCaller(claims: claims, connection: connection)
+                return await activity.handle(line: line) { line in
+                    await MCPServer.handle(line: line, prepare: prepare, workspace: workspace, caller: caller)
                 }
             },
             onConnectionCountChange: { [weak self] count in
                 Task { @MainActor in self?.connectionCountChanged(count) }
-            })
+            },
+            onConnectionClosed: { [claims] in claims.disconnect($0) })
+        claims.observe { [weak self] _ in
+            // Read again on the main actor: notifications from different threads may arrive out of order.
+            Task { @MainActor in
+                guard let self else { return }
+                self.onOccupantsChange?(self.claims.occupants)
+            }
+        }
+        // Idle claims and those of agents that exited lapse without any call to notice them.
+        pruning = Task { [claims] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10))
+                claims.prune()
+            }
+        }
         self.server = server
         Task {
             do {
@@ -53,6 +74,7 @@ final class MCPHost {
 
     func stop() {
         idleQuit?.cancel()
+        pruning?.cancel()
         server?.stop()
         server = nil
     }

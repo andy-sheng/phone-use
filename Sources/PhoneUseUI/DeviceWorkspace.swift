@@ -33,6 +33,7 @@ public struct DeviceWorkspace<Panel: View>: View {
     @State private var search = ""
     @AppStorage("sidebar.platformFilter") private var platformFilter: PlatformFilter = .all
     @AppStorage("sidebar.showsUnavailable") private var showsUnavailable = true
+    @AppStorage("sidebar.showsHibernated") private var showsHibernated = true
     @State private var newSimulatorFamily: SimulatorCreationSheet.Family?
     @State private var showingPairing = false
     /// Screen points per view point, or nil to fit the window.
@@ -45,6 +46,9 @@ public struct DeviceWorkspace<Panel: View>: View {
     @State private var managementPrompt: DeviceManagementRequest?
     @State private var managingDevice: DeviceManagementRequest?
     @State private var managementError: String?
+    @State private var managementTask: Task<Void, Never>?
+    /// The last failed resumption of each hibernated simulator, shown on its stage.
+    @State private var resumeErrors: [String: String] = [:]
     /// Shows only the device screen in a window fitted to it.
     @StateObject private var compactWindow = CompactWindowController()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -119,7 +123,7 @@ public struct DeviceWorkspace<Panel: View>: View {
         return [device.osDescription, device.connectionDescription, frameRate].compactMap { $0 }.joined(separator: " · ")
     }
 
-    private var isFiltering: Bool { platformFilter != .all || !showsUnavailable }
+    private var isFiltering: Bool { platformFilter != .all || !showsUnavailable || !showsHibernated }
 
     private func matching(_ devices: [DeviceSummary]) -> [DeviceSummary] {
         let needle = search.trimmingCharacters(in: .whitespaces).lowercased()
@@ -170,6 +174,19 @@ public struct DeviceWorkspace<Panel: View>: View {
                 setCompact(false)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: DeviceSession.didUnlockNotification)) { notification in
+            if let id = notification.object as? String { screen.didUnlock(deviceID: id) }
+        }
+        .task(id: managementKey) {
+            guard !Task.isCancelled else { return }
+            let device = model.selectedDevice
+            screen.observeLockState(for: device)
+            guard let device, device.isReady else { return }
+            while !Task.isCancelled {
+                await screen.refreshLockState(for: device)
+                do { try await Task.sleep(for: .milliseconds(750)) } catch { return }
+            }
+        }
         .task(id: managementKey) { await readManagementAvailability() }
         .task(id: screenKey) {
             await screen.run(device: model.selectedDevice)
@@ -194,7 +211,7 @@ public struct DeviceWorkspace<Panel: View>: View {
         }
         .sheet(item: $installation) { AppInstallationSheet(request: $0) }
         .sheet(item: $managementPrompt) { request in
-            DeviceManagementPrompt(request) { performManagement(request, name: $0) }
+            DeviceManagementPrompt(request, snapshot: model.snapshot(for: request.device)) { performManagement(request, name: $0) }
         }
         .alert("设备操作失败", isPresented: Binding(get: { managementError != nil }, set: { if !$0 { managementError = nil } })) {
             Button("好") { managementError = nil }
@@ -220,6 +237,12 @@ public struct DeviceWorkspace<Panel: View>: View {
                          : "Connect a device with USB, or use + to pair a nearby iPhone / iPad")
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                }
+            }
+            let hibernated = showsHibernated ? matching(model.hibernatedDevices) : []
+            if !hibernated.isEmpty {
+                Section("休眠") {
+                    ForEach(hibernated) { deviceRow($0) }
                 }
             }
             if !unavailable.isEmpty {
@@ -253,6 +276,9 @@ public struct DeviceWorkspace<Panel: View>: View {
                     .pickerStyle(.inline)
                     Divider()
                     Toggle("显示不可用的设备", isOn: $showsUnavailable)
+                    if SimulatorSnapshots.isEnabled {
+                        Toggle("显示休眠的模拟器", isOn: $showsHibernated)
+                    }
                 } label: {
                     Label("筛选", systemImage: isFiltering
                           ? "line.3.horizontal.decrease.circle.fill"
@@ -270,14 +296,27 @@ public struct DeviceWorkspace<Panel: View>: View {
             device: device, connecting: previewRequested && (screen.isConnecting || screen.isReconnecting),
             failed: previewRequested && screen.connectionError != nil
         ) : nil
-        return DeviceRow(device: device, hasPasscode: devicesWithPasscode.contains(device.id), androidStatus: androidStatus)
+        let occupant = model.occupants[device.id]
+        return DeviceRow(device: device, hasPasscode: devicesWithPasscode.contains(device.id), androidStatus: androidStatus,
+                         snapshot: model.snapshot(for: device), occupant: occupant)
             .contextMenu {
-                if let configurePasscode {
-                    Button("设置解锁密码…", systemImage: "key") { configurePasscode(device) }
-                        .disabled(device.isAndroid && !device.isReady)
+                if let occupant, let release = model.releaseOccupant {
+                    Button("让 \(occupant.name) 停止使用", systemImage: "person.crop.circle.badge.xmark") { release(device.id) }
+                    Divider()
                 }
-                if canRemoveSimulator(device) {
-                    managementItem(.remove, device: device, prompts: true, destructive: true)
+                if device.isHibernated {
+                    snapshotMenu(device)
+                } else {
+                    if let configurePasscode {
+                        Button("设置解锁密码…", systemImage: "key") { configurePasscode(device) }
+                            .disabled(device.isAndroid && !device.isReady)
+                    }
+                    if canHibernate(device) {
+                        managementItem(.hibernate, device: device, prompts: true)
+                    }
+                    if canRemoveSimulator(device) {
+                        managementItem(.remove, device: device, prompts: true, destructive: true)
+                    }
                 }
             }
     }
@@ -293,6 +332,16 @@ public struct DeviceWorkspace<Panel: View>: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(WindowStageReader { compactWindow.stage = $0 })
         }
+        // An inset rather than an overlay, so the banner never covers the device frame.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !isCompact, let device = model.selectedDevice, let occupant = model.occupants[device.id] {
+                OccupantBanner(occupant: occupant, release: model.releaseOccupant.map { release in { release(device.id) } })
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.smooth(duration: 0.25), value: model.selectedDevice.flatMap { model.occupants[$0.id]?.holderID })
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if liveStream != nil || isCompact {
                 controlBar
@@ -313,10 +362,21 @@ public struct DeviceWorkspace<Panel: View>: View {
     @ViewBuilder
     private var deviceStage: some View {
         if let device = model.selectedDevice {
-            if let stream = liveStream {
+            if device.isHibernated {
+                SnapshotStandbyView(device: device, snapshot: model.snapshot(for: device),
+                                    stage: model.snapshotStage(for: device),
+                                    isResuming: managingDevice?.device.id == device.id && managingDevice?.action == .resume,
+                                    error: resumeErrors[device.id], allowsInput: allowsInput && managingDevice == nil,
+                                    resume: { performManagement(DeviceManagementRequest(action: .resume, device: device)) },
+                                    cancel: { managementTask?.cancel() })
+            } else if let stream = liveStream {
                 DeviceScreenView(screen: screen, stream: stream, allowsInput: allowsInput,
                                  frameStyle: DeviceFrameStyle(device), zoom: zoom,
                                  onFitScale: { fitScale = $0 }, isCompact: isCompact)
+            } else if let stage = model.snapshotStage(for: device) {
+                // Hibernating, possibly at an MCP client's request.
+                ProgressView(stage.title)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let request = managingDevice, request.device.id == device.id, request.action.interruptsPreview {
                 ProgressView(request.action.title)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -389,7 +449,9 @@ public struct DeviceWorkspace<Panel: View>: View {
     /// Less frequent device actions, shared by the full and compact toolbars.
     private var moreMenu: some View {
         Menu {
-            if let device = model.selectedDevice {
+            if let device = model.selectedDevice, device.isHibernated {
+                snapshotMenu(device)
+            } else if let device = model.selectedDevice {
                 Menu("安装应用", systemImage: "square.and.arrow.down") {
                     Button("从本地文件安装…") { choosePackage(for: device) }
                     Button("从网络链接安装…") { installation = AppInstallationRequest(device: device, file: nil) }
@@ -454,6 +516,10 @@ public struct DeviceWorkspace<Panel: View>: View {
                 Divider()
                 managementItem(.showInFinder, device: device)
                 managementItem(.rename, device: device, prompts: true)
+                if canHibernate(device) {
+                    Divider()
+                    managementItem(.hibernate, device: device, prompts: true)
+                }
                 Divider()
                 managementItem(.erase, device: device, prompts: true, destructive: true)
                 Divider()
@@ -512,17 +578,33 @@ public struct DeviceWorkspace<Panel: View>: View {
         device.isSimulator && ["Booted", "Shutdown"].contains(device.simulatorState)
     }
 
+    private func canHibernate(_ device: DeviceSummary) -> Bool {
+        SimulatorSnapshots.isEnabled && canRemoveSimulator(device)
+    }
+
+    /// Actions on a hibernated simulator, shared by its row and the toolbar.
+    @ViewBuilder
+    private func snapshotMenu(_ device: DeviceSummary) -> some View {
+        managementItem(.resume, device: device)
+        Divider()
+        managementItem(.showInFinder, device: device)
+        managementItem(.rename, device: device, prompts: true)
+        Divider()
+        managementItem(.deleteSnapshot, device: device, prompts: true, destructive: true)
+    }
+
     private func managementItem(_ action: DeviceManagementAction, device: DeviceSummary,
                                 prompts: Bool = false, destructive: Bool = false, ellipsis: Bool = false) -> some View {
         Button(action.title + (prompts || ellipsis ? "…" : ""), role: destructive ? .destructive : nil) {
             let request = DeviceManagementRequest(action: action, device: device)
             if prompts { managementPrompt = request } else { performManagement(request) }
         }
-        .disabled(!allowsInput || managingDevice != nil || screen.isConnecting)
+        .disabled(!allowsInput || managingDevice != nil || screen.isConnecting
+                  || model.snapshotStage(for: device) != nil || model.snapshot(for: device)?.isBusy == true)
     }
 
     private func readManagementAvailability() async {
-        guard let device = model.selectedDevice, !device.isAndroid else { return }
+        guard let device = model.selectedDevice, !device.isAndroid, !device.isHibernated else { return }
         let key = managementKey
         let simulator = device.isSimulator ? await SimulatorLifecycle.isAvailable(for: device) : false
         let physical = device.isSimulator ? [] : await IOSDeviceManagement.availableActions(for: device)
@@ -540,10 +622,16 @@ public struct DeviceWorkspace<Panel: View>: View {
         // A sidebar context menu can target a row without changing the current selection.
         if request.action == .remove {
             guard canRemoveSimulator(device) else { return }
-        } else if device.id != model.selection { return }
+        } else if request.action == .hibernate {
+            guard canHibernate(device) else { return }
+        } else if !device.isHibernated && device.id != model.selection { return }
         managingDevice = request
-        Task {
-            defer { managingDevice = nil }
+        if request.action == .resume { resumeErrors[device.id] = nil }
+        managementTask = Task {
+            defer {
+                managingDevice = nil
+                managementTask = nil
+            }
             if request.action.interruptsPreview {
                 if screen.requestedDeviceID == device.id { screen.cancelConnection() }
                 await DeviceHub.shared.closeSession(for: device.id)
@@ -555,15 +643,37 @@ public struct DeviceWorkspace<Panel: View>: View {
                     if device.isSimulator { try await SimulatorLifecycle.restart(device) }
                     else { try await IOSDeviceManagement.restart(device) }
                 case .showInFinder:
-                    let folder = try await device.isSimulator ? SimulatorLifecycle.directory(for: device)
-                        : IOSDeviceManagement.directory(for: device)
+                    let folder: URL
+                    if device.isHibernated {
+                        guard let snapshot = SimulatorSnapshots.snapshot(for: device) else { throw DeviceHubError.deviceNotFound(device.udid) }
+                        folder = snapshot.directory
+                    } else {
+                        folder = try await device.isSimulator ? SimulatorLifecycle.directory(for: device)
+                            : IOSDeviceManagement.directory(for: device)
+                    }
                     guard NSWorkspace.shared.open(folder) else {
                         throw DeviceHubError.serviceFailed("无法在 Finder 中打开设备目录。")
                     }
                 case .rename:
-                    if device.isSimulator { try await SimulatorLifecycle.rename(device, to: name) }
+                    if device.isHibernated { try await SimulatorSnapshots.rename(device, to: name) }
+                    else if device.isSimulator { try await SimulatorLifecycle.rename(device, to: name) }
                     else { try await IOSDeviceManagement.rename(device, to: name) }
                 case .erase: try await SimulatorLifecycle.erase(device)
+                case .hibernate:
+                    let wasSelected = model.selection == device.id
+                    let result = try await SimulatorSnapshots.hibernate(device, name: name)
+                    model.didRemoveSimulator(device.id)
+                    if wasSelected { model.selection = result.snapshot.deviceID }
+                case .resume:
+                    let result = try await SimulatorSnapshots.resume(device)
+                    model.refreshSnapshots()
+                    if model.selection == device.id || model.selection == nil,
+                       let resumed = await model.select(result.device) {
+                        requestPreview(resumed)
+                    }
+                case .deleteSnapshot:
+                    try await SimulatorSnapshots.delete(device)
+                    model.didRemoveSimulator(device.id)
                 case .remove:
                     try await SimulatorLifecycle.remove(device)
                     model.didRemoveSimulator(device.id)
@@ -584,8 +694,12 @@ public struct DeviceWorkspace<Panel: View>: View {
                     guard let carPlayURL else { throw DeviceHubError.capabilityUnavailable("CarPlay Simulator") }
                     _ = try await NSWorkspace.shared.openApplication(at: carPlayURL, configuration: .init())
                 }
+            } catch is CancellationError {
+                model.refreshSnapshots()
             } catch {
-                managementError = "\(request.action.title) · \(device.name)\n\(error)"
+                model.refreshSnapshots()
+                if request.action == .resume { resumeErrors[device.id] = "\(error)" }
+                else { managementError = "\(request.action.title) · \(device.name)\n\(error)" }
             }
         }
     }
@@ -629,14 +743,18 @@ public struct DeviceWorkspace<Panel: View>: View {
             .padding(4)
             .glassCapsule()
             Group {
-                if canControl, let device = model.selectedDevice, let unlockDevice {
-                    PreviewLockControls(device: device, state: screen.lockState,
-                                        refreshState: { await screen.refreshLockState(for: device) },
-                                        lock: { try await screen.lockScreen(for: device.id) },
-                                        unlock: { try await unlockDevice(device) },
-                                        configure: configurePasscode.map { edit in { edit(device) } },
-                                        content: hardwareControls)
-                        .id(device.id)
+                if let device = model.selectedDevice, PreviewLockButton(screen.observedLockState(for: device.id)) == .lock {
+                    // Unlocking is offered only for a screen known to be locked.
+                    hardwareControls("锁定屏幕", "lock", false) { screen.press(.lock) }
+                } else if let unlockDevice, let device = model.selectedDevice {
+                    PreviewUnlockControl(unlock: { try await unlockDevice(device) },
+                                         configure: configurePasscode.map { edit in { edit(device) } },
+                                         showMessage: screen.show) { busy, action in
+                        hardwareControls("解锁", "lock.open", busy, action)
+                    }
+                    .id(device.id)
+                } else if unlockDevice != nil {
+                    hardwareControls("解锁", "lock.open", true) {}
                 } else {
                     hardwareControls("锁定屏幕", "lock", false) { screen.press(.lock) }
                 }
@@ -879,16 +997,22 @@ private struct DeviceRow: View {
     let device: DeviceSummary
     let hasPasscode: Bool
     let androidStatus: AndroidSidebarStatus?
+    var snapshot: SimulatorSnapshot?
+    var occupant: DeviceOccupant?
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: occupant == nil ? .center : .top, spacing: 10) {
             SidebarDeviceIcon(device: device, androidStatus: androidStatus)
+                .overlay {
+                    // The agent's color around the icon marks busy devices at a glance.
+                    if let occupant { OccupantRing(occupant: occupant) }
+                }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
                     Text(device.name)
-                        .fontWeight(device.isSimulator ? .semibold : .regular)
+                        .fontWeight(device.isSimulator || device.isHibernated ? .semibold : .regular)
                         .lineLimit(1)
-                    if !device.isSimulator {
+                    if !device.isSimulator && !device.isHibernated {
                         Image(device.isAndroid ? "PlatformAndroid" : "PlatformApple", bundle: platformIconBundle)
                             .resizable()
                             .renderingMode(.template)
@@ -907,16 +1031,21 @@ private struct DeviceRow: View {
                             .help("已保存解锁密码")
                             .accessibilityLabel("已保存解锁密码")
                     }
+                    Spacer(minLength: 4)
+                    Text(device.productVersion ?? "")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
                 }
                 Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(needsAttention ? Color.orange : Color.secondary)
                     .lineLimit(1)
+                if let occupant {
+                    OccupantTag(occupant: occupant)
+                        .padding(.top, 3)
+                }
             }
-            Spacer(minLength: 4)
-            Text(device.productVersion ?? "")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
         }
         .padding(.vertical, 3)
         .tag(device.id)
@@ -931,12 +1060,15 @@ private struct DeviceRow: View {
     }
 
     private var needsAttention: Bool {
-        androidStatus?.needsAttention ?? (!device.isReady && device.isAttached)
+        androidStatus?.needsAttention ?? (!device.isReady && device.isAttached && !device.isHibernated)
     }
 
     private var subtitle: String {
         if let androidStatus { return androidStatus.subtitle(for: device) }
-        if device.isSimulator { return "Simulator" }
+        if device.isHibernated {
+            return ["休眠", snapshot.map { SnapshotFormat.size($0.totalBytes) }].compactMap { $0 }.joined(separator: " · ")
+        }
+        if device.isSimulator { return snapshot == nil ? "Simulator" : "Simulator · 来自快照" }
         return switch device.state {
         case .ready where !device.isWired:
             [device.modelName, device.connectionDescription].compactMap { $0 }.joined(separator: " · ")
@@ -948,6 +1080,175 @@ private struct DeviceRow: View {
         case .developerModeOff: "Developer Mode off"
         case .developerImageMissing: "Preparing developer services"
         case .wirelessPairingExpired: "Wi-Fi pairing expired"
+        }
+    }
+}
+
+extension DeviceOccupant {
+    private static let neutral = Brand(background: 0x5E5E66)
+
+    /// The agent's brand color, following the window's light or dark appearance.
+    var fill: Color {
+        let brand = brand ?? Self.neutral
+        return .adaptive(light: brand.background, dark: brand.darkBackground)
+    }
+
+    /// Text and symbols drawn on `fill`.
+    var onFill: Color {
+        let brand = brand ?? Self.neutral
+        return .adaptive(light: brand.foreground, dark: brand.darkForeground)
+    }
+
+    /// "刚刚", "8 秒前", "3 分钟前": the app's own locale may not be Chinese, so the system's
+    /// relative style would mix languages.
+    static func ago(_ date: Date, now: Date) -> String {
+        let seconds = max(0, Int(now.timeIntervalSince(date)))
+        switch seconds {
+        case ..<3: return "刚刚"
+        case ..<60: return "\(seconds) 秒前"
+        case ..<3600: return "\(seconds / 60) 分钟前"
+        default: return "\(seconds / 3600) 小时前"
+        }
+    }
+
+    /// How long an idle claim lasts, in whole minutes; nil while a call still runs.
+    var idleMinutes: Int? {
+        expires.map { max(1, Int(($0.timeIntervalSince(lastActive) / 60).rounded())) }
+    }
+
+    var usageDescription: String {
+        let started = since.formatted(date: .omitted, time: .shortened)
+        let last = lastActive.formatted(date: .omitted, time: .standard)
+        var lines = ["\(name) 自 \(started) 起使用此设备，最近一次操作于 \(last)。"]
+        if let detail { lines.append("工作目录：\(detail)") }
+        if let expires { lines.append("若无新操作，\(expires.formatted(date: .omitted, time: .shortened)) 自动释放。") }
+        else { lines.append("正在执行操作。") }
+        return lines.joined(separator: "\n")
+    }
+}
+
+private extension Color {
+    static func adaptive(light: UInt32, dark: UInt32) -> Color {
+        func color(_ rgb: UInt32) -> NSColor {
+            NSColor(srgbRed: CGFloat((rgb >> 16) & 0xFF) / 255, green: CGFloat((rgb >> 8) & 0xFF) / 255,
+                    blue: CGFloat(rgb & 0xFF) / 255, alpha: 1)
+        }
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? color(dark) : color(light)
+        })
+    }
+}
+
+/// The agent's name on a solid label in its brand color.
+private struct AgentBadge: View {
+    let occupant: DeviceOccupant
+    /// Separates the label from a selected row's accent background.
+    var outlined = false
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "sparkle")
+                .font(.system(size: 8, weight: .bold))
+            Text(occupant.name)
+                .font(.system(size: 10.5, weight: .semibold))
+                .tracking(0.1)
+        }
+        .lineLimit(1)
+        .foregroundStyle(occupant.onFill)
+        .padding(.leading, 6)
+        .padding(.trailing, 7)
+        .padding(.vertical, 3)
+        .background(occupant.fill, in: Capsule())
+        // A faint top highlight gives the flat fill some depth.
+        .overlay(Capsule().strokeBorder(
+            LinearGradient(colors: [.white.opacity(outlined ? 0.7 : 0.22), .white.opacity(outlined ? 0.7 : 0)],
+                           startPoint: .top, endPoint: .bottom), lineWidth: outlined ? 1 : 0.75))
+        .fixedSize()
+    }
+}
+
+private struct OccupantRing: View {
+    let occupant: DeviceOccupant
+    @Environment(\.backgroundProminence) private var prominence
+
+    var body: some View {
+        Circle()
+            .stroke(prominence == .increased ? Color.white : occupant.fill, lineWidth: 1.5)
+            .padding(-1.5)
+    }
+}
+
+/// The sidebar row's third line: which agent uses the device, for which project, and how recently.
+private struct OccupantTag: View {
+    let occupant: DeviceOccupant
+    @Environment(\.backgroundProminence) private var prominence
+
+    var body: some View {
+        HStack(spacing: 6) {
+            AgentBadge(occupant: occupant, outlined: prominence == .increased)
+            if let detail = occupant.detail {
+                Text(detail)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(DeviceOccupant.ago(occupant.lastActive, now: context.date))
+            }
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .fixedSize()
+        }
+        .font(.caption)
+        .lineLimit(1)
+        .help(occupant.usageDescription)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(occupant.usageDescription)
+    }
+}
+
+/// Says which agent drives the selected device, so the person at the window knows before acting.
+private struct OccupantBanner: View {
+    let occupant: DeviceOccupant
+    let release: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "sparkle")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(occupant.onFill)
+                .frame(width: 30, height: 30)
+                .background(occupant.fill, in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 0.75))
+            VStack(alignment: .leading, spacing: 1) {
+                Text("\(occupant.name) 正在使用")
+                    .font(.callout.weight(.semibold))
+                status
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            .lineLimit(1)
+            if let release {
+                Button("释放", action: release)
+                    .controlSize(.small)
+                    .glassButton()
+                    .help("结束 \(occupant.name) 对此设备的占用。它的下一次操作会重新占用空闲的设备。")
+            }
+        }
+        .padding(.leading, 6)
+        .padding(.trailing, release == nil ? 16 : 6)
+        .padding(.vertical, 6)
+        .glassCapsule(tint: occupant.fill.opacity(0.14))
+        .help(occupant.usageDescription)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "phone-use · 8 秒前操作 · 空闲 5 分钟释放"
+    private var status: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let parts = [occupant.detail, DeviceOccupant.ago(occupant.lastActive, now: context.date) + "操作",
+                         occupant.idleMinutes.map { "空闲 \($0) 分钟释放" } ?? "正在执行操作"]
+            Text(parts.compactMap { $0 }.joined(separator: " · "))
         }
     }
 }

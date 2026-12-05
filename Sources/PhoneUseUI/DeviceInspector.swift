@@ -19,7 +19,7 @@ public struct DeviceInspector: View {
                 Row("Model", "cpu", device.modelName ?? "–")
                 Row("System", "gearshape", device.osDescription ?? "–")
                 Row("Build", "hammer", device.buildVersion ?? "–")
-                Row("Connection", device.isSimulator ? "macbook" : device.isWired ? "cable.connector" : "wifi",
+                Row("Connection", device.isSimulator ? "macbook" : device.isHibernated ? "moon.zzz" : device.isWired ? "cable.connector" : "wifi",
                     device.connectionDescription)
                 LabeledContent {
                     Text(device.deviceIdentifier)
@@ -27,26 +27,46 @@ public struct DeviceInspector: View {
                         .textSelection(.enabled)
                         .multilineTextAlignment(.trailing)
                 } label: {
-                    Label(device.isAndroid ? "Serial" : "UDID", systemImage: "number")
+                    Label(device.isAndroid ? "Serial" : device.isHibernated ? "Snapshot" : "UDID", systemImage: "number")
                 }
             }
-            Section("Readiness") {
-                if device.isAndroid {
-                    Check("USB debugging authorized", "hand.raised", device.paired)
-                } else if device.isSimulator {
-                    Check("Booted", "power", device.isAttached)
-                } else {
-                    Check("Trusted", "checkmark.shield", device.paired)
-                    Check("Developer Mode", "hammer", device.developerMode)
-                    Check("Developer services", "wrench.and.screwdriver", device.developerImage ?? (device.isReady ? true : nil))
-                    Check("Wi-Fi", "wifi", device.wireless)
-                    if device.isWired, let systemWifi = device.systemWifi {
-                        SystemWifiToggle(udid: device.udid, enabled: systemWifi)
+            if device.isHibernated {
+                if let snapshot = SimulatorSnapshots.snapshot(for: device) {
+                    Section("Snapshot") {
+                        Row("Hibernated", "moon.zzz", SnapshotFormat.date(snapshot.hibernatedAt))
+                        Row("Archive", "archivebox", SnapshotFormat.size(snapshot.archiveSize))
+                        Row("Shared files", "square.stack.3d.up", SnapshotFormat.size(snapshot.pooledBytes))
+                        Row("App data", "internaldrive", SnapshotFormat.size(snapshot.dataSize))
+                        Row("Apps", "app.badge", snapshot.apps.isEmpty ? "–" : snapshot.apps.map(\.name).joined(separator: ", "))
+                        LabeledContent {
+                            Text(snapshot.directory.path)
+                                .font(.caption.monospaced())
+                                .textSelection(.enabled)
+                                .multilineTextAlignment(.trailing)
+                        } label: {
+                            Label("Location", systemImage: "folder")
+                        }
                     }
                 }
-                Row("Session", "link", device.session.capitalized)
+            } else {
+                Section("Readiness") {
+                    if device.isAndroid {
+                        Check("USB debugging authorized", "hand.raised", device.paired)
+                    } else if device.isSimulator {
+                        Check("Booted", "power", device.isAttached)
+                    } else {
+                        Check("Trusted", "checkmark.shield", device.paired)
+                        Check("Developer Mode", "hammer", device.developerMode)
+                        Check("Developer services", "wrench.and.screwdriver", device.developerImage ?? (device.isReady ? true : nil))
+                        Check("Wi-Fi", "wifi", device.wireless)
+                        if device.isWired, let systemWifi = device.systemWifi {
+                            SystemWifiToggle(udid: device.udid, enabled: systemWifi)
+                        }
+                    }
+                    Row("Session", "link", device.session.capitalized)
+                }
             }
-            if !device.isAndroid && !device.isSimulator {
+            if !device.isAndroid && !device.isSimulator && !device.isHibernated {
                 Section("Remote access") {
                     RemoteAddressField(device: device)
                 }

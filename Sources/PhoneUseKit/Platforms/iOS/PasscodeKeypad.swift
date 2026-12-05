@@ -1,4 +1,5 @@
 import CoreGraphics
+import os
 import Vision
 
 /// Reads the system numeric keypad in memory. Require the passcode prompt as well as the
@@ -25,16 +26,40 @@ struct PasscodeKeypad {
         return try detect(smaller)
     }
 
+    // The Neural Engine runtime (e5rt) can fail to compile the text model, for example
+    // "e5rt_execution_stream_operation_create_precompiled_compute_operation_with_options
+    // call failed", 13. The CPU produces the same text, so use it for the rest of the process.
+    private static let recognizesOnCPU = OSAllocatedUnfairLock(initialState: false)
+
     private static func recognize(_ image: CGImage) throws -> [(String, CGPoint)] {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.minimumTextHeight = 0.008
-        request.usesLanguageCorrection = false
-        // Vision chooses its recognition model from the leading language. The Chinese model
-        // also reads Latin labels; the English model can turn 输入密码 and 取消 into gibberish.
-        request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
-        try VNImageRequestHandler(cgImage: image).perform([request])
-        return (request.results ?? []).compactMap { match in
+        func perform(onCPU: Bool) throws -> [VNRecognizedTextObservation] {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.minimumTextHeight = 0.008
+            request.usesLanguageCorrection = false
+            // Vision chooses its recognition model from the leading language. The Chinese model
+            // also reads Latin labels; the English model can turn 输入密码 and 取消 into gibberish.
+            request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+            if onCPU, let cpu = try request.supportedComputeStageDevices[.main]?.first(where: {
+                if case .cpu = $0 { true } else { false }
+            }) {
+                request.setComputeDevice(cpu, for: .main)
+            }
+            try VNImageRequestHandler(cgImage: image).perform([request])
+            return request.results ?? []
+        }
+        let results: [VNRecognizedTextObservation]
+        if recognizesOnCPU.withLock({ $0 }) {
+            results = try perform(onCPU: true)
+        } else {
+            do {
+                results = try perform(onCPU: false)
+            } catch {
+                results = try perform(onCPU: true)
+                recognizesOnCPU.withLock { $0 = true }
+            }
+        }
+        return results.compactMap { match in
             guard let text = match.topCandidates(1).first?.string else { return nil }
             return (text, CGPoint(x: match.boundingBox.midX, y: 1 - match.boundingBox.midY))
         }
@@ -151,14 +176,19 @@ struct PasscodeKeypad {
         guard points.count == pin.count else { return .needsUserUnlock }
 
         // Use one contact per digit. Give even repeated taps a distinct up phase.
-        for (index, point) in points.enumerated() {
-            if index > 0 { try await Task.sleep(for: .milliseconds(25)) }
-            try Task.checkCancellation()
-            try await tap(point)
-        }
-        for _ in 0..<6 {
-            try await Task.sleep(for: .milliseconds(300))
-            if try await !isLocked() { return .unlocked }
+        try Task.checkCancellation()
+        do {
+            for (index, point) in points.enumerated() {
+                if index > 0 { try await Task.sleep(for: .milliseconds(25)) }
+                try await tap(point)
+            }
+            for _ in 0..<6 {
+                try await Task.sleep(for: .milliseconds(300))
+                if (try? await isLocked()) == false { return .unlocked }
+            }
+        } catch {
+            // A tap may have reached the device even if its acknowledgement was lost.
+            return .unconfirmed
         }
         return .unconfirmed
     }

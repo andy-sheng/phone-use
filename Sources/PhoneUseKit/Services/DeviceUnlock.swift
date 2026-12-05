@@ -60,10 +60,19 @@ extension DeviceSummary {
 
 /// Only the app owns credentials. Obtain the PIN before locating the keypad so Keychain latency cannot stale the coordinates.
 extension DeviceSession {
+    public static let didUnlockNotification = Notification.Name("PhoneUseKit.deviceDidUnlock")
+
     public func unlock(takePIN: @Sendable (String) async throws -> String?) async throws -> DeviceUnlockResult {
-        if device.isAndroid { return try await unlockAndroid(takePIN: takePIN) }
-        if device.isSimulator { return try await unlockSimulator { try await takePIN(self.device.id) } }
-        return try await unlockPhone { try await takePIN(self.device.id) }
+        let result: DeviceUnlockResult
+        if device.isAndroid { result = try await unlockAndroid(takePIN: takePIN) }
+        else if device.isSimulator { result = try await unlockSimulator { try await takePIN(self.device.id) } }
+        else { result = try await unlockPhone { try await takePIN(self.device.id) } }
+        if result == .unlocked || result == .alreadyUnlocked {
+            await MainActor.run {
+                NotificationCenter.default.post(name: Self.didUnlockNotification, object: self.device.id)
+            }
+        }
+        return result
     }
 
     private func unlockSimulator(takePIN: @Sendable () async throws -> String?) async throws -> DeviceUnlockResult {
@@ -118,10 +127,8 @@ extension DeviceSession {
             guard try await isLocked() else { return .unlocked }
             guard try await state().requiresPIN else { return .needsUserUnlock }
         }
-        let result = try await PasscodeKeypad.unlock(isLocked: { try await state().requiresPIN },
+        return try await PasscodeKeypad.unlock(isLocked: isLocked,
             locate: presentKeypad, takePIN: takePIN, tap: tapPasscodeKey)
-        if result == .unlocked, try await physicalScreenLock() == true { return .unconfirmed }
-        return result
     }
 
     private func visibleKeypad() async throws -> PasscodeKeypad? {

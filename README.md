@@ -150,6 +150,7 @@ iOS 只在设备加入某个 Wi-Fi 时接受新连接（咖啡馆 Wi-Fi、随身
 在 PhoneUse 或 Automation 的侧栏点「+」，选 iPhone 或 iPad，再选择已安装的系统版本和兼容机型。名称留空会使用机型名。创建后，设备以关机状态加入「Available」，点「启动」即可预览。
 右键模拟器行或打开所选设备的「更多」菜单，选择「删除模拟器…」并确认，会永久删除该实例及其数据。Xcode 自动预置且从未启动的模拟器默认隐藏。
 需要安装 Xcode，并通过 `xcode-select` 或 `DEVELOPER_DIR` 选中它；无需配对、开发者模式或 USB。
+不用的模拟器可以「休眠」：右键模拟器选择「休眠…」，PhoneUse 会关机，只把模拟器中安装的 App（App 本体、沙箱数据容器，以及 App 签名中声明的 App Group 容器）压缩成快照，校验通过后删除整台模拟器，释放系统盘空间。系统设置、钥匙串、照片、系统 App 的数据和 iOS 自动下载的资源都不保存。休眠的模拟器显示在侧栏「休眠」分组，点「恢复」会新建同机型、同系统的模拟器，装回这些 App，关机后把数据放回系统新分配的容器，再开机（UDID 会改变）；再次休眠会更新原快照。快照位置在「设置 → 模拟器快照」中修改，建议放在外置磁盘，修改时会移动已有快照。256 KiB 以上的文件（App 本体、数据库、图片等）按内容放进快照位置下的共享 `Objects` 池，所有快照和每次休眠共用一份，恢复时原样写回并校验；删除快照后不再被引用的文件会自动清理。
 可以在 Simulator / Xcode 中启动模拟器，也可以运行 `xcrun simctl boot <UDID>`；关机后设备在列表中显示为未连接。
 
 预览直接显示模拟器的帧缓冲，触控、Home、锁屏和音量键通过 Simulator 的 HID 通道发送，启动应用使用 `simctl launch`。
@@ -161,6 +162,9 @@ iOS 只在设备加入某个 Wi-Fi 时接受新连接（咖啡馆 Wi-Fi、随身
 phone-use list-simulator-options
 phone-use create-simulator <runtime-id> <device-type-id> [name]
 phone-use delete-simulator simulator:<UDID>
+phone-use hibernate-simulator simulator:<UDID> [快照名]
+phone-use resume-simulator snapshot:<ID>
+phone-use delete-simulator-snapshot snapshot:<ID>
 
 xcrun simctl boot "iPhone 17 Pro"
 target="iPhone 17 Pro"  # 同名时使用 phone-use list 返回的完整 simulator: 标识
@@ -225,6 +229,8 @@ Claude Desktop、Cursor 等使用 JSON 配置的客户端，在 MCP 配置中加
 `DEVICEHUB_APP` 可指定要启动的 `.app` 或 `phone-use-app` 可执行文件；SwiftPM 构建中默认使用同目录的 `phone-use-app`。命令行 `phone-use` 仍直接连接守护进程，需要应用已在运行。
 
 MCP 也可通过 `list_devices` → `select_device` → `connect_device` 完成界面的选中与连接流程；选择与界面同步，连接成功后请求预览。省略 `device` 时使用当前选择，并发 agent 应显式指定设备。
+每台设备同一时间只由一个 agent 使用：其他 agent 的调用会被拒绝，侧栏和设备画面会显示占用者；
+占用在 agent 调用 `release_device`、断开连接、进程退出或空闲 5 分钟后解除，用户也可在界面中手动释放。
 
 工具定义、模拟器 UI 树与文本输入、手势、坐标单位及旧调用兼容见 [MCP 操作约定](Documentation/MCP.md)。
 

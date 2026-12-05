@@ -20,7 +20,7 @@ final class ScreenConnectionTests: XCTestCase {
     func testPreviewLockStateIgnoresLateReadsAfterUnlockOrDeviceChange() async throws {
         let model = ScreenModel()
         let target = try device()
-        model.requestConnection(to: target)
+        model.observeLockState(for: target)
         await model.refreshLockState(for: target) { _ in .locked }
         XCTAssertEqual(model.lockState, .locked)
 
@@ -30,9 +30,17 @@ final class ScreenConnectionTests: XCTestCase {
         }
         XCTAssertEqual(model.lockState, .unlocked)
 
+        await model.refreshLockState(for: target) { _ in
+            model.didUnlock(deviceID: target.id)
+            return .locked
+        }
+        XCTAssertEqual(model.observedLockState(for: target.id), .unlocked)
+        XCTAssertEqual(model.observedLockState(for: "other"), .unknown)
+
         let next = try device("second")
         await model.refreshLockState(for: target) { _ in
             model.selectionChanged(to: next.id)
+            model.observeLockState(for: next)
             await model.run(device: next)
             return .locked
         }

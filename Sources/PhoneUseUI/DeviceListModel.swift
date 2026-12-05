@@ -4,6 +4,11 @@ import Foundation
 @MainActor
 public final class DeviceListModel: ObservableObject {
     @Published public private(set) var devices: [DeviceSummary] = []
+    /// Hibernated simulators and those resumed from them, refreshed with discovery and on every change.
+    @Published public private(set) var snapshots: [SimulatorSnapshot] = []
+    /// Discovery's own list, before hibernated simulators are added.
+    private var discovered: [DeviceSummary] = []
+    private var snapshotObserver: NSObjectProtocol?
     @Published public var selection: DeviceSummary.ID? {
         didSet {
             if selection != oldValue {
@@ -12,6 +17,15 @@ public final class DeviceListModel: ObservableObject {
             }
         }
     }
+    /// Agents or tasks driving each device, keyed by device ID. The app decides who occupies what.
+    @Published public private(set) var occupants: [DeviceSummary.ID: DeviceOccupant] = [:]
+    /// Ends an occupant's claim at the user's request; nil hides the release action.
+    public var releaseOccupant: (@MainActor (DeviceSummary.ID) -> Void)?
+
+    public func setOccupants(_ occupants: [DeviceSummary.ID: DeviceOccupant]) {
+        if occupants != self.occupants { self.occupants = occupants }
+    }
+
     /// Consumed by a workspace when visible; retained while the app has no window.
     @Published private(set) var previewRequest: DeviceSummary.ID?
     weak var visibleScreen: ScreenModel?
@@ -47,6 +61,26 @@ public final class DeviceListModel: ObservableObject {
 
     init(connectSession: @escaping @MainActor (DeviceSummary) async throws -> Void) {
         self.connectSession = connectSession
+        snapshotObserver = NotificationCenter.default.addObserver(
+            forName: SimulatorSnapshots.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshSnapshots() }
+        }
+    }
+
+    /// Re-reads the snapshot folder; MCP, the CLI and this window may all have changed it.
+    func refreshSnapshots() {
+        apply(discovered)
+    }
+
+    /// What this process is doing to the device's snapshot right now.
+    func snapshotStage(for device: DeviceSummary) -> SimulatorSnapshots.Stage? {
+        SimulatorSnapshots.stage(for: device.id)
+    }
+
+    func snapshot(for device: DeviceSummary) -> SimulatorSnapshot? {
+        if device.isHibernated { return snapshots.first { $0.id == device.deviceIdentifier } }
+        return snapshots.first { $0.resumedDevice?.caseInsensitiveCompare(device.udid) == .orderedSame }
     }
 
     /// Select without opening a session, even if the device needs onboarding.
@@ -93,7 +127,8 @@ public final class DeviceListModel: ObservableObject {
     }
 
     var availableDevices: [DeviceSummary] { devices.filter(\.isAvailable) }
-    var unavailableDevices: [DeviceSummary] { devices.filter { !$0.isAvailable } }
+    var hibernatedDevices: [DeviceSummary] { devices.filter(\.isHibernated) }
+    var unavailableDevices: [DeviceSummary] { devices.filter { !$0.isAvailable && !$0.isHibernated } }
 
     /// Starts the daemon and mirrors its device list, reconnecting if the daemon restarts.
     public func run() async {
@@ -113,17 +148,38 @@ public final class DeviceListModel: ObservableObject {
     }
 
     func apply(_ update: [DeviceSummary]) {
-        devices = update.sorted { ($0.isAvailable ? 0 : 1, $0.name) < ($1.isAvailable ? 0 : 1, $1.name) }
+        discovered = update.filter { !$0.isHibernated }
+        let snapshots = SimulatorSnapshots.list()
+        if snapshots != self.snapshots { self.snapshots = snapshots }
+        // Progress lives outside the device list, so the stage view needs a nudge on every change.
+        objectWillChange.send()
+        devices = SimulatorSnapshots.merging(discovered, snapshots: snapshots)
+            .sorted { ($0.isAvailable ? 0 : 1, $0.name) < ($1.isAvailable ? 0 : 1, $1.name) }
         // Keep an existing target through discovery gaps. MCP must not silently operate on a
         // different device after the selected one disappears.
         if selection == nil {
-            selection = devices.first(where: \.isReady)?.id ?? devices.first(where: \.isAttached)?.id ?? devices.first?.id
+            selection = devices.first(where: \.isReady)?.id ?? devices.first(where: \.isAttached)?.id
+                ?? devices.first(where: { !$0.isHibernated })?.id
         }
     }
 
     func didRemoveSimulator(_ id: String) {
         if selection == id { selection = nil }
-        apply(devices.filter { $0.id != id })
+        apply(discovered.filter { $0.id != id })
+    }
+
+    /// Selects a simulator discovery has yet to list, such as one just resumed, once it appears.
+    func select(_ id: String, whenListedWithin timeout: Duration = .seconds(15)) async -> DeviceSummary? {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if let device = devices.first(where: { $0.id.caseInsensitiveCompare(id) == .orderedSame }), device.isReady {
+                selection = device.id
+                return device
+            }
+            if let update = try? await DeviceHub.shared.devices() { apply(update) }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        return nil
     }
 
     func selectPairedDevice(_ udid: String?) async {

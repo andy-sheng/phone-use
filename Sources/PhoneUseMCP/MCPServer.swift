@@ -6,6 +6,17 @@ import PhoneUseKit
 // Messages are newline-delimited JSON-RPC 2.0. Coordinates are iOS points or Android pixels with
 // the origin at the top-left, matching the image returned by `screenshot`.
 
+/// One agent connection whose tool calls claim the devices they use.
+public struct MCPCaller: Sendable {
+    public let claims: MCPDeviceClaims
+    public let connection: UUID
+
+    public init(claims: MCPDeviceClaims, connection: UUID) {
+        self.claims = claims
+        self.connection = connection
+    }
+}
+
 /// The phone-use MCP server, independent of transport.
 public enum MCPServer {
     public static let name = "phone-use"
@@ -24,7 +35,7 @@ public enum MCPServer {
                 "protocolVersion": params["protocolVersion"] as? String ?? "2025-06-18",
                 "capabilities": ["tools": [String: Any]()],
                 "serverInfo": ["name": name, "version": version],
-                "instructions": "When search_tools is available, use it to find additional operations and their arguments, then invoke them with run_tool. Call list_devices. For a shut down simulator, call start_simulator by identifier and wait for ready. Select the device with select_device, then call connect_device. " + MCPWebPreview.workflowInstructions + " Check lock_state in list_devices and again in connect_device. When locked, follow unlock_hint before launching apps or sending input. When lock_state is unknown, inspect the current UI first. A black screenshot alone cannot establish the lock state. Selection is shared with the UI and all clients; pass device explicitly when agents run concurrently. Observe with describe_ui (Android or iOS; physical iOS requires a development-signed foreground app) or screenshot. Prefer fresh id/label selectors for iOS element taps. Verify the resulting UI after every action; input delivery is not proof of a UI change. Coordinates are iOS native portrait points or Android display pixels; durations and delays are seconds. Physical iOS UI trees and selectors require get-task-allow=true and omit geometry. Physical US-keyboard type_text requires iOS 27+ (500 characters per call); simulator type_text accepts 10000 Unicode code points and pastes multilingual text.",
+                "instructions": "When search_tools is available, use it to find additional operations and their arguments, then invoke them with run_tool. Call list_devices. For a shut down simulator, call start_simulator by identifier and wait for ready. A hibernated simulator (connection: snapshot) keeps its apps and test data on disk; start_simulator resumes it and returns a new simulator identifier to use from then on. When you finish with a simulator you resumed, call hibernate_simulator with it to free disk space; hibernate other simulators only when the user asks. Select the device with select_device, then call connect_device. The first call on a device claims it for this agent; a device another agent occupies (occupied_by in list_devices) is refused, so pick another one. Call release_device when you finish with a device. " + MCPWebPreview.workflowInstructions + " Check lock_state in list_devices and again in connect_device. When locked, follow unlock_hint before launching apps or sending input. When lock_state is unknown, inspect the current UI first. A black screenshot alone cannot establish the lock state. Selection is shared with the UI and all clients; pass device explicitly when agents run concurrently. Observe with describe_ui (Android or iOS; physical iOS requires a development-signed foreground app) or screenshot. Prefer fresh id/label selectors for iOS element taps. Verify the resulting UI after every action; input delivery is not proof of a UI change. Coordinates are iOS native portrait points or Android display pixels; durations and delays are seconds. Physical iOS UI trees and selectors require get-task-allow=true and omit geometry. Physical US-keyboard type_text requires iOS 27+ (500 characters per call); simulator type_text accepts 10000 Unicode code points and pastes multilingual text.",
             ])
         case "ping":
             return result(id, [:])
@@ -41,12 +52,15 @@ public enum MCPServer {
     /// app uses to make sure its daemon is up). Returns nil for notifications.
     public static func handle(_ message: [String: Any],
                               prepare: @Sendable () async throws -> Void = {},
-                              workspace: MCPWorkspaceAccess? = nil) async -> [String: Any]? {
-        await handle(message, prepare: prepare, access: .live, workspace: workspace)
+                              workspace: MCPWorkspaceAccess? = nil, caller: MCPCaller? = nil) async -> [String: Any]? {
+        await handle(message, prepare: prepare, access: .live, workspace: workspace, caller: caller)
     }
 
     static func handle(_ message: [String: Any], prepare: @Sendable () async throws -> Void = {},
-                       access: MCPDeviceAccess, workspace: MCPWorkspaceAccess? = nil) async -> [String: Any]? {
+                       access: MCPDeviceAccess, workspace: MCPWorkspaceAccess? = nil, caller: MCPCaller? = nil) async -> [String: Any]? {
+        if message["method"] as? String == MCPClient.notification, let caller {
+            caller.claims.register(MCPClient(params: message["params"] as? [String: Any] ?? [:]), for: caller.connection)
+        }
         guard let id = message["id"] else { return nil }
         guard message["method"] as? String == "tools/call" else { return localReply(to: message) }
         let params = message["params"] as? [String: Any] ?? [:]
@@ -63,7 +77,7 @@ public enum MCPServer {
                                    "structuredContent": movie.metadata])
             }
             try await prepare()
-            return result(id, try await command.execute(access: access, workspace: workspace))
+            return result(id, try await command.execute(access: access, workspace: workspace, caller: caller))
         } catch let failure as ToolFailure {
             return toolError(id: id, failure.message)
         } catch {
@@ -94,8 +108,9 @@ public enum MCPServer {
 
     /// Handles one encoded line; nil when there is nothing to send back.
     public static func handle(line: Data, prepare: @Sendable () async throws -> Void = {},
-                              workspace: MCPWorkspaceAccess? = nil) async -> Data? {
-        guard let message = decode(line), let reply = await handle(message, prepare: prepare, workspace: workspace) else { return nil }
+                              workspace: MCPWorkspaceAccess? = nil, caller: MCPCaller? = nil) async -> Data? {
+        guard let message = decode(line),
+              let reply = await handle(message, prepare: prepare, workspace: workspace, caller: caller) else { return nil }
         return encode(reply)
     }
 

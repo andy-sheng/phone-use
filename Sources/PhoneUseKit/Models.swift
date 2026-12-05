@@ -23,8 +23,8 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
     public var id: String { udid }
     public let udid: String
     public let platform: Platform
-    /// How the Mac reaches the device: `usb`, `network` (Wi-Fi), `emulator` (Android) or
-    /// `simulator` (an iOS simulator installed on this Mac).
+    /// How the Mac reaches the device: `usb`, `network` (Wi-Fi), `emulator` (Android),
+    /// `simulator` (an iOS simulator installed on this Mac) or `snapshot` (a hibernated simulator).
     public let connection: String
     /// CoreSimulator power state, present while its runtime and device remain available.
     public let simulatorState: String?
@@ -89,6 +89,8 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
     public var isWired: Bool { connection == "usb" }
     /// An iOS simulator, controlled in-process through CoreSimulator rather than a device link.
     public var isSimulator: Bool { platform == .ios && connection == "simulator" }
+    /// A simulator kept only as a snapshot; resuming it creates a new simulator.
+    public var isHibernated: Bool { platform == .ios && connection == SimulatorSnapshot.connection }
     public var canStartSimulator: Bool {
         isSimulator && state == .disconnected && ["Shutdown", "Booting"].contains(simulatorState ?? "")
     }
@@ -99,6 +101,7 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
         case "usb": "USB"
         case "network": "Wi-Fi"
         case "simulator": "Simulator"
+        case SimulatorSnapshot.connection: "Hibernated"
         default: connection.capitalized
         }
     }
@@ -113,6 +116,7 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
     public var deviceIdentifier: String {
         if isAndroid && udid.hasPrefix("android:") { return String(udid.dropFirst("android:".count)) }
         if isSimulator && udid.hasPrefix("simulator:") { return String(udid.dropFirst("simulator:".count)) }
+        if isHibernated && udid.hasPrefix(SimulatorSnapshot.prefix) { return String(udid.dropFirst(SimulatorSnapshot.prefix.count)) }
         return udid
     }
 
@@ -132,6 +136,29 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
         "iPhone18,1": "iPhone 17 Pro", "iPhone18,2": "iPhone 17 Pro Max",
         "iPhone18,3": "iPhone 17", "iPhone18,4": "iPhone Air",
     ]
+}
+
+extension DeviceSummary {
+    /// The sidebar and `list_devices` row of a hibernated simulator.
+    init(snapshot: SimulatorSnapshot) {
+        udid = snapshot.deviceID
+        platform = .ios
+        connection = SimulatorSnapshot.connection
+        simulatorState = "Hibernated"
+        name = snapshot.name
+        productType = snapshot.productType
+        productVersion = snapshot.runtimeVersion
+        buildVersion = snapshot.runtimeBuild
+        state = .disconnected
+        paired = nil
+        developerMode = nil
+        developerImage = nil
+        wireless = nil
+        systemWifi = nil
+        remoteAddress = nil
+        session = "closed"
+        error = nil
+    }
 }
 
 public struct DisplayInfo: Codable, Sendable {
