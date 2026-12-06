@@ -37,6 +37,12 @@ public enum DeviceOrientation: String, CaseIterable, Sendable {
         Self.allCases[(quarterTurns + (direction == .right ? 1 : 3)) % 4]
     }
 
+    /// iPhone interfaces never turn upside down, so a quarter-turn into that pose would show nothing.
+    func rotated(_ direction: DeviceRotationDirection, allowsUpsideDown: Bool) -> Self {
+        let next = rotated(direction)
+        return next == .portraitUpsideDown && !allowsUpsideDown ? next.rotated(direction) : next
+    }
+
     static func parse(_ result: [String: Any]) -> Self? {
         // Face-up/down preserve the last usable screen orientation.
         (result["deviceOrientationNonFlat"] as? String).flatMap(Self.init(rawValue:))
@@ -50,20 +56,34 @@ public enum DeviceOrientation: String, CaseIterable, Sendable {
     }
 
     static func read(deviceID: String) async throws -> Self {
-        try await query(["get"], deviceID: deviceID)
+        try await query(["get"], deviceID: deviceID).orientation
     }
 
     static func rotate(_ direction: DeviceRotationDirection, deviceID: String) async throws -> Self {
-        try await query(["rotate", direction.rawValue], deviceID: deviceID)
+        try await query(["rotate", direction.rawValue], deviceID: deviceID).orientation
     }
 
-    private static func query(_ command: [String], deviceID: String) async throws -> Self {
+    /// Sets an absolute pose and reports whether the device's orientation lock is on.
+    static func set(_ orientation: Self, deviceID: String) async throws -> DevicePose {
+        try await query(["set", orientation.rawValue], deviceID: deviceID)
+    }
+
+    private static func query(_ command: [String], deviceID: String) async throws -> DevicePose {
         let result = try await DeviceCtl.run(["device", "orientation"] + command + ["--device", deviceID], timeout: 5)
         guard let orientation = parse(result) else {
             throw DeviceHubError.serviceFailed("The device did not report its screen orientation")
         }
-        return orientation
+        return DevicePose(orientation: orientation, isLocked: result["deviceIsOrientationLocked"] as? Bool == true)
     }
+}
+
+/// The simulated physical pose of a device, as devicectl reports it.
+struct DevicePose: Equatable, Sendable {
+    var orientation: DeviceOrientation
+    var isLocked = false
+}
+
+extension DeviceOrientation {
 
     /// Convert a displayed top-left normalized point into the native touchscreen coordinates.
     public func nativePoint(_ point: CGPoint) -> CGPoint {

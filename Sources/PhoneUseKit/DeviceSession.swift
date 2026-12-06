@@ -83,7 +83,7 @@ public final class DeviceSession: @unchecked Sendable {
             return
         }
         if let physical = connection as? IOSDeviceConnection, canRotate {
-            try await physical.rotate(direction, deviceID: device.deviceIdentifier)
+            try await physical.rotate(direction, deviceID: device.deviceIdentifier, allowsUpsideDown: device.isPad)
             return
         }
         guard let simulator = connection as? SimulatorDeviceConnection else {

@@ -46,21 +46,47 @@ final class IOSDeviceConnection: DeviceConnection, Sendable {
         }
     }
 
-    func rotate(_ direction: DeviceRotationDirection, deviceID: String) async throws {
-        let pose = try await DeviceOrientation.rotate(direction, deviceID: deviceID)
-        guard orientation.withLock({ $0.followsInterface }) else {
-            orientation.withLock { $0.preview = pose }
-            return
-        }
-        // The foreground app turns after the pose changes, or stays put when it does not support it.
-        var interface: DeviceOrientation?
-        for _ in 0..<8 {
-            try await Task.sleep(for: .milliseconds(200))
-            interface = try? await channels.interfaceOrientation()
-            if interface == pose { break }
-        }
-        let result = interface ?? pose
+    /// Turns from what the preview shows rather than from the simulated pose. The pose keeps
+    /// turning on screens that stay portrait, so a relative turn could land on a pose the next
+    /// app ignores, such as upside down on iPhone, and the click would show nothing.
+    func rotate(_ direction: DeviceRotationDirection, deviceID: String, allowsUpsideDown: Bool) async throws {
+        let (displayed, followsInterface) = orientation.withLock { ($0.preview, $0.followsInterface) }
+        let from: DeviceOrientation
+        if let displayed { from = displayed } else { from = try await DeviceOrientation.read(deviceID: deviceID) }
+        let channels = channels
+        let result = try await Self.turn(
+            from: from, to: from.rotated(direction, allowsUpsideDown: allowsUpsideDown),
+            followsInterface: followsInterface,
+            setPose: { try await DeviceOrientation.set($0, deviceID: deviceID) },
+            readInterface: { try? await channels.interfaceOrientation() })
         orientation.withLock { $0.preview = result }
+    }
+
+    /// Sets the pose, then waits for the foreground interface to follow. When nothing on screen
+    /// turned, the pose returns to the displayed orientation, so a later app does not open
+    /// sideways, and the caller learns why the click had no effect.
+    static func turn(from: DeviceOrientation, to target: DeviceOrientation, followsInterface: Bool,
+                     setPose: (DeviceOrientation) async throws -> DevicePose,
+                     readInterface: () async -> DeviceOrientation?,
+                     poll: Duration = .milliseconds(200), attempts: Int = 8) async throws -> DeviceOrientation {
+        let pose = try await setPose(target)
+        guard followsInterface else { return pose.orientation }
+        var interface: DeviceOrientation?
+        for _ in 0..<attempts {
+            try await Task.sleep(for: poll)
+            interface = await readInterface()
+            if interface == target { break }
+        }
+        Diagnostics.record("preview.rotation", ["from": from.rawValue, "target": target.rawValue,
+                                                "interface": interface?.rawValue ?? "",
+                                                "locked": String(pose.isLocked)])
+        guard let interface else { return pose.orientation }
+        // Apps that support only some orientations may settle on another one.
+        guard interface == from else { return interface }
+        _ = try? await setPose(from)
+        throw DeviceHubError.deviceNotReady(pose.isLocked
+            ? "设备已开启屏幕方向锁定，请先在控制中心关闭后再旋转"
+            : "当前界面不支持该方向，屏幕保持不变")
     }
 
     init(channels: ServiceChannels) {
