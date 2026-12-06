@@ -187,6 +187,9 @@ actor ServiceChannels {
     private let daemon: DaemonClient
     private var connections: [String: RemoteXPCConnection] = [:]
     private var touchAuthenticated = false
+    /// The edge the current touch started on. Edge gestures go through the Indigo digitizer,
+    /// because raw touchscreen reports cannot carry edge information.
+    private var touchEdge = DigitizerEdge.none
     private let needsTouchAuth: Bool
 
     init(udid: String, daemon: DaemonClient, needsTouchAuth: Bool = false) {
@@ -217,12 +220,22 @@ actor ServiceChannels {
             try await Task.sleep(for: .milliseconds(500))
             touchAuthenticated = true
         }
-        let state = phase == .ended ? HIDReports.release : HIDReports.contact
-        let message = HIDReports.touchMessage(HIDReports.touchscreen(state: state, x: x, y: y))
-        if replayOnDisconnect {
-            try await send(DeviceService.universalHID, message)
+        if phase == .began { touchEdge = DigitizerEdge(x: x, y: y) }
+        let edge = touchEdge
+        if phase == .ended { touchEdge = .none }
+        let service: String, message: XPCDictionary
+        if edge != .none {
+            service = DeviceService.indigoHID
+            message = HIDReports.digitizerMessage(phase, x: x, y: y, edge: edge)
         } else {
-            try await connection(for: DeviceService.universalHID).send(message)
+            let state = phase == .ended ? HIDReports.release : HIDReports.contact
+            service = DeviceService.universalHID
+            message = HIDReports.touchMessage(HIDReports.touchscreen(state: state, x: x, y: y))
+        }
+        if replayOnDisconnect {
+            try await send(service, message)
+        } else {
+            try await connection(for: service).send(message)
         }
     }
 

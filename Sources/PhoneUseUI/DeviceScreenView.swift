@@ -79,7 +79,10 @@ struct DeviceScreenView<Standby: View>: View {
     }
 
     private var frame: some View {
-        DeviceFrame(screenAspectRatio: screen.aspectRatio, style: frameStyle, orientation: screen.frameOrientation) {
+        let edgeInput = stream != nil && acceptsTouches && !screen.isScreenOff
+        return DeviceFrame(screenAspectRatio: screen.aspectRatio, style: frameStyle,
+                           orientation: screen.frameOrientation,
+                           onEdgeTouch: edgeInput ? { phase, point in screen.touch(phase, at: point) } : nil) {
             if let stream {
                 liveSurface(stream)
             } else {
@@ -88,12 +91,16 @@ struct DeviceScreenView<Standby: View>: View {
         }
     }
 
+    private var acceptsTouches: Bool {
+        allowsInput && screen.streamError == nil && !screen.isReconnecting && !screen.isChangingGeometry
+    }
+
     private func liveSurface(_ stream: any ScreenStream) -> some View {
         ScreenSurface(
             screenLayer: stream.layer,
             orientation: screen.previewOrientation,
             layerOrientation: screen.streamRotation,
-            acceptsInput: allowsInput && screen.streamError == nil && !screen.isReconnecting && !screen.isChangingGeometry,
+            acceptsInput: acceptsTouches,
             onTouch: { phase, point in screen.touch(phase, at: point) },
             onKey: screen.sendKeystroke, onKeyboardBlur: screen.discardPendingKeystrokes
         )
@@ -202,6 +209,15 @@ enum DeviceFrameStyle {
         return CGSize(width: screenWidth + 2 * bezel, height: screenHeight + 2 * bezel)
     }
 
+    /// The normalized screen point under a location in a frame of the given size. Locations on
+    /// the bezel land on the nearest screen edge.
+    func screenPoint(at location: CGPoint, inFrameOf size: CGSize) -> CGPoint {
+        let bezel = min(size.width, size.height) * bezelFraction
+        let x = (location.x - bezel) / max(size.width - 2 * bezel, 1)
+        let y = (location.y - bezel) / max(size.height - 2 * bezel, 1)
+        return CGPoint(x: min(max(x, 0), 1), y: min(max(y, 0), 1))
+    }
+
     /// A button on one edge of the upright device, placed by fractions of that edge's length.
     struct SideButton {
         enum Edge { case leading, trailing, top }
@@ -239,7 +255,13 @@ struct DeviceFrame<Content: View>: View {
     let screenAspectRatio: CGFloat
     var style = DeviceFrameStyle.iPhone
     var orientation: DeviceOrientation?
+    /// Receives drags that start on the bezel, so system edge gestures (Home, Back, Control
+    /// Center) don't need to begin on the screen's outermost pixel.
+    var onEdgeTouch: ((TouchPhase, CGPoint) -> Void)?
     @ViewBuilder var content: Content
+    @GestureState private var isEdgeDragging = false
+    /// The last point sent for the bezel drag in progress.
+    @State private var edgeTouch: CGPoint?
 
     var body: some View {
         GeometryReader { geometry in
@@ -269,12 +291,44 @@ struct DeviceFrame<Content: View>: View {
                     .padding(band)
                 outer
                     .strokeBorder(.white.opacity(0.18), lineWidth: 0.75)
+                if let onEdgeTouch {
+                    // The screen content sits above this and keeps its own pointer input.
+                    outer
+                        .fill(.clear)
+                        .contentShape(outer)
+                        .gesture(edgeDrag(in: size, onTouch: onEdgeTouch))
+                }
                 content
                     .clipShape(RoundedRectangle(cornerRadius: screenRadius, style: .continuous))
                     .padding(bezel)
             }
         }
         .aspectRatio(style.outerAspectRatio(screenAspectRatio: screenAspectRatio), contentMode: .fit)
+        .onChange(of: isEdgeDragging) { _, dragging in
+            // A cancelled drag never reaches onEnded; release its touch here.
+            guard !dragging, let point = edgeTouch else { return }
+            edgeTouch = nil
+            onEdgeTouch?(.ended, point)
+        }
+    }
+
+    /// A plain click on the bezel does nothing; a drag starts at the nearest screen edge.
+    private func edgeDrag(in size: CGSize, onTouch: @escaping (TouchPhase, CGPoint) -> Void) -> some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .local)
+            .updating($isEdgeDragging) { _, dragging, _ in dragging = true }
+            .onChanged { drag in
+                if edgeTouch == nil {
+                    onTouch(.began, style.screenPoint(at: drag.startLocation, inFrameOf: size))
+                }
+                let point = style.screenPoint(at: drag.location, inFrameOf: size)
+                edgeTouch = point
+                onTouch(.moved, point)
+            }
+            .onEnded { drag in
+                guard edgeTouch != nil else { return }
+                edgeTouch = nil
+                onTouch(.ended, style.screenPoint(at: drag.location, inFrameOf: size))
+            }
     }
 
     /// The button's rectangle in frame coordinates. Positions are given for the upright device

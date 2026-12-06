@@ -50,6 +50,14 @@ Physical iOS lock uses a 100 ms Consumer/Power press (page `0x0C`, usage `0x30`)
 verified on iPhone 16 / iOS 26.5. The old 500 ms hold invoked Siri instead of locking.
 Presses release their key even when the hold is cancelled.
 
+Physical iOS touches are raw universal HID touchscreen reports, except a touch that starts
+within 1.5% of a screen edge (in native portrait coordinates). That whole gesture goes to the
+Indigo digitizer (`com.apple.coredevice.feature.remote.hid.digitizer`, `IndigoDigitizerEvent`)
+with its starting edge: none 0, top 1, left 2, bottom 3, right 4. SpringBoard ignores edge
+swipes that carry no edge, so raw reports never reach Home or Notification Center. Bottom,
+top and left were verified on iPhone 16 / iOS 26.5; right follows the enum order. The native
+preview also accepts drags that start on the bezel, which begin exactly on the nearest edge.
+
 ## iOS nearby pairing
 
 `wireless_pairing.py` owns explicit, three-minute discovery and pairing sessions.

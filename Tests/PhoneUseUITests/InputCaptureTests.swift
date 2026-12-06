@@ -43,6 +43,23 @@ final class InputCaptureTests: XCTestCase {
         }
     }
 
+    func testBezelLocationsLandOnTheNearestScreenEdge() {
+        let style = DeviceFrameStyle.iPhone
+        let size = style.outerSize(screenWidth: 390, screenAspectRatio: 390.0 / 844.0)
+        let bezel = min(size.width, size.height) * style.bezelFraction
+        // A drag from the bottom bezel starts on the bottom edge, below the screen's center.
+        let bottom = style.screenPoint(at: CGPoint(x: size.width / 2, y: size.height - bezel / 2), inFrameOf: size)
+        XCTAssertEqual(bottom.x, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(bottom.y, 1)
+        let leading = style.screenPoint(at: CGPoint(x: 1, y: size.height / 4), inFrameOf: size)
+        XCTAssertEqual(leading.x, 0)
+        XCTAssertEqual(leading.y, (size.height / 4 - bezel) / 844, accuracy: 0.0001)
+        // Inside the screen the mapping matches the surface's own normalization.
+        let inside = style.screenPoint(at: CGPoint(x: bezel + 97.5, y: bezel + 211), inFrameOf: size)
+        XCTAssertEqual(inside.x, 0.25, accuracy: 0.0001)
+        XCTAssertEqual(inside.y, 0.25, accuracy: 0.0001)
+    }
+
     func testMouseWheelsDoNotSendDeviceTouches() throws {
         let surface = ScreenSurface.SurfaceNSView(frame: NSRect(x: 0, y: 0, width: 200, height: 400))
         var touches: [TouchPhase] = []

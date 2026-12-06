@@ -193,4 +193,27 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertEqual(HardwareButton.siri.defaultHold, .seconds(1))
         XCTAssertEqual(SimulatorInput.button(.lock), .source(1))
     }
+
+    func testEdgeTouchesNameTheirStartingEdge() {
+        // Checked on an iOS 26.5 iPhone: bottom goes Home, top opens Notification Center and
+        // left navigates back; raw touchscreen reports starting on those edges do nothing.
+        XCTAssertEqual(DigitizerEdge(x: 0.5, y: 1), .bottom)
+        XCTAssertEqual(DigitizerEdge(x: 0.5, y: 0.99), .bottom)
+        XCTAssertEqual(DigitizerEdge(x: 0.5, y: 0), .top)
+        XCTAssertEqual(DigitizerEdge(x: 0, y: 0.5), .left)
+        XCTAssertEqual(DigitizerEdge(x: 1, y: 0.5), .right)
+        XCTAssertEqual(DigitizerEdge(x: 0, y: 1), .bottom)
+        XCTAssertEqual(DigitizerEdge(x: 0.5, y: 0.95), .none)
+        XCTAssertEqual(DigitizerEdge.bottom.rawValue, 3)
+        XCTAssertEqual(DigitizerEdge.left.rawValue, 2)
+
+        let move = HIDReports.digitizerMessage(.moved, x: 0.5, y: 1.2, edge: .bottom)
+        XCTAssertEqual(move["messageType"], "IndigoDigitizerEvent")
+        XCTAssertEqual(move["featureIdentifier"], "com.apple.coredevice.feature.remote.hid.digitizer")
+        XCTAssertEqual(move["payload"]?["eventType"], .uint64(1))
+        XCTAssertEqual(move["payload"]?["edge"], .uint64(3))
+        XCTAssertEqual(move["payload"]?["pointOne"]?["y"], .double(1))
+        XCTAssertEqual(HIDReports.digitizerMessage(.began, x: 0, y: 0, edge: .top)["payload"]?["eventType"], .uint64(0))
+        XCTAssertEqual(HIDReports.digitizerMessage(.ended, x: 0, y: 0, edge: .top)["payload"]?["eventType"], .uint64(2))
+    }
 }

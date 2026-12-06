@@ -75,6 +75,22 @@ enum HIDReports {
         ]
     }
 
+    /// A normalized touch on the Indigo digitizer. Unlike a raw touchscreen report it names the
+    /// screen edge a touch starts on, which SpringBoard requires for Home, Notification Center,
+    /// Control Center and edge-swipe navigation.
+    static func digitizerMessage(_ phase: TouchPhase, x: Double, y: Double, edge: DigitizerEdge) -> XPCDictionary {
+        [
+            "messageType": "IndigoDigitizerEvent",
+            "payload": [
+                "pointOne": ["x": .double(min(max(x, 0), 1)), "y": .double(min(max(y, 0), 1))],
+                "eventType": .uint64(phase == .began ? 0 : phase == .moved ? 1 : 2),
+                "edge": .uint64(edge.rawValue),
+                "target": .uint64(0),
+            ],
+            "featureIdentifier": "com.apple.coredevice.feature.remote.hid.digitizer",
+        ]
+    }
+
     static func buttonMessage(page: UInt64, code: UInt64, down: Bool) -> XPCDictionary {
         [
             "messageType": "IndigoButtonEvent",
@@ -85,6 +101,25 @@ enum HIDReports {
             ],
             "featureIdentifier": "com.apple.coredevice.feature.remote.hid.button",
         ]
+    }
+}
+
+/// The physical screen edge a touch starts on, in the native portrait digitizer frame.
+enum DigitizerEdge: UInt64 {
+    case none = 0, top = 1, left = 2, bottom = 3, right = 4
+
+    /// How close to an edge, as a fraction of the screen, a touch must start to count as an
+    /// edge gesture. Preview drags from the bezel start exactly on the edge.
+    static let margin = 0.015
+
+    /// Top and bottom win at the corners, so a Home or Notification Center swipe started in a
+    /// corner still works.
+    init(x: Double, y: Double) {
+        self = if y >= 1 - Self.margin { .bottom }
+            else if y <= Self.margin { .top }
+            else if x <= Self.margin { .left }
+            else if x >= 1 - Self.margin { .right }
+            else { .none }
     }
 }
 
