@@ -356,6 +356,9 @@ public actor DaemonClient {
 
     // MARK: Transport
 
+    /// Methods called on a timer; diagnostics keep only their failures.
+    static let polledMethods: Set<String> = ["interfaceOrientation"]
+
     private func callIgnoringResult(_ method: String, _ params: [String: Any]) async throws {
         _ = try await rawCall(method, params)
     }
@@ -371,7 +374,10 @@ public actor DaemonClient {
         nextID += 1
         var line = try JSONSerialization.data(withJSONObject: ["id": id, "method": method, "params": params])
         line.append(0x0A)
-        return try await Diagnostics.operation("daemon.rpc", ["client": diagnosticID, "request": String(id), "method": method]) {
+        // The preview polls the interface orientation every second; logging each success filled
+        // the diagnostics log within hours and rotated out the device and channel history.
+        return try await Diagnostics.operation("daemon.rpc", ["client": diagnosticID, "request": String(id), "method": method],
+                                               recordsSuccess: !Self.polledMethods.contains(method)) {
             try await withCheckedThrowingContinuation { continuation in
                 pending[id] = continuation
                 Task {

@@ -62,16 +62,18 @@ public enum Diagnostics {
         String(format: "%.0f", (ProcessInfo.processInfo.systemUptime - start) * 1000)
     }
 
-    static func operation<T>(_ event: String, _ fields: [String: String] = [:],
+    /// `recordsSuccess: false` keeps only failures, for calls repeated often enough that their
+    /// successes would rotate everything else out of the log.
+    static func operation<T>(_ event: String, _ fields: [String: String] = [:], recordsSuccess: Bool = true,
                              body: () async throws -> T) async rethrows -> T {
         let start = ProcessInfo.processInfo.systemUptime
         var context = fields
         context["operation"] = UUID().uuidString
-        record(event + ".begin", context)
+        if recordsSuccess { record(event + ".begin", context) }
         do {
             let result = try await body()
             context["elapsed_ms"] = elapsed(since: start)
-            record(event + ".ok", context)
+            if recordsSuccess { record(event + ".ok", context) }
             return result
         } catch {
             context["elapsed_ms"] = elapsed(since: start)

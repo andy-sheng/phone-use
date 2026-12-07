@@ -60,10 +60,22 @@ actor RemoteXPCConnection {
     }
 
     /// Sends a message without waiting for an answer.
-    func send(_ message: XPCDictionary) async throws {
+    ///
+    /// A send-only service never replies, so a peer that stops granting flow-control window or
+    /// stops draining the socket would otherwise park this send, and every send queued behind
+    /// it, forever while the connection still looks open. Past `timeout` the connection fails
+    /// instead, and the caller reopens the channel.
+    func send(_ message: XPCDictionary, timeout: Duration = .seconds(5)) async throws {
         try check()
+        let deadline = Task { [weak self] in
+            try await Task.sleep(for: timeout)
+            Diagnostics.record("xpc.send.timeout", ["port": String(self?.port ?? 0), "timeout": String(describing: timeout)])
+            await self?.fail(DeviceHubError.timeout("sending on port \(self?.port ?? 0)"))
+        }
+        defer { deadline.cancel() }
         await writeLock.acquire()
         defer { writeLock.release() }
+        try check()
         try await sendMessage(message, wantsReply: false)
     }
 
