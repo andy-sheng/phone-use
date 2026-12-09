@@ -88,6 +88,11 @@ final class PasscodeKeypadTests: XCTestCase {
             for file in compiled { try manager.removeItem(at: file) }
             return compiled
         }
+        // Virtual Macs such as CI runners have no Neural Engine, so Vision keeps no compiled cache.
+        var isDirectory: ObjCBool = false
+        guard manager.fileExists(atPath: models.cache.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            throw XCTSkip("Vision kept no compiled text model at \(models.cache.path)")
+        }
         // The copy of this process's files revives its runtime.
         let compiled = try purge()
         XCTAssertFalse(compiled.isEmpty)
