@@ -34,6 +34,9 @@ public final class DeviceSession: @unchecked Sendable {
             ?? (connection as? AndroidDeviceConnection)?.display.androidFrameOrientation
     }
 
+    /// Whether a foldable simulator currently shows its inner panel, which has its own bezel.
+    public var showsInnerPanel: Bool { simulatorDisplay?.showsInnerPanel == true }
+
     /// Probe only when opening the interactive preview. Other consumers use native coordinates.
     public func preparePreviewRotation() async {
         await (connection as? IOSDeviceConnection)?.readOrientation(deviceID: device.deviceIdentifier)

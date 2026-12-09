@@ -93,6 +93,8 @@ final class SimulatorDisplay: @unchecked Sendable {
     }
 
     var identifier: String { selectedPanel.identifier }
+    /// Whether a foldable shows its inner panel rather than the cover.
+    var showsInnerPanel: Bool { isFoldable && selectedPanel.identifier == landscapePanelIdentifier }
     var digitizerTarget: UInt64 { isFoldable ? selectedPanel.digitizerTarget : 0 }
 
     func select(_ posture: SimulatorPosture) {

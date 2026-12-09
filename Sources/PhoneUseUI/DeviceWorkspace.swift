@@ -151,7 +151,11 @@ public struct DeviceWorkspace<Panel: View>: View {
     private var selectedPanel: WorkspaceTab? { tabs.first { $0.id == selectedTab } ?? tabs.first }
 
     private var frameAspectRatio: CGFloat {
-        DeviceFrameStyle(model.selectedDevice).outerAspectRatio(screenAspectRatio: screen.aspectRatio)
+        frameStyle(for: model.selectedDevice).outerAspectRatio(screenAspectRatio: screen.aspectRatio)
+    }
+
+    private func frameStyle(for device: DeviceSummary?) -> DeviceFrameStyle {
+        DeviceFrameStyle(device, showsInnerPanel: screen.showsInnerPanel)
     }
 
     public var body: some View {
@@ -405,7 +409,7 @@ public struct DeviceWorkspace<Panel: View>: View {
                                     cancel: { managementTask?.cancel() })
             } else if showsDeviceFrame {
                 DeviceScreenView(screen: screen, stream: liveStream, allowsInput: allowsInput,
-                                 frameStyle: DeviceFrameStyle(device), zoom: zoom,
+                                 frameStyle: frameStyle(for: device), zoom: zoom,
                                  onFitScale: { fitScale = $0 }, isCompact: isCompact) {
                     DeviceStandbyView(device: device,
                                       isConnecting: screen.isShowingDevice(device.id) && screen.isConnecting,

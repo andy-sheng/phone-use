@@ -51,9 +51,7 @@ struct SidebarDeviceIcon: View {
         return state == "Booted"
     }
 
-    private var isDuo: Bool {
-        !device.isAndroid && device.productType?.localizedCaseInsensitiveContains("Duo") == true
-    }
+    private var isDuo: Bool { device.isFoldablePhone }
     private var deviceWidth: CGFloat { device.isPad ? 16 : isDuo ? 14 : 11 }
     private var cornerRadius: CGFloat { device.isPad ? 2 : isDuo ? 2.4 : 2.8 }
     private var outline: Color { isLit ? .black : .secondary.opacity(0.45) }

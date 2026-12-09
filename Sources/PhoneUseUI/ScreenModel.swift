@@ -34,6 +34,8 @@ public final class ScreenModel: ObservableObject {
     @Published private(set) var previewOrientation = DeviceOrientation.portrait
     @Published private(set) var isChangingGeometry = false
     @Published private(set) var posture: SimulatorPosture?
+    /// A foldable simulator shows its inner panel, which uses a different bezel than the cover.
+    @Published private(set) var showsInnerPanel = false
 
     @Published private(set) var frameOrientation: DeviceOrientation?
     @Published private(set) var rotationTurns = 0
@@ -49,7 +51,8 @@ public final class ScreenModel: ObservableObject {
     private var recording: (any ScreenRecordingSession)?
     private var noticeTask: Task<Void, Never>?
     private var currentDeviceID: String?
-    private var lastPreviewGeometry: [String: (display: DisplayInfo, orientation: DeviceOrientation?)] = [:]
+    private var lastPreviewGeometry: [String: (display: DisplayInfo, orientation: DeviceOrientation?,
+                                               innerPanel: Bool)] = [:]
     var previewPointWidth: Double? {
         display?.pointWidth ?? currentDeviceID.flatMap { lastPreviewGeometry[$0]?.display.pointWidth }
     }
@@ -136,7 +139,7 @@ public final class ScreenModel: ObservableObject {
         stream = nil
         session = nil
         if let currentDeviceID, let display {
-            lastPreviewGeometry[currentDeviceID] = (display, frameOrientation)
+            lastPreviewGeometry[currentDeviceID] = (display, frameOrientation, showsInnerPanel)
         }
         let previousGeometry = device.flatMap { lastPreviewGeometry[$0.id] }
         display = nil
@@ -144,6 +147,7 @@ public final class ScreenModel: ObservableObject {
         canRotate = false
         previewOrientation = .portrait
         frameOrientation = previousGeometry?.orientation
+        showsInnerPanel = previousGeometry?.innerPanel ?? false
         rotationTurns = 0
         posture = nil
         isChangingGeometry = false
@@ -154,7 +158,7 @@ public final class ScreenModel: ObservableObject {
         if let previous = previousGeometry?.display {
             aspectRatio = previous.pixelWidth / previous.pixelHeight
         } else {
-            aspectRatio = device?.isPad == true ? 3.0 / 4.0 : 393.0 / 852.0
+            aspectRatio = DeviceFrameStyle(device).defaultScreenAspectRatio
         }
         isConnecting = false
         connectionError = nil
@@ -392,6 +396,8 @@ public final class ScreenModel: ObservableObject {
     private func updateDisplay(_ session: DeviceSession) {
         let frame = session.frameOrientation
         if frameOrientation != frame { frameOrientation = frame }
+        let innerPanel = session.showsInnerPanel
+        if showsInnerPanel != innerPanel { showsInnerPanel = innerPanel }
         let orientation = session.previewOrientation
         if previewOrientation != orientation { previewOrientation = orientation }
         let next = orientation.display(session.display)

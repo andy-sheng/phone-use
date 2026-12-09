@@ -125,7 +125,7 @@ struct SnapshotStandbyView: View {
 
     private var artwork: some View {
         let frame = DeviceFrameStyle(device)
-        let ratio: CGFloat = preview.map { $0.size.width / max($0.size.height, 1) } ?? (device.isPad ? 3.0 / 4.0 : 393.0 / 852.0)
+        let ratio: CGFloat = preview.map { $0.size.width / max($0.size.height, 1) } ?? frame.defaultScreenAspectRatio
         let size = frame.outerSize(screenWidth: 170 * ratio, screenAspectRatio: ratio)
         return DeviceFrame(screenAspectRatio: ratio, style: frame) {
             ZStack {

@@ -174,27 +174,123 @@ private struct PreviewRotation: ViewModifier, Animatable {
     }
 }
 
+extension DeviceSummary {
+    /// A book-style foldable iPhone, such as the iPhone Duo simulator.
+    var isFoldablePhone: Bool {
+        !isAndroid && productType?.localizedCaseInsensitiveContains("Duo") == true
+    }
+}
+
 /// The proportions and hardware buttons of the preview frame.
 enum DeviceFrameStyle {
-    case iPhone, iPad, android
+    /// A foldable's outer screen, with the hinge along its leading edge, and its inner panel.
+    case iPhone, iPad, android, foldableCover, foldableInner
 
-    init(_ device: DeviceSummary?) {
+    init(_ device: DeviceSummary?, showsInnerPanel: Bool = false) {
         if device?.isAndroid == true {
             self = .android
         } else if device?.isPad == true {
             self = .iPad
+        } else if device?.isFoldablePhone == true {
+            self = showsInnerPanel ? .foldableInner : .foldableCover
         } else {
             self = .iPhone
+        }
+    }
+
+    /// The screen's width over its height in the upright pose, until the device reports one.
+    var defaultScreenAspectRatio: CGFloat {
+        switch self {
+        case .iPad: 3.0 / 4.0
+        // iPhone Duo: a 1398 × 2034 cover and a 2007 × 2853 inner panel, mounted a quarter-turn.
+        case .foldableCover: 1398.0 / 2034.0
+        case .foldableInner: 2007.0 / 2853.0
+        case .iPhone, .android: 393.0 / 852.0
         }
     }
 
     // Use the 11-inch iPad Pro as the reference for tablet frames: an 834-point
     // display with 30-point corners and a 46-point inset on each side.
     private static let padShortSide: CGFloat = 834 + 2 * 46
-    var bezelFraction: CGFloat { self == .iPad ? 46 / Self.padShortSide : 0.035 }
-    var screenCornerFraction: CGFloat { self == .iPad ? 30 / Self.padShortSide : 0.13 }
+    // iPhone Duo's cover is 466 points wide with a 16-point bezel. Its corners are 59 points
+    // away from the hinge and 8 points along it. The inner panel is 669 points across with
+    // 55-point corners and a 14-point bezel.
+    private static let coverShortSide: CGFloat = 466 + 2 * 16
+    private static let innerShortSide: CGFloat = 669 + 2 * 14
+
+    var bezelFraction: CGFloat {
+        switch self {
+        case .iPad: 46 / Self.padShortSide
+        case .foldableCover: 16 / Self.coverShortSide
+        case .foldableInner: 14 / Self.innerShortSide
+        case .iPhone, .android: 0.035
+        }
+    }
+
+    /// Screen corner radii of the upright device, as fractions of the frame's short side.
+    var screenCornerFractions: CornerFractions {
+        switch self {
+        case .iPad: .uniform(30 / Self.padShortSide)
+        case .foldableCover:
+            CornerFractions(topLeading: 8 / Self.coverShortSide, topTrailing: 59 / Self.coverShortSide,
+                            bottomTrailing: 59 / Self.coverShortSide, bottomLeading: 8 / Self.coverShortSide)
+        case .foldableInner: .uniform(55 / Self.innerShortSide)
+        case .iPhone, .android: .uniform(0.13)
+        }
+    }
+
+    /// Outer corner radii of the upright device. They follow the screen's corners around the
+    /// bezel, except where a hinge keeps the body almost square.
+    var outerCornerFractions: CornerFractions {
+        var corners = screenCornerFractions
+        corners.topLeading += bezelFraction
+        corners.topTrailing += bezelFraction
+        corners.bottomTrailing += bezelFraction
+        corners.bottomLeading += bezelFraction
+        if self == .foldableCover {
+            corners.topLeading = 6 / Self.coverShortSide
+            corners.bottomLeading = 6 / Self.coverShortSide
+        }
+        return corners
+    }
+
     var bandFraction: CGFloat { self == .iPad ? 0.003 : 0.009 }
     var buttonFraction: CGFloat { self == .iPad ? 0.005 : 0.011 }
+
+    /// Where the hinge shows on the upright device.
+    enum Hinge { case leadingEdge, horizontalCenter }
+    var hinge: Hinge? {
+        switch self {
+        case .foldableCover: .leadingEdge
+        // The inner panel's upright pose is its native portrait one, so the hinge crosses it.
+        case .foldableInner: .horizontalCenter
+        case .iPhone, .iPad, .android: nil
+        }
+    }
+
+    struct CornerFractions: Equatable {
+        var topLeading, topTrailing, bottomTrailing, bottomLeading: CGFloat
+
+        static func uniform(_ value: CGFloat) -> Self {
+            Self(topLeading: value, topTrailing: value, bottomTrailing: value, bottomLeading: value)
+        }
+
+        /// The same corners after the device turns into `orientation`.
+        func turned(to orientation: DeviceOrientation) -> Self {
+            var corners = [topLeading, topTrailing, bottomTrailing, bottomLeading]
+            let turns = (DeviceOrientation.portrait.quarterTurns(to: orientation, preferring: .right) + 4) % 4
+            for _ in 0..<turns { corners.insert(corners.removeLast(), at: 0) }
+            return Self(topLeading: corners[0], topTrailing: corners[1],
+                        bottomTrailing: corners[2], bottomLeading: corners[3])
+        }
+
+        func scaled(by length: CGFloat, adding inset: CGFloat = 0) -> RectangleCornerRadii {
+            RectangleCornerRadii(topLeading: max(topLeading * length + inset, 0),
+                                 bottomLeading: max(bottomLeading * length + inset, 0),
+                                 bottomTrailing: max(bottomTrailing * length + inset, 0),
+                                 topTrailing: max(topTrailing * length + inset, 0))
+        }
+    }
 
     func outerAspectRatio(screenAspectRatio: CGFloat) -> CGFloat {
         let size = outerSize(screenWidth: 1, screenAspectRatio: screenAspectRatio)
@@ -240,6 +336,17 @@ enum DeviceFrameStyle {
         case .android:
             [.init(edge: .trailing, start: 0.2, length: 0.1),
              .init(edge: .trailing, start: 0.34, length: 0.065)]
+        case .foldableCover:
+            // Simulator's phone15 chrome: both volume buttons on top, the side button opposite the hinge.
+            [.init(edge: .top, start: 0.46, length: 0.13),
+             .init(edge: .top, start: 0.615, length: 0.13),
+             .init(edge: .trailing, start: 0.285, length: 0.16)]
+        case .foldableInner:
+            // The same buttons on the open device, whose top edge is this panel's leading edge
+            // and whose side button edge is its top.
+            [.init(edge: .leading, start: 0.13, length: 0.065),
+             .init(edge: .leading, start: 0.205, length: 0.065),
+             .init(edge: .top, start: 0.285, length: 0.16)]
         }
     }
 }
@@ -269,9 +376,13 @@ struct DeviceFrame<Content: View>: View {
             let shortSide = min(size.width, size.height)
             let bezel = shortSide * style.bezelFraction
             let band = max(shortSide * style.bandFraction, 1.5)
-            let screenRadius = shortSide * style.screenCornerFraction
-            let outer = RoundedRectangle(cornerRadius: screenRadius + bezel, style: .continuous)
-            let inner = RoundedRectangle(cornerRadius: screenRadius + bezel - band, style: .continuous)
+            let devicePose = pose(in: size)
+            let screenCorners = style.screenCornerFractions.turned(to: devicePose)
+            let outerCorners = style.outerCornerFractions.turned(to: devicePose)
+            let screen = UnevenRoundedRectangle(cornerRadii: screenCorners.scaled(by: shortSide), style: .continuous)
+            let outer = UnevenRoundedRectangle(cornerRadii: outerCorners.scaled(by: shortSide), style: .continuous)
+            let inner = UnevenRoundedRectangle(cornerRadii: outerCorners.scaled(by: shortSide, adding: -band),
+                                               style: .continuous)
             ZStack {
                 // Drawn first, so only the part standing out of the band shows.
                 ForEach(Array(style.sideButtons.enumerated()), id: \.offset) { _, button in
@@ -289,6 +400,11 @@ struct DeviceFrame<Content: View>: View {
                 inner
                     .fill(Color(white: 0.04))
                     .padding(band)
+                if let hinge = style.hinge {
+                    hingeView(hinge, in: size, bezel: bezel, band: band)
+                        .clipShape(outer)
+                        .allowsHitTesting(false)
+                }
                 outer
                     .strokeBorder(.white.opacity(0.18), lineWidth: 0.75)
                 if let onEdgeTouch {
@@ -299,7 +415,7 @@ struct DeviceFrame<Content: View>: View {
                         .gesture(edgeDrag(in: size, onTouch: onEdgeTouch))
                 }
                 content
-                    .clipShape(RoundedRectangle(cornerRadius: screenRadius, style: .continuous))
+                    .clipShape(screen)
                     .padding(bezel)
             }
         }
@@ -331,6 +447,11 @@ struct DeviceFrame<Content: View>: View {
             }
     }
 
+    /// The upright device's pose in a frame of the given size.
+    private func pose(in size: CGSize) -> DeviceOrientation {
+        orientation ?? (size.width > size.height ? .landscapeRight : .portrait)
+    }
+
     /// The button's rectangle in frame coordinates. Positions are given for the upright device
     /// and turn with it when the screen is landscape.
     private func buttonRect(_ button: DeviceFrameStyle.SideButton, in size: CGSize, thickness: CGFloat) -> CGRect {
@@ -343,7 +464,14 @@ struct DeviceFrame<Content: View>: View {
         case .trailing: CGRect(x: width - thickness, y: button.start * height, width: depth, height: button.length * height)
         case .top: CGRect(x: button.start * width, y: -thickness, width: button.length * width, height: depth)
         }
-        switch orientation ?? (size.width > size.height ? .landscapeRight : .portrait) {
+        return turned(upright, in: size)
+    }
+
+    /// A rectangle given on the upright device, in the coordinates of the frame's current pose.
+    private func turned(_ upright: CGRect, in size: CGSize) -> CGRect {
+        let width = min(size.width, size.height)
+        let height = max(size.width, size.height)
+        switch pose(in: size) {
         case .portrait: return upright
         case .landscapeRight:
             return CGRect(x: height - upright.maxY, y: upright.minX, width: upright.height, height: upright.width)
@@ -351,6 +479,36 @@ struct DeviceFrame<Content: View>: View {
             return CGRect(x: width - upright.maxX, y: height - upright.maxY, width: upright.width, height: upright.height)
         case .landscapeLeft:
             return CGRect(x: upright.minY, y: width - upright.maxX, width: upright.height, height: upright.width)
+        }
+    }
+
+    /// A foldable's hinge: a metal spine along the cover's edge, or the seam between the two
+    /// halves of the open device, which shows on the bezel while the screen covers the rest.
+    @ViewBuilder
+    private func hingeView(_ hinge: DeviceFrameStyle.Hinge, in size: CGSize, bezel: CGFloat, band: CGFloat) -> some View {
+        let width = min(size.width, size.height)
+        let height = max(size.width, size.height)
+        switch hinge {
+        case .leadingEdge:
+            let spine = turned(CGRect(x: 0, y: 0, width: bezel * 0.6, height: height), in: size)
+            let seam = turned(CGRect(x: bezel * 0.6, y: 0, width: max(band * 0.5, 1), height: height), in: size)
+            ZStack {
+                Rectangle()
+                    .fill(Color(white: 0.2))
+                    .frame(width: spine.width, height: spine.height)
+                    .position(x: spine.midX, y: spine.midY)
+                Rectangle()
+                    .fill(.black.opacity(0.85))
+                    .frame(width: seam.width, height: seam.height)
+                    .position(x: seam.midX, y: seam.midY)
+            }
+        case .horizontalCenter:
+            let thickness = max(band * 0.6, 1)
+            let seam = turned(CGRect(x: 0, y: (height - thickness) / 2, width: width, height: thickness), in: size)
+            Rectangle()
+                .fill(.black.opacity(0.85))
+                .frame(width: seam.width, height: seam.height)
+                .position(x: seam.midX, y: seam.midY)
         }
     }
 }
