@@ -75,6 +75,16 @@ struct DeviceSetupView: View {
     @ViewBuilder
     private var androidSteps: some View {
         switch device.state {
+        case .disconnected:
+            // A remembered device already allowed USB debugging; only the connection is missing.
+            switch device.connection {
+            case "emulator":
+                Text("Start \(device.name) from Device Manager in Android Studio.")
+            case "network":
+                Text("Connect \(device.name) to this Mac with a USB cable, or turn on Wireless debugging on the same Wi-Fi network as this Mac.")
+            default:
+                Text("Connect \(device.name) to this Mac with a USB cable.")
+            }
         case .probing:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
