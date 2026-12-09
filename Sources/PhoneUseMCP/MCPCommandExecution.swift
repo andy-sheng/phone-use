@@ -223,8 +223,8 @@ extension MCPCommand {
             try await access.installApp(file, selected)
             return try mcpObject(["device": selected.udid, "package": file.lastPathComponent, "installed": true])
         case .webInspector(let request):
-            guard !selected.isAndroid, !selected.isSimulator else {
-                throw ToolFailure(message: "Safari Web Inspector requires a physical iPhone or iPad.")
+            guard selected.isAndroid || !selected.isSimulator else {
+                throw ToolFailure(message: "Web Inspector requires a physical iPhone or iPad, or an Android device or emulator.")
             }
             let data = try await access.webInspector(selected.udid, request)
             guard var result = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {

@@ -315,6 +315,17 @@ iOS 27+ 真机每次接受最多 500 个 US 键盘字符（含换行和 Tab）�
 
 常用操作参考了 [Chrome DevTools MCP 工具目录](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/tool-reference.md)。设备端方法和参数使用 [WebKit Inspector 协议](https://github.com/WebKit/WebKit/tree/main/Source/JavaScriptCore/inspector/protocol)。
 
+## 调试 Android 上的网页
+
+Android 设备和模拟器无需额外设置：守护进程通过 ADB 查找设备上名为 `*_devtools_remote*` 的抽象 socket，经 `adb forward` 转发到 Mac 回环端口后，直接使用 Chrome DevTools Protocol（CDP）。可调试的目标包括 Chrome 及其他 Chromium 浏览器的标签页、Service Worker，以及调用了 `WebView.setWebContentsDebuggingEnabled(true)` 的应用内 WebView（debuggable 构建默认开启）。
+
+- `list_web_pages` 返回的 `page_id` 形如 `chrome_devtools_remote/<目标 ID>`，`bundle_id` 是应用包名，`kind` 为 `page`、`service-worker`、`worker` 或 `other`。Chromium 允许多个调试客户端同时连接同一目标，`attached` 始终为 `false`。
+- `attach_web_page`、`read_web_console`、`evaluate_web_javascript`、`read_web_events`、`read_web_data` 和 `detach_web_page` 的用法与 iOS 相同。每个会话独占一条 CDP 连接，附加时启用 `Runtime` 和 `Log` 域，Chromium 会回放已有控制台日志。控制台行号与列号从 1 开始。
+- `send_web_command` 发送 CDP 命令。`target` 可省略或传 `root`，也可传 `Target.attachToTarget`（`flatten: true`）返回的 `sessionId`，以操作 iframe、Worker 等子目标。首次发送 `CSS.*` 命令时会自动启用 `DOM` 和 `CSS` 域。
+- `describe_web_protocol` 读取设备浏览器 `/json/protocol` 发布的协议目录。部分 WebView 不提供该目录，此时参考 [Chrome DevTools Protocol 文档](https://chromedevtools.github.io/devtools-protocol/)，`send_web_command` 仍可发送任意命令。
+
+在 PhoneUse 中选中 Android 设备后，「网页调试」面板固定使用 Chrome DevTools，并按设备 Chromium 的版本号加载对应的官方前端；WebKit 检查器不适用于 Android。面板与 MCP 会话各自连接，断点、暂停等调试状态由 Chromium 在各客户端间同步。空闲 60 秒且没有会话后，守护进程会移除它创建的 ADB 转发。独立的 `chrome-devtools` MCP 入口目前仍只支持 iOS 真机。
+
 ## 兼容与边界
 
 完整目录使用新名称，直接调用仍可使用旧名称：

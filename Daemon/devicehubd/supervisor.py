@@ -42,6 +42,7 @@ from pymobiledevice3.services.mobile_image_mounter import (
 
 from devicehubd import VERSION, android_sandbox, identity, protocol
 from devicehubd.android import AndroidAttachment, AndroidDiscovery
+from devicehubd.android_web_inspector import AndroidWebInspector
 from devicehubd.android_ui import DUMP_COMMAND, ui_tree
 from devicehubd.android_unlock import parse_identity, parse_keyguard
 from devicehubd.app_install import install_apk, package_file
@@ -277,6 +278,7 @@ class Supervisor:
         self._cache: dict[str, dict[str, Any]] = _load_cache()
         self.android = AndroidDiscovery()
         self.android_mounts: dict[str, android_sandbox.AndroidMounts] = {}
+        self.android_inspectors: dict[str, AndroidWebInspector] = {}
         self._android_seen: dict[str, AndroidAttachment] = {}
         self._android_failures = 0
         self.simulators = SimulatorDiscovery()
@@ -356,6 +358,10 @@ class Supervisor:
         for udid in list(self.android_mounts):
             if udid not in android or android[udid].state != "device":
                 await self.android_mounts.pop(udid).close()
+        for udid, inspector in list(self.android_inspectors.items()):
+            if udid not in android or android[udid].state != "device" or android[udid].serial != inspector.serial:
+                del self.android_inspectors[udid]
+                await inspector.close()
         if changed:
             await self.broadcast()
 
@@ -914,6 +920,20 @@ class Supervisor:
         async with worker.command_lock:
             return await worker.call(method, {}, timeout=35)
 
+    async def android_web_inspector(self, params):
+        record = self._record(params.get("udid"))
+        serial = record.adb_serial
+        if record.platform != "android" or record.adb_state != "device" or not serial:
+            raise RpcError("notReady", "A ready, authorized ADB device is required")
+        if not self.android.adb_path:
+            raise RpcError("adbUnavailable", "ADB not found; install Android platform-tools or set DEVICEHUB_ADB")
+        inspector = self.android_inspectors.get(record.udid)
+        if inspector is None or inspector.serial != serial:
+            if inspector is not None:
+                await inspector.close()
+            inspector = self.android_inspectors[record.udid] = AndroidWebInspector(self.android, serial)
+        return await inspector.command({key: value for key, value in params.items() if key != "udid"})
+
     async def android_files(self, method, params):
         record = self._record(params.get("udid"))
         serial = record.adb_serial
@@ -1052,6 +1072,8 @@ class Supervisor:
             if worker is not None:
                 await worker.call("stopMirror", {})
             return {}
+        if method == "webInspector" and isinstance(udid, str) and udid.startswith("android:"):
+            return await self.android_web_inspector(params)
         if method in WORKER_SETTINGS_METHODS | WORKER_UI_METHODS | {"webInspector"}:
             self._ios_record(udid)
             worker = await self._worker(udid)
@@ -1104,8 +1126,10 @@ class Supervisor:
         if self._wireless_owner is not None:
             await self.stop_wireless_pairing(self._wireless_owner)
         await asyncio.gather(*(worker.wait_closed() for worker in workers),
-                             *(manager.close() for manager in self.android_mounts.values()), return_exceptions=True)
+                             *(manager.close() for manager in self.android_mounts.values()),
+                             *(inspector.close() for inspector in self.android_inspectors.values()), return_exceptions=True)
         self.android_mounts.clear()
+        self.android_inspectors.clear()
 
     def kill_workers(self) -> None:
         """Last resort on daemon exit, safe from any thread: never leave device workers orphaned."""

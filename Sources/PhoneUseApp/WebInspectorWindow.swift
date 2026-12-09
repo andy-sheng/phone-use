@@ -77,7 +77,8 @@ private struct WebInspectorContent: View {
 
     var body: some View {
         let device = model.selectedDevice
-        let supported = device?.isReady == true && device?.isSimulator == false && device?.isAndroid == false
+        // Physical iOS uses Safari's Web Inspector; Android devices and emulators expose Chrome DevTools sockets.
+        let supported = device?.isReady == true && device?.isSimulator == false
         WebInspectorPanel(device: supported ? device : nil, detached: presentation.isDetached) {
             if presentation.isDetached { presentation.redock() } else { presentation.detach() }
         }

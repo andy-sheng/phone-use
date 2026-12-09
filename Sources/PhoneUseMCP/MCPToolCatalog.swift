@@ -65,9 +65,9 @@ enum MCPToolCatalog {
         let webSession: [String: Any] = ["device": device, "session_id": string]
         let cursor: [String: Any] = ["type": "integer", "minimum": 0, "default": 0]
         let webTools = [
-            tool("describe_web_protocol", "List WebKit domains or look up command signatures and events for one domain. Uses this Mac's installed Safari declarations closest to the iOS version. Actual availability is determined by the target.",
+            tool("describe_web_protocol", "List protocol domains or look up command signatures and events for one domain. iOS uses this Mac's installed Safari WebKit declarations closest to the iOS version; Android uses the Chrome DevTools Protocol published by the device's browser or WebView. Actual availability is determined by the target.",
                  ["device": device, "domain": string], action: false),
-            tool("send_web_command", "Send a native WebKit Inspector Domain.command, with a JSON params object. Look up its signature with describe_web_protocol. Target defaults to the page (Browser and Target use root). Returns result or a data_id for read_web_data.",
+            tool("send_web_command", "Send a native Domain.command (WebKit Inspector on iOS, Chrome DevTools Protocol on Android) with a JSON params object. Look up its signature with describe_web_protocol. On iOS, target defaults to the page (Browser and Target use root); on Android, target is an optional CDP sessionId from Target.attachToTarget. Returns result or a data_id for read_web_data.",
                  webSession.merging(["method": string, "params": ["type": "object"], "target": string]) { _, new in new },
                  required: ["session_id", "method"], destructive: true),
             tool("read_web_events", "Read protocol notifications after a cursor, optionally filtered by domain. Enable the relevant domain first. Each event carries its target and parameters in result or data_id. Use next_cursor for the next call.",
@@ -134,14 +134,14 @@ enum MCPToolCatalog {
             tool("select_device", "Select a discovered device in PhoneUse, like clicking its sidebar row. Does not connect. May select a device that still needs setup. Selection is shared with the UI and all MCP clients; subsequent calls without device use this selection.", ["device": device], required: ["device"]),
             tool("release_device", "Clear this agent's activity hint on the specified or selected device. Returns released: false when there is nothing to clear. Activity also clears on disconnect or after 5 minutes idle. Device calls can continue throughout.", ["device": device]),
             tool("connect_device", "Connect the specified or currently selected ready device and request its PhoneUse preview, like the UI Connect button. Waits for the device session to open and reuses it when available. Pairing, trust and Developer Mode are handled separately. Without a selection, only one ready device may be chosen. Read the result before continuing. It refreshes lock_state; when locked, follow unlock_hint before launching apps or sending input. It checks the existing web preview and provides the one-time handoff to your agent's built-in web preview when a verified URL is available. The device connection can succeed independently of the web preview.", ["device": device]),
-            tool("list_web_pages", "List inspectable Safari tabs and WebViews on a physical iPhone or iPad. Enable Web Inspector in Safari settings on the device. Returns page_id, bundle_id, title, URL and attachment status.",
+            tool("list_web_pages", "List inspectable web pages: Safari tabs and WebViews on a physical iPhone or iPad (enable Web Inspector in Safari settings), or Chrome tabs, debuggable WebViews and workers on an Android device or emulator. Returns page_id, bundle_id (Android package), kind, title, URL and attachment status.",
                  ["device": device], action: false),
             tool("attach_web_page", "Attach to a page from list_web_pages and start buffering console events. Returns a page-specific session_id for reading logs, evaluating JavaScript and detaching.",
                  ["device": device, "page_id": string], required: ["page_id"]),
             tool("read_web_console", "Read up to 32 console events after a cursor. Start at zero. Pass next_cursor on the next call. dropped counts evicted events and has_more indicates another batch.",
                  ["device": device, "session_id": string, "after": ["type": "integer", "minimum": 0, "default": 0]],
                  required: ["session_id"], action: false),
-            tool("evaluate_web_javascript", "Execute JavaScript in the attached page. May modify page state. Returns the WebKit type and a by-value result when available (32 KiB maximum). Expressions are synchronous and limited to 8192 UTF-8 bytes.",
+            tool("evaluate_web_javascript", "Execute JavaScript in the attached page. May modify page state. Returns the JavaScript type and a by-value result when available (32 KiB maximum). Expressions are synchronous and limited to 8192 UTF-8 bytes.",
                  ["device": device, "session_id": string, "expression": string], required: ["session_id", "expression"], destructive: true),
             tool("detach_web_page", "Release the Web Inspector session and its console buffer so another debugger or page can attach.",
                  ["device": device, "session_id": string], required: ["session_id"]),

@@ -5,12 +5,12 @@ import contextlib
 import json
 import re
 import uuid
-from collections import OrderedDict, deque
 
 from pymobiledevice3.exceptions import WebInspectorNotEnabledError
 from pymobiledevice3.services.webinspector import WebinspectorService, WirTypes, make_target_id
 
 from devicehubd.protocol import RpcError
+from devicehubd.web_buffers import InspectorBuffers, display_text, evaluation_output
 from devicehubd.web_frontend import InspectorFrontend
 from devicehubd.web_protocol import PageSocket, REFERENCE, protocol_catalog
 
@@ -23,25 +23,15 @@ def page_id(pair):
     return make_target_id(pair.application.id_, str(pair.page.id_))
 
 
-def display_text(value, limit):
-    # JS strings can contain lone surrogates. The daemon wire format requires UTF-8.
-    return str(value)[:limit].encode("utf-8", "replace").decode()
-
-
-class WebInspector:
+class WebInspector(InspectorBuffers):
     def __init__(self, rsd):
+        super().__init__()
         self.rsd = rsd
         self.lock = asyncio.Lock()
         self.service = None
         self.discovery_expiry = None
         self.session = None
         self.clients = {}
-        self.events = deque(maxlen=256)
-        self.event_cursor = 0
-        self.payloads = OrderedDict()
-        self.payload_size = 0
-        self.messages = deque(maxlen=256)
-        self.sequence = 0
 
     async def _expire_discovery(self):
         await asyncio.sleep(30)
@@ -56,12 +46,7 @@ class WebInspector:
         session, service = self.session, self.service
         self.session = self.service = None
         self.clients.clear()
-        self.events.clear()
-        self.event_cursor = 0
-        self.payloads.clear()
-        self.payload_size = 0
-        self.messages.clear()
-        self.sequence = 0
+        self._clear_buffers()
         if session:
             for frontend in session.frontends:
                 frontend.close()
@@ -82,49 +67,21 @@ class WebInspector:
         pages = self.service.application_pages.get(self.session.app.id_, {})
         return pages.get(str(self.session.page.id_)) is self.session.page
 
-    def _pack(self, value):
-        # ASCII JSON permits exact reassembly at any offset, including inside a Unicode escape.
-        encoded = json.dumps(value, separators=(",", ":"), allow_nan=False)
-        if len(encoded) <= 16384:
-            return {"result": json.loads(json.dumps(value, ensure_ascii=False).encode("utf-8", "replace"))}
-        budget = 64 * 1024 * 1024
-        if len(encoded) > budget:
-            raise RpcError("resultTooLarge", "Inspector payload exceeds 64 MiB.")
-        while self.payloads and (len(self.payloads) >= 64 or self.payload_size + len(encoded) > budget):
-            _, old = self.payloads.popitem(last=False)
-            self.payload_size -= len(old)
-        key = str(uuid.uuid4())
-        self.payloads[key] = encoded
-        self.payload_size += len(encoded)
-        return {"data_id": key, "length": len(encoded)}
-
     def _event(self, method, params, target):
-        self.event_cursor += 1
-        entry = {"cursor": self.event_cursor, "method": method, "target": target or "root"}
-        try:
-            entry.update(self._pack(params))
-        except RpcError as error:
-            entry["error"] = str(error)
-        self.events.append(entry)
+        self._record_event(method, params, target)
         if method in ("Console.messageAdded", "Console.messageRepeatCountUpdated", "Console.messagesCleared"):
             self._console_event({"method": method, "params": params})
 
     def _console_event(self, event):
         params = event["params"]
         message = params.get("message", {})
-        self.sequence += 1
-        entry = {"cursor": self.sequence, "event": event["method"]}
+        fields = {}
         if message:
             text = " ".join(display_text(arg.get("description", arg.get("value", arg.get("type", ""))), 2048)
                             for arg in message.get("parameters", [])[:16])
-            entry.update(level=message.get("level"), text=display_text(text or message.get("text", ""), 2048))
-            for key in ("source", "url", "line", "column", "timestamp"):
-                if key in message:
-                    value = message[key]
-                    entry[key] = display_text(value, 512) if isinstance(value, str) else value
-        if "count" in params:
-            entry["count"] = params["count"]
-        self.messages.append(entry)
+            fields = {key: message[key] for key in ("source", "url", "line", "column", "timestamp") if key in message}
+            fields.update(level=message.get("level"), text=text or message.get("text", ""))
+        self._record_console(event["method"], count=params.get("count"), **fields)
 
     async def command(self, params):
         action = params.get("action")
@@ -273,24 +230,9 @@ class WebInspector:
         if action == "evaluate":
             return await self._evaluate(params.get("expression"))
         if action == "events":
-            after = params.get("after", 0)
-            if type(after) is not int or not 0 <= after <= self.event_cursor:
-                raise RpcError("invalidParams", "Invalid event cursor for this session.")
-            domain = params.get("domain")
-            rows = [e for e in self.events if e["cursor"] > after and
-                    (not domain or e["method"].split(".")[0] == domain)]
-            batch = rows[:16]
-            return {"events": batch, "next_cursor": batch[-1]["cursor"] if len(rows) > 16 else self.event_cursor,
-                    "has_more": len(rows) > 16, "dropped": max(0, self.event_cursor - len(self.events) - after)}
+            return self._read_events(params)
         if action == "data":
-            raw = self.payloads.get(params.get("data_id"))
-            if raw is None:
-                raise RpcError("expiredData", "Inspector data has expired.")
-            offset = params.get("offset", 0)
-            if type(offset) is not int or not 0 <= offset <= len(raw):
-                raise RpcError("invalidParams", "Invalid data offset.")
-            chunk = raw[offset:offset + 16384]
-            return {"text": chunk, "next_offset": offset + len(chunk), "length": len(raw)}
+            return self._read_data(params)
         method, arguments = params.get("method"), params.get("params", {})
         if not isinstance(method, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*\.[A-Za-z][A-Za-z0-9]*", method):
             raise RpcError("invalidParams", "Use a WebKit Domain.command method.")
@@ -331,14 +273,6 @@ class WebInspector:
         token = self.clients.setdefault(client, str(uuid.uuid4()))
         return {"session_id": token, "page_id": page_id(pair), "target": self.session.target or "root"}
 
-    def _logs(self, after):
-        if type(after) is not int or not 0 <= after <= self.sequence:
-            raise RpcError("invalidParams", "Use zero or a cursor returned by this session.")
-        entries = [entry for entry in self.messages if entry["cursor"] > after][:32]
-        cursor = entries[-1]["cursor"] if entries else after
-        return {"messages": entries, "next_cursor": cursor, "has_more": cursor < self.sequence,
-                "dropped": max(0, self.sequence - len(self.messages) - after)}
-
     async def _evaluate(self, expression):
         if not isinstance(expression, str) or not expression.strip() or len(expression.encode()) > 8192:
             raise RpcError("invalidParams", "Supply a JavaScript expression of up to 8192 UTF-8 bytes.")
@@ -346,11 +280,7 @@ class WebInspector:
         remote = result["result"]
         if result.get("wasThrown"):
             raise RpcError("javascriptException", display_text(remote.get("description", remote.get("value", "JavaScript exception")), 2048))
-        output = {key: remote[key] for key in ("type", "subtype", "value", "description") if key in remote}
-        encoded = json.dumps(output, ensure_ascii=False, allow_nan=False).encode("utf-8", "replace")
-        if len(encoded) > 32 * 1024:
-            raise RpcError("resultTooLarge", "Result exceeds 32 KiB. Return a smaller value.")
-        return json.loads(encoded)
+        return evaluation_output(remote)
 
 
 class DeviceWebInspector:

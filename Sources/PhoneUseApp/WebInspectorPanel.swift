@@ -19,21 +19,25 @@ struct WebInspectorPanel: View {
     @State private var busy = true
     @State private var error: String?
 
+    /// Android pages speak only the Chrome DevTools Protocol.
+    private var android: Bool { device?.isAndroid == true }
+    private var usesChrome: Bool { android || chrome }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Image(systemName: "safari").foregroundStyle(.secondary)
+                Image(systemName: android ? "globe" : "safari").foregroundStyle(.secondary)
                 Text(page.map { $0.title.isEmpty ? $0.bundle_id : $0.title } ?? "可调试页面")
                     .font(.headline).lineLimit(1)
                 Spacer()
-                if page == nil {
+                if page == nil && !android {
                     Picker("调试器", selection: $chrome) {
                         Text("Chrome DevTools").tag(true)
                         Text("WebKit").tag(false)
                     }
                     .labelsHidden().fixedSize()
                 } else {
-                    Text(chrome ? "Chrome DevTools" : "WebKit").font(.caption).foregroundStyle(.secondary)
+                    Text(usesChrome ? "Chrome DevTools" : "WebKit").font(.caption).foregroundStyle(.secondary)
                 }
                 if busy { ProgressView().controlSize(.small) }
                 if page != nil {
@@ -55,11 +59,13 @@ struct WebInspectorPanel: View {
                 Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled).padding(10)
             }
             if device == nil {
-                ContentUnavailableView("请选择已就绪的 iPhone 或 iPad", systemImage: "safari")
+                ContentUnavailableView("请选择已就绪的 iPhone、iPad 或 Android 设备", systemImage: "safari")
             } else if page == nil {
                 if pages.isEmpty && !busy && error == nil {
-                    ContentUnavailableView("没有可调试页面", systemImage: "safari",
-                        description: Text("在设备的 Safari 高级设置中开启网页检查器，然后打开网页并刷新。"))
+                    ContentUnavailableView("没有可调试页面", systemImage: android ? "globe" : "safari",
+                        description: Text(android
+                            ? "在设备上打开 Chrome 网页，或打开已启用 WebView 调试的应用，然后刷新。"
+                            : "在设备的 Safari 高级设置中开启网页检查器，然后打开网页并刷新。"))
                 } else {
                     List(pages) { item in
                         Button { select(item) } label: {
@@ -69,11 +75,11 @@ struct WebInspectorPanel: View {
                                     .font(.caption).foregroundStyle(.secondary)
                                 if item.attached && !item.attached_here { Text("其他调试器已连接").font(.caption) }
                             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                        }.buttonStyle(.plain).disabled((item.attached && !item.attached_here) || (chrome && !["page", "javascript"].contains(item.kind)))
+                        }.buttonStyle(.plain).disabled(!selectable(item))
                     }.listStyle(.plain)
                 }
             } else if let device, let page, error == nil {
-                WebInspectorFrontend(device: device, pageID: page.id, chrome: chrome) { message in
+                WebInspectorFrontend(device: device, pageID: page.id, chrome: usesChrome) { message in
                     guard self.page?.id == page.id else { return }
                     busy = false
                     error = message
@@ -99,6 +105,12 @@ struct WebInspectorPanel: View {
             }
             busy = false
         }
+    }
+
+    private func selectable(_ item: InspectablePage) -> Bool {
+        if item.attached && !item.attached_here { return false }
+        // Chromium serves its own frontend for every target kind; the iOS CDP bridge translates pages and JSContexts.
+        return android || !chrome || ["page", "javascript"].contains(item.kind)
     }
 
     private func select(_ choice: InspectablePage?) {

@@ -187,6 +187,28 @@ final class MCPCommandTests: XCTestCase {
         XCTAssertEqual(output["value"] as? String, "Fixture")
     }
 
+    func testWebInspectorAcceptsAndroidButNotIOSSimulators() async throws {
+        let android = try testDevice("android:emulator-5554", platform: "android", connection: "usb")
+        let simulator = try testDevice()
+        var access = MCPDeviceAccess(devices: { [android, simulator] }, session: { _ in
+            XCTFail("Web Inspector should not open a device preview"); throw DeviceHubError.connectionClosed
+        })
+        access.webInspector = { id, request in
+            XCTAssertEqual(id, android.udid)
+            guard case .list = request else { XCTFail("Expected a page listing"); throw DeviceHubError.connectionClosed }
+            return Data(#"{"pages":[{"page_id":"chrome_devtools_remote/TAB1","bundle_id":"com.android.chrome"}]}"#.utf8)
+        }
+        let result = try await MCPCommand(name: "list_web_pages", arguments: ["device": android.udid]).execute(access: access)
+        let output = try XCTUnwrap(result["structuredContent"] as? [String: Any])
+        XCTAssertEqual((output["pages"] as? [[String: Any]])?.first?["bundle_id"] as? String, "com.android.chrome")
+        do {
+            _ = try await MCPCommand(name: "list_web_pages", arguments: ["device": simulator.udid]).execute(access: access)
+            XCTFail("iOS simulators have no Web Inspector backend")
+        } catch let failure as ToolFailure {
+            XCTAssertTrue(failure.message.contains("Android"))
+        }
+    }
+
     func testWebProtocolPreservesNestedParametersAndRejectsInvalidRequests() throws {
         let token = UUID().uuidString
         let args: [String: Any] = ["session_id": token, "method": "Debugger.setBreakpoint",
