@@ -71,6 +71,65 @@ final class PasscodeKeypadTests: XCTestCase {
         XCTAssertNil(try read("iphone16-usb.jpg"))
     }
 
+    /// macOS purged the compiled text model while PhoneUse ran; every later read failed with
+    /// e5rt error 13, on the CPU as well, until relaunch.
+    func testReadsKeypadAfterMacOSPurgesCompiledTextModel() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/DeviceUnlock/iphone16-native.jpg")
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let expected = try XCTUnwrap(PasscodeKeypad.read(image))
+        XCTAssertEqual(expected.keys.count, 10)
+        let models = try XCTUnwrap(VisionModelCache.current)
+        func purge() throws -> [URL] {
+            let compiled = try manager.subpathsOfDirectory(atPath: models.cache.path)
+                .map { models.cache.appendingPathComponent($0) }
+                .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
+            for file in compiled { try manager.removeItem(at: file) }
+            return compiled
+        }
+        // The copy of this process's files revives its runtime.
+        let compiled = try purge()
+        XCTAssertFalse(compiled.isEmpty)
+        XCTAssertEqual(try PasscodeKeypad.read(image)?.keys.count, 10)
+        XCTAssertTrue(compiled.allSatisfy { manager.fileExists(atPath: $0.path) })
+
+        // Without that copy the runtime stays broken, and a new process reads the frame.
+        let saved = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try manager.moveItem(at: models.backup, to: saved)
+        defer {
+            try? manager.removeItem(at: models.backup)
+            try? manager.moveItem(at: saved, to: models.backup)
+            models.restore()
+        }
+        _ = try purge()
+        let pad = try XCTUnwrap(PasscodeKeypad.read(image))
+        XCTAssertEqual(Set(pad.keys.keys), Set(expected.keys.keys))
+        // The other process reads a PNG copy, so Vision's boxes can move by a few pixels;
+        // a key is about 0.08 of the screen tall.
+        for (digit, point) in expected.keys {
+            XCTAssertEqual(pad.keys[digit]?.x ?? -1, point.x, accuracy: 0.005)
+            XCTAssertEqual(pad.keys[digit]?.y ?? -1, point.y, accuracy: 0.005)
+        }
+    }
+
+    func testVisionModelCacheWritesBackDeletedFilesOnly() throws {
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? manager.removeItem(at: root) }
+        let models = VisionModelCache(cache: root.appendingPathComponent("cache"), backup: root.appendingPathComponent("backup"))
+        let file = models.cache.appendingPathComponent("26A434/model/H16G.bundle/H16G.e5")
+        try manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("compiled".utf8).write(to: file)
+        XCTAssertFalse(models.restore())
+        models.preserve()
+        try manager.removeItem(at: file)
+        XCTAssertTrue(models.restore())
+        XCTAssertEqual(try Data(contentsOf: file), Data("compiled".utf8))
+        XCTAssertFalse(models.restore())
+    }
+
+    private var manager: FileManager { .default }
+
     func testCountsOnlyConsecutiveFilledDotsOnIPhone16Frame() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/DeviceUnlock/iphone16-faceid.jpg")

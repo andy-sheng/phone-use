@@ -1,5 +1,4 @@
 import CoreGraphics
-import os
 import Vision
 
 /// Reads the system numeric keypad in memory. Require the passcode prompt as well as the
@@ -12,7 +11,7 @@ struct PasscodeKeypad {
     static func read(_ image: CGImage) throws -> Self? {
         let progress = PasscodeDotRow.read(image)
         func detect(_ frame: CGImage) throws -> Self? {
-            try parse(recognize(frame), progress: progress) { candidate, dx, dy in
+            try parse(text.recognize(frame), progress: progress) { candidate, dx, dy in
                 hasZeroGlyph(image, at: candidate, column: dx, row: dy)
             }
         }
@@ -26,44 +25,9 @@ struct PasscodeKeypad {
         return try detect(smaller)
     }
 
-    // The Neural Engine runtime (e5rt) can fail to compile the text model, for example
-    // "e5rt_execution_stream_operation_create_precompiled_compute_operation_with_options
-    // call failed", 13. The CPU produces the same text, so use it for the rest of the process.
-    private static let recognizesOnCPU = OSAllocatedUnfairLock(initialState: false)
-
-    private static func recognize(_ image: CGImage) throws -> [(String, CGPoint)] {
-        func perform(onCPU: Bool) throws -> [VNRecognizedTextObservation] {
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.minimumTextHeight = 0.008
-            request.usesLanguageCorrection = false
-            // Vision chooses its recognition model from the leading language. The Chinese model
-            // also reads Latin labels; the English model can turn 输入密码 and 取消 into gibberish.
-            request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
-            if onCPU, let cpu = try request.supportedComputeStageDevices[.main]?.first(where: {
-                if case .cpu = $0 { true } else { false }
-            }) {
-                request.setComputeDevice(cpu, for: .main)
-            }
-            try VNImageRequestHandler(cgImage: image).perform([request])
-            return request.results ?? []
-        }
-        let results: [VNRecognizedTextObservation]
-        if recognizesOnCPU.withLock({ $0 }) {
-            results = try perform(onCPU: true)
-        } else {
-            do {
-                results = try perform(onCPU: false)
-            } catch {
-                results = try perform(onCPU: true)
-                recognizesOnCPU.withLock { $0 = true }
-            }
-        }
-        return results.compactMap { match in
-            guard let text = match.topCandidates(1).first?.string else { return nil }
-            return (text, CGPoint(x: match.boundingBox.midX, y: 1 - match.boundingBox.midY))
-        }
-    }
+    // Vision chooses its recognition model from the leading language. The Chinese model
+    // also reads Latin labels; the English model can turn 输入密码 and 取消 into gibberish.
+    private static let text = TextRecognition(languages: ["zh-Hans", "zh-Hant", "en-US"], minimumTextHeight: 0.008)
 
     // Vision sometimes drops an isolated 0. Inspect its actual glyph below the validated
     // 1–9 grid: a tall oval with one centred hole. Reject empty space or a round key border.
