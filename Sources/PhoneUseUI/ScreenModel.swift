@@ -251,15 +251,33 @@ public final class ScreenModel: ObservableObject {
             guard isCurrentRequest(device.id, generation: generation) else { break }
             // Frame callbacks may publish the new pose first, so compare with the pose before the read.
             let previous = frameOrientation, geometryChanges = geometryChangeCount
+            let displayChanged: Bool
+            if !isChangingGeometry {
+                displayChanged = await session.refreshPhysicalDisplay()
+            } else {
+                displayChanged = false
+            }
+            guard isCurrentRequest(device.id, generation: generation) else { break }
             if !isChangingGeometry, await session.refreshPreviewOrientation(),
                isCurrentRequest(device.id, generation: generation), !isChangingGeometry,
-               geometryChanges == geometryChangeCount,
+               !displayChanged, geometryChanges == geometryChangeCount,
                let previous, let next = session.frameOrientation, next != previous {
                 // The foreground app turned on its own, for example when the device was turned.
                 rotationTurns += previous.quarterTurns(to: next, preferring: .right)
             }
             guard isCurrentRequest(device.id, generation: generation) else { break }
             if !isChangingGeometry { updateDisplay(session) }
+            if displayChanged && stream.kind == .mirror {
+                finishRecording()
+                stream.stop()
+                let replacement = await makeScreenStream(for: session)
+                guard isCurrentRequest(device.id, generation: generation) else {
+                    replacement.stop()
+                    break
+                }
+                attach(replacement)
+                continue
+            }
             if let recording, !recording.isRunning { finishRecording() }
             guard stream.recoveryPolicy == .retryVideo, isCurrentRequest(device.id, generation: generation),
                   let video = await makeVideoScreenStream(for: session) else { continue }

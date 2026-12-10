@@ -205,8 +205,10 @@ public actor DaemonClient {
     }
 
     /// Starts (or joins) the device's mirror stream and returns its HTTP URL.
-    public func startMirror(_ udid: String) async throws -> URL {
-        let mirror = try await call("startMirror", ["udid": udid], as: Mirror.self)
+    public func startMirror(_ udid: String, displayID: Int? = nil) async throws -> URL {
+        var params: [String: Any] = ["udid": udid]
+        if let displayID { params["displayID"] = displayID }
+        let mirror = try await call("startMirror", params, as: Mirror.self)
         return URL(string: "http://127.0.0.1:\(mirror.port)\(mirror.path)")!
     }
 

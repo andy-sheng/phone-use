@@ -15,6 +15,7 @@ public final class DeviceSession: @unchecked Sendable {
     private let initialDisplay: DisplayInfo
     public var display: DisplayInfo {
         if let android = connection as? AndroidDeviceConnection { return android.display }
+        if let ios = connection as? IOSDeviceConnection { return ios.currentDisplay }
         guard let framebuffer = simulatorDisplay, let size = try? framebuffer.pixelSize() else { return initialDisplay }
         return DisplayInfo(pixelWidth: Double(size.width), pixelHeight: Double(size.height),
                            pointScale: initialDisplay.pointScale)
@@ -34,8 +35,10 @@ public final class DeviceSession: @unchecked Sendable {
             ?? (connection as? AndroidDeviceConnection)?.display.androidFrameOrientation
     }
 
-    /// Whether a foldable simulator currently shows its inner panel, which has its own bezel.
-    public var showsInnerPanel: Bool { simulatorDisplay?.showsInnerPanel == true }
+    /// Whether a foldable device currently shows its inner panel, which has its own bezel.
+    public var showsInnerPanel: Bool {
+        simulatorDisplay?.showsInnerPanel == true || (connection as? IOSDeviceConnection)?.showsInnerPanel == true
+    }
 
     /// Probe only when opening the interactive preview. Other consumers use native coordinates.
     public func preparePreviewRotation() async {
@@ -45,6 +48,12 @@ public final class DeviceSession: @unchecked Sendable {
     /// Follows the foreground app on physical iOS. Returns whether the orientation changed.
     public func refreshPreviewOrientation() async -> Bool {
         await (connection as? IOSDeviceConnection)?.refreshInterfaceOrientation() ?? false
+    }
+
+    /// Follows cover/inner panel changes on foldable physical iOS devices.
+    /// Returns whether the active display changed.
+    public func refreshPhysicalDisplay() async -> Bool {
+        await (connection as? IOSDeviceConnection)?.refreshDisplay() ?? false
     }
 
     public var canRotate: Bool {
@@ -86,7 +95,8 @@ public final class DeviceSession: @unchecked Sendable {
             return
         }
         if let physical = connection as? IOSDeviceConnection, canRotate {
-            try await physical.rotate(direction, deviceID: device.deviceIdentifier, allowsUpsideDown: device.isPad)
+            try await physical.rotate(direction, deviceID: device.deviceIdentifier,
+                                      allowsUpsideDown: device.isPad || physical.showsInnerPanel)
             return
         }
         guard let simulator = connection as? SimulatorDeviceConnection else {
@@ -270,7 +280,8 @@ public final class DeviceSession: @unchecked Sendable {
     public func mirrorURL() async throws -> URL {
         guard !device.isAndroid else { throw DeviceHubError.capabilityUnavailable("Apple screen mirroring on Android") }
         guard !device.isSimulator else { throw DeviceHubError.capabilityUnavailable("Apple screen mirroring on a simulator") }
-        return try await daemon.startMirror(device.udid)
+        let displayID = (connection as? IOSDeviceConnection)?.activeDisplayID
+        return try await daemon.startMirror(device.udid, displayID: displayID)
     }
 
     /// Android preview has its own lifetime; stopping it never releases automation input.

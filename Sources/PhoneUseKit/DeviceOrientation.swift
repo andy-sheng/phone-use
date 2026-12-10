@@ -23,6 +23,20 @@ public enum DeviceOrientation: String, CaseIterable, Sendable {
     public var isLandscape: Bool { quarterTurns % 2 == 1 }
     public var radians: CGFloat { CGFloat(quarterTurns) * .pi / 2 }
 
+    /// The opposite rotation, returning an oriented image back to native portrait.
+    var inverse: Self { Self.allCases[(4 - quarterTurns) % 4] }
+
+    /// Parses CoreDevice display rotations (`rot0`, `rot90`, `rot180`, `rot270`).
+    static func displayRotation(_ raw: String?) -> Self? {
+        switch raw {
+        case "rot0": .portrait
+        case "rot90": .landscapeRight
+        case "rot180": .portraitUpsideDown
+        case "rot270": .landscapeLeft
+        default: nil
+        }
+    }
+
     /// Shortest signed turn between two reported poses. A half-turn can go either way.
     public func quarterTurns(to next: Self, preferring direction: DeviceRotationDirection) -> Int {
         switch (next.quarterTurns - quarterTurns + 4) % 4 {

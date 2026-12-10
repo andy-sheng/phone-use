@@ -47,8 +47,16 @@ public indirect enum XPCValue: Sendable, Equatable {
     public var intValue: Int? {
         switch self {
         case .int64(let value): Int(value)
-        case .uint64(let value): Int(value)
+        case .uint64(let value): Int(exactly: value)
         case .double(let value): Int(value)
+        default: nil
+        }
+    }
+
+    public var uint64Value: UInt64? {
+        switch self {
+        case .uint64(let value): value
+        case .int64(let value) where value >= 0: UInt64(value)
         default: nil
         }
     }

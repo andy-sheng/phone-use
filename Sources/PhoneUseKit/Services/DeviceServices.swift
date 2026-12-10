@@ -67,6 +67,28 @@ enum HIDReports {
         return Data(report)
     }
 
+    static func connectedServicesRequest() -> XPCDictionary {
+        [
+            "featureIdentifier": "com.apple.coredevice.feature.remote.universalhidservice",
+            "messageType": "Request",
+            "payload": ["connectedServices": [:]],
+        ]
+    }
+
+    /// Maps each touchscreen's `displayUUID` to its `_ServiceID` (e.g. cover `257`, inner `258`).
+    static func touchscreenServiceIDs(from reply: XPCDictionary) -> [String: UInt64] {
+        var result: [String: UInt64] = [:]
+        for entry in reply["connectedServices"]?.arrayValue ?? [] {
+            let isDigitizer = entry["DeviceTypeHint"]?.stringValue == "Digitizer"
+                || (entry["PrimaryUsagePage"]?.intValue == 13 && entry["PrimaryUsage"]?.intValue == 4)
+            guard isDigitizer,
+                  let uuid = entry["displayUUID"]?.stringValue, !uuid.isEmpty,
+                  let serviceID = entry["_ServiceID"]?.uint64Value else { continue }
+            result[uuid] = serviceID
+        }
+        return result
+    }
+
     static func touchMessage(_ report: Data, service: UInt64 = mainTouchscreen) -> XPCDictionary {
         [
             "featureIdentifier": "com.apple.coredevice.feature.remote.universalhidservice",
@@ -78,14 +100,15 @@ enum HIDReports {
     /// A normalized touch on the Indigo digitizer. Unlike a raw touchscreen report it names the
     /// screen edge a touch starts on, which SpringBoard requires for Home, Notification Center,
     /// Control Center and edge-swipe navigation.
-    static func digitizerMessage(_ phase: TouchPhase, x: Double, y: Double, edge: DigitizerEdge) -> XPCDictionary {
+    static func digitizerMessage(_ phase: TouchPhase, x: Double, y: Double, edge: DigitizerEdge,
+                                 target: UInt64 = 0) -> XPCDictionary {
         [
             "messageType": "IndigoDigitizerEvent",
             "payload": [
                 "pointOne": ["x": .double(min(max(x, 0), 1)), "y": .double(min(max(y, 0), 1))],
                 "eventType": .uint64(phase == .began ? 0 : phase == .moved ? 1 : 2),
                 "edge": .uint64(edge.rawValue),
-                "target": .uint64(0),
+                "target": .uint64(target),
             ],
             "featureIdentifier": "com.apple.coredevice.feature.remote.hid.digitizer",
         ]
@@ -126,10 +149,10 @@ enum DigitizerEdge: UInt64 {
 enum ScreenCapture {
     static let feature = "com.apple.coredevice.feature.capturescreenshot"
 
-    static func request() -> XPCDictionary {
+    static func request(displayUniqueID: String? = nil) -> XPCDictionary {
         CoreDeviceInvocation.request(
             feature: feature,
-            input: ["displayUniqueID": .null, "requestedFormat": "png"],
+            input: ["displayUniqueID": displayUniqueID.map(XPCValue.string) ?? .null, "requestedFormat": "png"],
             action: "com.apple.coredevice.action.capturescreenshot")
     }
 
@@ -144,6 +167,16 @@ enum ScreenCapture {
     }
 }
 
+/// The active built-in screen reported by CoreDevice's `getdisplayinfo`, including foldable panels.
+struct PhysicalDisplay: Equatable, Sendable {
+    let display: DisplayInfo
+    let displayID: Int
+    let uniqueID: String?
+    let isFoldable: Bool
+    let showsInnerPanel: Bool
+    let currentOrientation: DeviceOrientation?
+}
+
 enum DisplayQuery {
     static let feature = "com.apple.coredevice.feature.getdisplayinfo"
 
@@ -152,14 +185,76 @@ enum DisplayQuery {
     }
 
     static func primaryDisplay(from reply: XPCDictionary) throws -> DisplayInfo {
+        try activeDisplay(from: reply).display
+    }
+
+    /// Picks the active built-in display. On foldable iPhones the cover stays marked `primary`,
+    /// while the inner panel is a second integrated display with its own `displayId` and `uniqueId`.
+    static func activeDisplay(from reply: XPCDictionary, preferredDisplayID: Int? = nil) throws -> PhysicalDisplay {
         let output = try CoreDeviceInvocation.output(of: reply, feature: feature)
-        let displays = output["displays"]?.arrayValue ?? []
-        guard let primary = displays.first(where: { $0["primary"]?.boolValue == true }) ?? displays.first,
-              let size = primary["nativeSize"]?.arrayValue, size.count == 2,
-              let width = size[0].doubleValue, let height = size[1].doubleValue, width > 0, height > 0 else {
+        let rawDisplays = output["displays"]?.arrayValue ?? []
+        struct Entry {
+            let external: Bool
+            let primary: Bool
+            let active: Bool
+            let isLit: Bool
+            let displayID: Int
+            let uniqueID: String?
+            let orientation: DeviceOrientation?
+            let width: Double
+            let height: Double
+            let pointScale: Double
+            var area: Double { width * height }
+        }
+        let parsed: [Entry] = rawDisplays.compactMap { entry in
+            let modeSize = entry["currentMode"]?["size"]?.arrayValue
+            let nativeSize = entry["nativeSize"]?.arrayValue
+            let size = positiveSize(modeSize) ?? positiveSize(nativeSize)
+            guard let (width, height) = size else { return nil }
+            let backlight = entry["backlightState"]?.stringValue
+            let pointScale = entry["pointScale"]?.doubleValue
+                ?? entry["currentMode"]?["preferredUIScale"]?.doubleValue ?? 3
+            return Entry(
+                external: entry["external"]?.boolValue ?? false,
+                primary: entry["primary"]?.boolValue ?? false,
+                active: entry["active"]?.boolValue ?? false,
+                isLit: backlight != nil && backlight != "off",
+                displayID: entry["displayId"]?.intValue ?? 1,
+                uniqueID: entry["uniqueId"]?.stringValue,
+                orientation: DeviceOrientation.displayRotation(entry["currentOrientation"]?.stringValue),
+                width: width,
+                height: height,
+                pointScale: pointScale
+            )
+        }
+        let builtIn = parsed.filter { !$0.external }
+        let candidates = builtIn.isEmpty ? parsed : builtIn
+        let chosen = candidates.first(where: { $0.active })
+            ?? candidates.first(where: { $0.isLit })
+            ?? preferredDisplayID.flatMap { id in candidates.first(where: { $0.displayID == id }) }
+            ?? candidates.first(where: { $0.primary })
+            ?? candidates.first
+        guard let chosen else {
             throw DeviceHubError.serviceFailed("The device reported no primary display")
         }
-        return DisplayInfo(pixelWidth: width, pixelHeight: height, pointScale: primary["pointScale"]?.doubleValue ?? 3)
+        let isFoldable = candidates.count >= 2
+        let minArea = candidates.map(\.area).min() ?? chosen.area
+        let showsInnerPanel = isFoldable && (chosen.area > minArea || !chosen.primary)
+        return PhysicalDisplay(
+            display: DisplayInfo(pixelWidth: chosen.width, pixelHeight: chosen.height, pointScale: chosen.pointScale),
+            displayID: chosen.displayID,
+            uniqueID: chosen.uniqueID,
+            isFoldable: isFoldable,
+            showsInnerPanel: showsInnerPanel,
+            currentOrientation: chosen.orientation
+        )
+    }
+
+    private static func positiveSize(_ values: [XPCValue]?) -> (Double, Double)? {
+        guard let values, values.count == 2,
+              let width = values[0].doubleValue, let height = values[1].doubleValue,
+              width > 0, height > 0 else { return nil }
+        return (width, height)
     }
 }
 

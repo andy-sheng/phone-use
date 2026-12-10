@@ -86,6 +86,26 @@ def coordinate(params: dict[str, Any]) -> tuple[float, float]:
     return latitude, longitude
 
 
+def active_display_id(displays: Any) -> int:
+    """Pick the active built-in display ID from CoreDevice `getdisplayinfo` output."""
+    if not isinstance(displays, list):
+        return 1
+    integrated = [
+        d for d in displays
+        if isinstance(d, dict) and not d.get("external")
+        and isinstance(d.get("displayId"), int) and not isinstance(d.get("displayId"), bool) and d["displayId"] > 0
+    ]
+    for predicate in (
+        lambda d: d.get("active") is True,
+        lambda d: d.get("backlightState") not in (None, "off"),
+        lambda d: d.get("primary") is True,
+    ):
+        for display in integrated:
+            if predicate(display):
+                return int(display["displayId"])
+    return int(integrated[0]["displayId"]) if integrated else 1
+
+
 class Worker:
     def __init__(self, udid: str, connection: str, out: Any) -> None:
         self.udid = udid
@@ -97,6 +117,7 @@ class Worker:
         self._forwards: dict[str, asyncio.AbstractServer] = {}
         self._mirror_task: Optional[asyncio.Task[None]] = None
         self._mirror_port: Optional[int] = None
+        self._mirror_display_id: Optional[int] = None
         self._mirror_started = 0.0
         self._mirror_lock = asyncio.Lock()
         self._location_task: Optional[asyncio.Task[None]] = None
@@ -179,41 +200,74 @@ class Worker:
 
         await asyncio.gather(pump(reader, device_writer), pump(device_reader, writer))
 
-    async def start_mirror(self) -> int:
+    async def _active_display_id(self) -> int:
+        from pymobiledevice3.remote.core_device.core_device_service import CoreDeviceService
+
+        try:
+            async with asyncio.timeout(5):
+                async with CoreDeviceService(self.rsd, "com.apple.coredevice.deviceinfo") as info:
+                    output = await info.invoke("com.apple.coredevice.feature.getdisplayinfo", {})
+            return active_display_id(output.get("displays") if isinstance(output, dict) else None)
+        except Exception as error:
+            logger.debug("falling back to display 1 for %s: %s", self.udid, error)
+            return 1
+
+    async def start_mirror(self, display_id: Optional[int] = None) -> int:
         """Serve the screen as length-prefixed HEVC access units at ``/stream.bin``.
 
         On iOS 27 an active media stream is also what authenticates host HID input, so this is
-        started before touches as well.
+        started before touches as well. Passing ``display_id`` targets a specific built-in panel
+        (e.g. cover vs inner screen on a foldable iPhone) and restarts the server when switching.
         """
         if Version(self.rsd.product_version) < MIRROR_MIN_VERSION:
             raise RpcError("unsupported", f"Screen mirroring needs iOS 27; this device runs {self.rsd.product_version}")
+        if display_id is not None and (isinstance(display_id, bool) or not isinstance(display_id, int) or display_id <= 0):
+            raise RpcError("invalidParams", "displayID must be a positive integer")
         async with self._mirror_lock:
             if self._mirror_task is not None and not self._mirror_task.done() and self._mirror_port:
-                return self._mirror_port
+                if display_id is None or display_id == self._mirror_display_id:
+                    return self._mirror_port
+                old_task = self._mirror_task
+                self._mirror_task, self._mirror_port, self._mirror_display_id = None, None, None
+                old_task.cancel()
+                with contextlib.suppress(BaseException):
+                    await old_task
             from pymobiledevice3.remote.core_device.screen_stream import ScreenStreamServer
 
+            target_display = display_id if display_id is not None else await self._active_display_id()
             port = _free_port()
-            server = ScreenStreamServer(self.rsd, bind="127.0.0.1", http_port=port, audio_default_on=False)
+            server = ScreenStreamServer(
+                self.rsd,
+                bind="127.0.0.1",
+                http_port=port,
+                display_id=target_display,
+                audio_default_on=False,
+            )
             self._mirror_task = asyncio.create_task(server.serve())
             loop = asyncio.get_running_loop()
             deadline = loop.time() + MIRROR_START_TIMEOUT
             while loop.time() < deadline:
                 if self._mirror_task.done():
                     error = self._mirror_task.exception()
+                    self._mirror_task = None
                     raise RpcError("mirrorFailed", f"Screen mirroring failed to start: {error}")
                 with contextlib.suppress(OSError):
                     _, writer = await asyncio.open_connection("127.0.0.1", port)
                     writer.close()
                     self._mirror_started = loop.time()
                     self._mirror_port = port
+                    self._mirror_display_id = target_display
                     return port
                 await asyncio.sleep(0.3)
             self._mirror_task.cancel()
+            with contextlib.suppress(BaseException):
+                await self._mirror_task
+            self._mirror_task = None
             raise RpcError("timeout", "Screen mirroring did not start in time")
 
     async def stop_mirror(self) -> None:
         async with self._mirror_lock:
-            task, self._mirror_task, self._mirror_port = self._mirror_task, None, None
+            task, self._mirror_task, self._mirror_port, self._mirror_display_id = self._mirror_task, None, None, None
         if task is not None:
             task.cancel()
             with contextlib.suppress(BaseException):
@@ -389,7 +443,7 @@ class Worker:
                     await self._sandbox_mounts.unmount(params.get("token"))
                 result = {}
             elif method == "startMirror":
-                result = {"port": await self.start_mirror(), "path": "/stream.bin"}
+                result = {"port": await self.start_mirror(params.get("displayID")), "path": "/stream.bin"}
             elif method == "stopMirror":
                 await self.stop_mirror()
                 result = {}

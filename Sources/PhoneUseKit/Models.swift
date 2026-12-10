@@ -111,6 +111,10 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
     public var osDescription: String? { productVersion.map { "\(isAndroid ? "Android" : isPad ? "iPadOS" : "iOS") \($0)" } }
     public var isAndroid: Bool { platform == .android }
     public var isPad: Bool { !isAndroid && productType?.hasPrefix("iPad") == true }
+    /// A book-style foldable iPhone, such as iPhone Duo (physical or simulator).
+    public var isFoldablePhone: Bool {
+        !isAndroid && modelName?.localizedCaseInsensitiveContains("Duo") == true
+    }
     public var platformName: String { isAndroid ? "Android" : isPad ? "iPad" : "iPhone" }
     public var deviceIcon: String { isAndroid ? "candybarphone" : isPad ? "ipad" : "iphone" }
     public var deviceIdentifier: String {
@@ -134,7 +138,9 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
         "iPhone17,1": "iPhone 16 Pro", "iPhone17,2": "iPhone 16 Pro Max",
         "iPhone17,3": "iPhone 16", "iPhone17,4": "iPhone 16 Plus", "iPhone17,5": "iPhone 16e",
         "iPhone18,1": "iPhone 17 Pro", "iPhone18,2": "iPhone 17 Pro Max",
-        "iPhone18,3": "iPhone 17", "iPhone18,4": "iPhone Air",
+        "iPhone18,3": "iPhone 17", "iPhone18,4": "iPhone Air", "iPhone18,5": "iPhone 17e",
+        "iPhone19,2": "iPhone 18 Pro", "iPhone19,3": "iPhone 18 Pro Max",
+        "iPhone19,4": "iPhone Duo",
     ]
 }
 
@@ -161,7 +167,7 @@ extension DeviceSummary {
     }
 }
 
-public struct DisplayInfo: Codable, Sendable {
+public struct DisplayInfo: Codable, Equatable, Sendable {
     public let pixelWidth: Double
     public let pixelHeight: Double
     public let pointScale: Double

@@ -10,6 +10,20 @@ final class IOSDeviceConnection: DeviceConnection, Sendable {
     let touchPolicy = TouchQueuePolicy(coalescesMoves: false, suppressesFailedGestures: false,
                                        dropsPendingOnClose: false)
     private let channels: ServiceChannels
+    private let displayState: OSAllocatedUnfairLock<PhysicalDisplay>
+    private let touchServices: [String: UInt64]
+
+    var currentDisplay: DisplayInfo { displayState.withLock { $0.display } }
+    var activeDisplayID: Int { displayState.withLock { $0.displayID } }
+    var showsInnerPanel: Bool { displayState.withLock { $0.showsInnerPanel } }
+    var isFoldable: Bool { displayState.withLock { $0.isFoldable } }
+
+    private var touchTarget: (displayID: Int, serviceID: UInt64, digitizerTarget: UInt64) {
+        let active = displayState.withLock { $0 }
+        let serviceID = active.uniqueID.flatMap { touchServices[$0] } ?? HIDReports.mainTouchscreen
+        let target = active.isFoldable ? UInt64(active.displayID) : 0
+        return (active.displayID, serviceID, target)
+    }
 
     private struct OrientationState {
         var preview: DeviceOrientation?
@@ -29,10 +43,26 @@ final class IOSDeviceConnection: DeviceConnection, Sendable {
         async let pose = try? DeviceOrientation.read(deviceID: deviceID)
         let interface = try? await channels.interfaceOrientation()
         let physical = await pose
+        let displayOrientation = displayState.withLock { $0.currentOrientation }
         orientation.withLock {
-            $0 = OrientationState(preview: interface ?? physical, canRotate: physical != nil,
+            $0 = OrientationState(preview: interface ?? displayOrientation ?? physical, canRotate: physical != nil,
                                   followsInterface: interface != nil)
         }
+    }
+
+    /// Re-queries `getdisplayinfo` on foldable devices to follow cover/inner panel switches.
+    /// Returns whether the active display ID changed.
+    @discardableResult
+    func refreshDisplay() async -> Bool {
+        let previous = displayState.withLock { $0 }
+        guard previous.isFoldable,
+              let reply = try? await channels.request(DeviceService.deviceInfo, DisplayQuery.request(),
+                                                      timeout: .seconds(5), retriesTimeout: false),
+              let updated = try? DisplayQuery.activeDisplay(from: reply, preferredDisplayID: previous.displayID) else {
+            return false
+        }
+        displayState.withLock { $0 = updated }
+        return updated.displayID != previous.displayID
     }
 
     /// Returns whether the interface orientation changed.
@@ -89,55 +119,84 @@ final class IOSDeviceConnection: DeviceConnection, Sendable {
             : "当前界面不支持该方向，屏幕保持不变")
     }
 
-    init(channels: ServiceChannels) {
+    init(channels: ServiceChannels, display: PhysicalDisplay, touchServices: [String: UInt64] = [:]) {
         self.channels = channels
+        self.displayState = OSAllocatedUnfairLock(initialState: display)
+        self.touchServices = touchServices
     }
 
     static func open(_ device: DeviceSummary, daemon: DaemonClient) async throws -> (IOSDeviceConnection, DisplayInfo) {
         let channels = ServiceChannels(udid: device.udid, daemon: daemon, needsTouchAuth: device.osMajorVersion >= 27)
         let reply = try await channels.request(DeviceService.deviceInfo, DisplayQuery.request())
-        let display = try DisplayQuery.primaryDisplay(from: reply)
-        return (IOSDeviceConnection(channels: channels), display)
+        let active = try DisplayQuery.activeDisplay(from: reply)
+        var touchServices: [String: UInt64] = [:]
+        if active.isFoldable,
+           let servicesReply = try? await channels.request(
+               DeviceService.universalHID, HIDReports.connectedServicesRequest(),
+               timeout: .seconds(5), retriesTimeout: false) {
+            touchServices = HIDReports.touchscreenServiceIDs(from: servicesReply)
+        }
+        return (IOSDeviceConnection(channels: channels, display: active, touchServices: touchServices), active.display)
     }
 
     func sendTouch(_ phase: TouchPhase, x: Double, y: Double) async throws {
-        try await channels.sendTouch(phase, x: x, y: y)
+        let target = touchTarget
+        try await channels.sendTouch(phase, x: x, y: y, displayID: target.displayID,
+                                     serviceID: target.serviceID, digitizerTarget: target.digitizerTarget)
     }
 
     func tap(x: Double, y: Double) async throws {
-        try await channels.sendTouch(.began, x: x, y: y)
+        let target = touchTarget
+        try await channels.sendTouch(.began, x: x, y: y, displayID: target.displayID,
+                                     serviceID: target.serviceID, digitizerTarget: target.digitizerTarget)
         try await Task.sleep(for: .milliseconds(50))
-        try await channels.sendTouch(.ended, x: x, y: y)
+        try await channels.sendTouch(.ended, x: x, y: y, displayID: target.displayID,
+                                     serviceID: target.serviceID, digitizerTarget: target.digitizerTarget)
     }
 
     func tapPasscodeKey(_ point: CGPoint) async throws {
+        let target = touchTarget
         // A write failure may occur after the device received the contact. Never replay a digit.
         do {
-            try await channels.sendTouch(.began, x: point.x, y: point.y, replayOnDisconnect: false)
+            try await channels.sendTouch(.began, x: point.x, y: point.y, displayID: target.displayID,
+                                         serviceID: target.serviceID, digitizerTarget: target.digitizerTarget,
+                                         replayOnDisconnect: false)
             try await Task.sleep(for: .milliseconds(50))
         } catch {
-            try? await channels.sendTouch(.ended, x: point.x, y: point.y, replayOnDisconnect: false)
+            try? await channels.sendTouch(.ended, x: point.x, y: point.y, displayID: target.displayID,
+                                          serviceID: target.serviceID, digitizerTarget: target.digitizerTarget,
+                                          replayOnDisconnect: false)
             throw error
         }
-        try await channels.sendTouch(.ended, x: point.x, y: point.y, replayOnDisconnect: false)
+        try await channels.sendTouch(.ended, x: point.x, y: point.y, displayID: target.displayID,
+                                     serviceID: target.serviceID, digitizerTarget: target.digitizerTarget,
+                                     replayOnDisconnect: false)
     }
 
     func longPress(x: Double, y: Double, duration: Duration) async throws {
-        try await channels.sendTouch(.began, x: x, y: y)
+        let target = touchTarget
+        try await channels.sendTouch(.began, x: x, y: y, displayID: target.displayID,
+                                     serviceID: target.serviceID, digitizerTarget: target.digitizerTarget)
         try await Task.sleep(for: duration)
-        try await channels.sendTouch(.ended, x: x, y: y)
+        try await channels.sendTouch(.ended, x: x, y: y, displayID: target.displayID,
+                                     serviceID: target.serviceID, digitizerTarget: target.digitizerTarget)
     }
 
     func swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, duration: Duration) async throws {
+        let target = touchTarget
         let steps = max(Int(duration.timeInterval * 60), 2)
         let interval = duration / steps
-        try await channels.sendTouch(.began, x: fromX, y: fromY)
+        try await channels.sendTouch(.began, x: fromX, y: fromY, displayID: target.displayID,
+                                     serviceID: target.serviceID, digitizerTarget: target.digitizerTarget)
         for step in 1...steps {
             try await Task.sleep(for: interval)
             let t = Double(step) / Double(steps)
-            try await channels.sendTouch(.moved, x: fromX + (toX - fromX) * t, y: fromY + (toY - fromY) * t)
+            try await channels.sendTouch(.moved, x: fromX + (toX - fromX) * t, y: fromY + (toY - fromY) * t,
+                                         displayID: target.displayID, serviceID: target.serviceID,
+                                         digitizerTarget: target.digitizerTarget)
         }
-        try await channels.sendTouch(.ended, x: toX, y: toY)
+        try await channels.sendTouch(.ended, x: toX, y: toY, displayID: target.displayID,
+                                     serviceID: target.serviceID, digitizerTarget: target.digitizerTarget)
     }
 
     // MARK: Buttons
@@ -172,13 +231,29 @@ final class IOSDeviceConnection: DeviceConnection, Sendable {
     }
 
     func screenshot() async throws -> CGImage {
-        return try ScreenCapture.image(from: try await channels.request(DeviceService.screenCapture, ScreenCapture.request()))
+        let active = displayState.withLock { $0 }
+        let request = ScreenCapture.request(displayUniqueID: active.isFoldable ? active.uniqueID : nil)
+        let image = try ScreenCapture.image(from: try await channels.request(DeviceService.screenCapture, request))
+        return Self.normalizeScreenshot(image, for: active)
     }
 
     /// One reply wait of at most `replyTimeout`; a timeout is reported rather than retried.
     func screenshot(replyTimeout: Duration) async throws -> CGImage {
-        try ScreenCapture.image(from: try await channels.request(
-            DeviceService.screenCapture, ScreenCapture.request(), timeout: replyTimeout, retriesTimeout: false))
+        let active = displayState.withLock { $0 }
+        let request = ScreenCapture.request(displayUniqueID: active.isFoldable ? active.uniqueID : nil)
+        let image = try ScreenCapture.image(from: try await channels.request(
+            DeviceService.screenCapture, request, timeout: replyTimeout, retriesTimeout: false))
+        return Self.normalizeScreenshot(image, for: active)
+    }
+
+    /// CoreDevice returns foldable inner-panel screenshots already rotated by `currentOrientation`,
+    /// while the session contract and touch coordinates stay in native portrait.
+    static func normalizeScreenshot(_ image: CGImage, for physical: PhysicalDisplay) -> CGImage {
+        let imageLandscape = image.width > image.height
+        let displayLandscape = physical.display.pixelWidth > physical.display.pixelHeight
+        guard imageLandscape != displayLandscape else { return image }
+        let correction = physical.currentOrientation?.inverse ?? .landscapeLeft
+        return (try? correction.image(image)) ?? image
     }
 
     func launchApp(bundleID: String) async throws {
@@ -212,7 +287,7 @@ actor ServiceChannels {
     private let udid: String
     private let daemon: DaemonClient
     private var connections: [String: RemoteXPCConnection] = [:]
-    private var touchAuthenticated = false
+    private var authenticatedDisplayID: Int?
     /// The edge the current touch started on. Edge gestures go through the Indigo digitizer,
     /// because raw touchscreen reports cannot carry edge information.
     private var touchEdge = DigitizerEdge.none
@@ -239,12 +314,14 @@ actor ServiceChannels {
         }
     }
 
-    func sendTouch(_ phase: TouchPhase, x: Double, y: Double, replayOnDisconnect: Bool = true) async throws {
-        if needsTouchAuth && !touchAuthenticated {
+    func sendTouch(_ phase: TouchPhase, x: Double, y: Double, displayID: Int = 1,
+                   serviceID: UInt64 = HIDReports.mainTouchscreen, digitizerTarget: UInt64 = 0,
+                   replayOnDisconnect: Bool = true) async throws {
+        if needsTouchAuth && authenticatedDisplayID != displayID {
             // iOS 27 drops host touches unless a media stream is running; the daemon keeps one.
-            _ = try await daemon.startMirror(udid)
+            _ = try await daemon.startMirror(udid, displayID: displayID)
             try await Task.sleep(for: .milliseconds(500))
-            touchAuthenticated = true
+            authenticatedDisplayID = displayID
         }
         if phase == .began { touchEdge = DigitizerEdge(x: x, y: y) }
         let edge = touchEdge
@@ -252,11 +329,11 @@ actor ServiceChannels {
         let service: String, message: XPCDictionary
         if edge != .none {
             service = DeviceService.indigoHID
-            message = HIDReports.digitizerMessage(phase, x: x, y: y, edge: edge)
+            message = HIDReports.digitizerMessage(phase, x: x, y: y, edge: edge, target: digitizerTarget)
         } else {
             let state = phase == .ended ? HIDReports.release : HIDReports.contact
             service = DeviceService.universalHID
-            message = HIDReports.touchMessage(HIDReports.touchscreen(state: state, x: x, y: y))
+            message = HIDReports.touchMessage(HIDReports.touchscreen(state: state, x: x, y: y), service: serviceID)
         }
         if replayOnDisconnect {
             try await send(service, message)
@@ -293,13 +370,13 @@ actor ServiceChannels {
             if !retriesTimeout, case DeviceHubError.timeout = error {
                 Diagnostics.record("ios.channel.timeout", ["device": Diagnostics.deviceID(udid), "service": service])
                 await connections.removeValue(forKey: service)?.close()
-                touchAuthenticated = false
+                authenticatedDisplayID = nil
                 throw error
             }
             Diagnostics.record("ios.channel.retry", ["device": Diagnostics.deviceID(udid), "service": service, "error": String(describing: error)])
             // A dead channel fails its first use; open a fresh one once before giving up.
             await connections.removeValue(forKey: service)?.close()
-            touchAuthenticated = false
+            authenticatedDisplayID = nil
             return try await body(try await connection(for: service))
         }
     }

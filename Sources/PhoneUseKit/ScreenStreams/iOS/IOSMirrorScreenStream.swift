@@ -71,10 +71,14 @@ final class MirrorScreenStream: ScreenStream {
                         renderer.flush()
                         recordingSink.fail("The video stream dropped frames. Start a new recording.")
                     }
-                    guard let sample = decoder.sample(fromAccessUnit: frame.dropFirst(), isKey: frameKind != 1) else { continue }
+                    guard let decoded = decoder.sample(fromAccessUnit: frame.dropFirst(), isKey: frameKind != 1) else { continue }
+                    if decoded.formatChanged {
+                        recordingSink.frameCapture.reset()
+                        renderer.flush()
+                    }
                     if renderer.status == .failed { renderer.flush() }
-                    renderer.enqueue(sample)
-                    recordingSink.append(sample)
+                    renderer.enqueue(decoded.sample)
+                    recordingSink.append(decoded.sample)
                     if let fps = meter.tick() {
                         await MainActor.run { owner.value?.onFrame?(fps) }
                     }
@@ -108,8 +112,9 @@ final class MirrorScreenStream: ScreenStream {
 /// Turns length-prefixed HEVC access units into sample buffers, tracking the parameter sets.
 struct HEVCSampleBuilder {
     private var format: CMVideoFormatDescription?
+    private var dimensions: CMVideoDimensions?
 
-    mutating func sample(fromAccessUnit unit: Data, isKey: Bool) -> CMSampleBuffer? {
+    mutating func sample(fromAccessUnit unit: Data, isKey: Bool) -> (sample: CMSampleBuffer, formatChanged: Bool)? {
         var parameterSets: [UInt8: Data] = [:]
         var payload = Data()
         var index = unit.startIndex
@@ -127,11 +132,19 @@ struct HEVCSampleBuilder {
                 payload.append(nal)
             }
         }
-        if let vps = parameterSets[32], let sps = parameterSets[33], let pps = parameterSets[34] {
-            format = Self.formatDescription(vps: vps, sps: sps, pps: pps) ?? format
+        var formatChanged = false
+        if let vps = parameterSets[32], let sps = parameterSets[33], let pps = parameterSets[34],
+           let next = Self.formatDescription(vps: vps, sps: sps, pps: pps) {
+            let nextDimensions = CMVideoFormatDescriptionGetDimensions(next)
+            if let dimensions, dimensions.width != nextDimensions.width || dimensions.height != nextDimensions.height {
+                formatChanged = true
+            }
+            format = next
+            dimensions = nextDimensions
         }
-        guard let format, !payload.isEmpty else { return nil }
-        return VideoSampleBuffer.make(payload, format: format, isKey: isKey)
+        guard let format, !payload.isEmpty,
+              let buffer = VideoSampleBuffer.make(payload, format: format, isKey: isKey) else { return nil }
+        return (buffer, formatChanged)
     }
 
     private static func formatDescription(vps: Data, sps: Data, pps: Data) -> CMVideoFormatDescription? {

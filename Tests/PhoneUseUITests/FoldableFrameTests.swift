@@ -6,10 +6,10 @@ import XCTest
 
 @MainActor
 final class FoldableFrameTests: XCTestCase {
-    private func device(_ productType: String) throws -> DeviceSummary {
+    private func device(_ productType: String, connection: String = "simulator") throws -> DeviceSummary {
         try JSONDecoder().decode(DeviceSummary.self, from: Data("""
-            {"udid":"simulator:fixture","name":"\(productType)","productType":"\(productType)",
-             "connection":"simulator","state":"ready","session":"closed"}
+            {"udid":"\(connection):fixture","name":"\(productType)","productType":"\(productType)",
+             "connection":"\(connection)","state":"ready","session":"closed"}
             """.utf8))
     }
 
@@ -17,9 +17,16 @@ final class FoldableFrameTests: XCTestCase {
         let duo = try device("iPhone Duo")
         XCTAssertEqual(DeviceFrameStyle(duo), .foldableCover)
         XCTAssertEqual(DeviceFrameStyle(duo, showsInnerPanel: true), .foldableInner)
+        let physicalDuo = try device("iPhone19,4", connection: "usb")
+        XCTAssertEqual(physicalDuo.modelName, "iPhone Duo")
+        XCTAssertTrue(physicalDuo.isFoldablePhone)
+        XCTAssertEqual(DeviceFrameStyle(physicalDuo), .foldableCover)
+        XCTAssertEqual(DeviceFrameStyle(physicalDuo, showsInnerPanel: true), .foldableInner)
         XCTAssertEqual(DeviceFrameStyle(try device("iPhone 17 Pro"), showsInnerPanel: true), .iPhone)
+        XCTAssertEqual(DeviceFrameStyle(try device("iPhone19,3", connection: "usb"), showsInnerPanel: true), .iPhone)
         // Before a stream reports its size, a stopped Duo shows its cover's proportions.
         XCTAssertEqual(DeviceFrameStyle(duo).defaultScreenAspectRatio, 1398.0 / 2034.0, accuracy: 0.0001)
+        XCTAssertEqual(DeviceFrameStyle(physicalDuo).defaultScreenAspectRatio, 1398.0 / 2034.0, accuracy: 0.0001)
         XCTAssertNotNil(DeviceFrameStyle.foldableCover.hinge)
         XCTAssertNil(DeviceFrameStyle.iPhone.hinge)
     }

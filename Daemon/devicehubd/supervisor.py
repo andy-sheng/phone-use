@@ -1050,7 +1050,8 @@ class Supervisor:
         if method == "startMirror":
             self._ios_record(udid)
             worker = await self._worker(udid)
-            return await worker.call("startMirror", {}, timeout=60)
+            forwarded = {"displayID": params["displayID"]} if params.get("displayID") is not None else {}
+            return await worker.call("startMirror", forwarded, timeout=60)
         if method in {"androidSandboxApps", "androidSandboxList", "androidSandboxRead"} or (
                 method in {"mountSandbox", "sandboxMounts", "unmountSandbox"} and
                 isinstance(udid, str) and udid.startswith("android:")):

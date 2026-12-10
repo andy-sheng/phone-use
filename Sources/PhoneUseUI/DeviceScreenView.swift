@@ -174,13 +174,6 @@ private struct PreviewRotation: ViewModifier, Animatable {
     }
 }
 
-extension DeviceSummary {
-    /// A book-style foldable iPhone, such as the iPhone Duo simulator.
-    var isFoldablePhone: Bool {
-        !isAndroid && productType?.localizedCaseInsensitiveContains("Duo") == true
-    }
-}
-
 /// The proportions and hardware buttons of the preview frame.
 enum DeviceFrameStyle {
     /// A foldable's outer screen, with the hinge along its leading edge, and its inner panel.
