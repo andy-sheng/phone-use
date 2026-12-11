@@ -94,6 +94,8 @@ struct PhoneUseWindow: View {
                     ContentUnavailableView("未选择设备", systemImage: "iphone")
                 }
             }
+        } compactPanel: { _ in
+            CompactMCPActivityPanel(activity: activity)
         }
         .onChange(of: model.devices.map { "\($0.id)|\($0.state.rawValue)" }, initial: true) {
             credentialRevision += 1

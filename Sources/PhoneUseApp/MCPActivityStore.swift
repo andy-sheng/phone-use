@@ -11,6 +11,8 @@ final class MCPActivityStore: ObservableObject {
         let name: String
         let device: String
         let arguments: String
+        /// The arguments other than the device on one line, such as `x=120 y=340`.
+        let argumentSummary: String
         let startedAt: Date
         var state: State = .running
         var elapsed: TimeInterval?
@@ -48,7 +50,8 @@ final class MCPActivityStore: ObservableObject {
         let start = ProcessInfo.processInfo.systemUptime
         calls.insert(Call(id: token, name: Self.bounded(params["name"] as? String ?? "未知工具", limit: 200),
                           device: Self.bounded(args["device"] as? String ?? "自动选择设备", limit: 300),
-                          arguments: Self.json(displayedArguments), startedAt: Date()), at: 0)
+                          arguments: Self.json(displayedArguments),
+                          argumentSummary: Self.inlineSummary(displayedArguments), startedAt: Date()), at: 0)
         if calls.count > capacity { calls.removeLast(calls.count - capacity) }
 
         let reply = await operation(line)
@@ -82,6 +85,27 @@ final class MCPActivityStore: ObservableObject {
             remaining -= part.count
         }
         return parts.isEmpty ? "调用完成，无文本结果。" : parts.joined(separator: "\n")
+    }
+
+    private static func inlineSummary(_ value: Any) -> String {
+        let text: String
+        if let arguments = value as? [String: Any] {
+            text = arguments.filter { $0.key != "device" }
+                .sorted { $0.key < $1.key }
+                .map { key, value in "\(key)=\((value as? String) ?? compactJSON(value))" }
+                .joined(separator: " ")
+        } else {
+            text = compactJSON(value)
+        }
+        let line = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        return line.count > 300 ? line.prefix(300) + "…" : line
+    }
+
+    private static func compactJSON(_ value: Any) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: value,
+                                                     options: [.sortedKeys, .fragmentsAllowed, .withoutEscapingSlashes]),
+              let text = String(data: data, encoding: .utf8) else { return "…" }
+        return text
     }
 
     private static func json(_ value: Any) -> String {

@@ -10,6 +10,8 @@ import SwiftUI
 struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
     var isCompact = false
     var isResizingWindow = false
+    /// The width the compact window's side panel adds beside the device.
+    var compactSidePanelWidth: CGFloat = 0
     let showsPanel: Bool
     var panelAtBottom = false
     @ViewBuilder var sidebar: Sidebar
@@ -53,7 +55,9 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
                 splitWorkspace
             }
         }
-        .frame(minWidth: isCompact || isResizingWindow ? CompactLayout.minimumSize.width : 940,
+        // The panel raises the minimum only once the window has grown around it.
+        .frame(minWidth: isCompact || isResizingWindow
+                   ? CompactLayout.minimumSize.width + (isResizingWindow ? 0 : compactSidePanelWidth) : 940,
                minHeight: isCompact || isResizingWindow ? CompactLayout.minimumSize.height - 60 : 680)
     }
 
@@ -155,17 +159,65 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
     }
 }
 
-/// The floating device and its two rows of controls share one transparent window.
-struct CompactDeviceWorkspace<Actions: View, Stage: View, Controls: View>: View {
+/// The floating device and its two rows of controls share one transparent window, with an
+/// optional translucent panel beside them.
+struct CompactDeviceWorkspace<Actions: View, Stage: View, Controls: View, SidePanel: View>: View {
     let title: String
     let subtitle: String
-    var occupant: DeviceOccupant? = nil
+    var occupant: DeviceOccupant?
+    var sidePanelPlacement: CompactSidePanelPlacement
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @ViewBuilder var actions: Actions
-    @ViewBuilder var stage: Stage
-    @ViewBuilder var controls: Controls
+    let actions: Actions
+    let stage: Stage
+    let controls: Controls
+    let sidePanel: SidePanel
+
+    init(title: String, subtitle: String, occupant: DeviceOccupant? = nil,
+         sidePanelPlacement: CompactSidePanelPlacement = CompactSidePanelPlacement(),
+         @ViewBuilder actions: () -> Actions, @ViewBuilder stage: () -> Stage,
+         @ViewBuilder controls: () -> Controls, @ViewBuilder sidePanel: () -> SidePanel) {
+        self.title = title
+        self.subtitle = subtitle
+        self.occupant = occupant
+        self.sidePanelPlacement = sidePanelPlacement
+        self.actions = actions()
+        self.stage = stage()
+        self.controls = controls()
+        self.sidePanel = sidePanel()
+    }
 
     var body: some View {
+        let placement = sidePanelPlacement
+        HStack(spacing: 0) {
+            if placement.isVisible && placement.edge == .leading {
+                sidePanelSurface(edge: .leading)
+            }
+            deviceColumn
+                .frame(width: placement.columnWidth)
+            if placement.isVisible && placement.edge == .trailing {
+                sidePanelSurface(edge: .trailing)
+            }
+        }
+        // While the window grows or shrinks around the panel, the device keeps its place on
+        // the side away from the panel.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: placement.edge == .leading ? .trailing : .leading)
+    }
+
+    private func sidePanelSurface(edge: HorizontalEdge) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return sidePanel
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipShape(shape)
+            .compactPanelSurface(in: shape, reduceTransparency: reduceTransparency)
+            .padding(edge == .leading ? .leading : .trailing, CompactLayout.sidePanelMargin)
+            // Level with the navigation capsule above and the device controls below.
+            .padding(.top, 6)
+            .padding(.bottom, CompactLayout.resizeHandleHeight)
+            .frame(width: CompactLayout.sidePanelWidth)
+            .transition(.opacity)
+    }
+
+    private var deviceColumn: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 HStack(spacing: 8) {
@@ -233,6 +285,35 @@ struct CompactDeviceWorkspace<Actions: View, Stage: View, Controls: View>: View 
             }
         } else {
             Capsule().fill(.clear).glassCapsule()
+        }
+    }
+}
+
+extension CompactDeviceWorkspace where SidePanel == EmptyView {
+    init(title: String, subtitle: String, occupant: DeviceOccupant? = nil,
+         @ViewBuilder actions: () -> Actions, @ViewBuilder stage: () -> Stage,
+         @ViewBuilder controls: () -> Controls) {
+        self.init(title: title, subtitle: subtitle, occupant: occupant, actions: actions, stage: stage,
+                  controls: controls, sidePanel: { EmptyView() })
+    }
+}
+
+private extension View {
+    /// A see-through surface for the compact window's side panel: the desktop shows through,
+    /// dimmed enough to keep text legible.
+    @ViewBuilder
+    func compactPanelSurface<S: InsettableShape>(in shape: S, reduceTransparency: Bool) -> some View {
+        if reduceTransparency {
+            background(.background, in: shape)
+                .overlay(shape.strokeBorder(.separator, lineWidth: 0.5))
+        } else if #available(macOS 26, *) {
+            glassEffect(.clear.tint(.black.opacity(0.28)), in: shape)
+                .environment(\.colorScheme, .dark)
+        } else {
+            background(.ultraThinMaterial, in: shape)
+                .background(.black.opacity(0.28), in: shape)
+                .overlay(shape.strokeBorder(.white.opacity(0.14), lineWidth: 0.5))
+                .environment(\.colorScheme, .dark)
         }
     }
 }

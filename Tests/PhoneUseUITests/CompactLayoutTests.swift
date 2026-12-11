@@ -334,6 +334,272 @@ final class CompactLayoutTests: XCTestCase {
         XCTAssertEqual(window.collectionBehavior, originalBehavior)
     }
 
+    func testChosenFrameLengthSizesTheStageBeyondTheDefaultCap() {
+        let ratio = DeviceFrameStyle.iPhone.outerAspectRatio(screenAspectRatio: 393.0 / 852.0)
+        let available = CGSize(width: 1728, height: 1400)
+        for length: CGFloat in [420, 640, 900] {
+            let stage = CompactLayout.stageSize(frameAspectRatio: ratio, available: available, chromeHeight: chrome,
+                                                frameLength: length)
+            XCTAssertEqual(frameSize(in: stage).height, length, accuracy: 1)
+            XCTAssertEqual(CompactLayout.frameLength(inStage: stage, frameAspectRatio: ratio), length, accuracy: 1)
+            // The same length becomes the width once the device turns.
+            let landscape = CompactLayout.stageSize(frameAspectRatio: 1 / ratio, available: available,
+                                                    chromeHeight: chrome, frameLength: length)
+            XCTAssertEqual(CompactLayout.frameLength(inStage: landscape, frameAspectRatio: 1 / ratio), length, accuracy: 1)
+        }
+        // The screen still bounds a length chosen on a larger one.
+        let small = CompactLayout.stageSize(frameAspectRatio: ratio, available: CGSize(width: 1280, height: 700),
+                                            chromeHeight: chrome, frameLength: 2000)
+        XCTAssertLessThanOrEqual(small.height + chrome, 700 * CompactLayout.screenFraction + 1)
+    }
+
+    func testResizeHandleScalesTheDeviceAndKeepsTheChosenSize() async throws {
+        _ = NSApplication.shared
+        let suite = "CompactLayoutTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controller = CompactWindowController(defaults: defaults)
+        let host = NSHostingController(rootView: CompactFixture(controller: controller, layer: CALayer()))
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.setContentSize(CGSize(width: 1040, height: 720))
+        window.center()
+        window.orderBack(nil)
+        defer { window.close() }
+        try await waitForResize(controller)
+
+        let ratio = DeviceFrameStyle.iPhone.outerAspectRatio(screenAspectRatio: 393.0 / 852.0)
+        controller.setCompact(true, frameAspectRatio: ratio, reduceMotion: true)
+        try await waitForResize(controller)
+        let start = window.frame
+        let defaultLength = fittedLength(of: window, ratio: ratio)
+
+        // Dragging the handle up shrinks the device by as much, below a fixed top and center.
+        let handleY = start.minY + CompactLayout.resizeHandleHeight / 2
+        controller.dragResizeHandle(to: handleY, frameAspectRatio: ratio)
+        controller.dragResizeHandle(to: handleY + 60, frameAspectRatio: ratio)
+        controller.dragResizeHandle(to: handleY + 120, frameAspectRatio: ratio)
+        controller.endResizeHandleDrag()
+        XCTAssertEqual(window.frame.maxY, start.maxY, accuracy: 1)
+        XCTAssertEqual(window.frame.midX, start.midX, accuracy: 1)
+        XCTAssertEqual(window.frame.height, start.height - 120, accuracy: 1)
+        let chosen = try XCTUnwrap(controller.preferredFrameLength)
+        XCTAssertEqual(chosen, defaultLength - 120, accuracy: 1)
+        XCTAssertEqual(fittedLength(of: window, ratio: ratio), chosen, accuracy: 1)
+
+        // The device cannot shrink past the smallest window.
+        controller.dragResizeHandle(to: handleY, frameAspectRatio: ratio)
+        controller.dragResizeHandle(to: handleY + 2000, frameAspectRatio: ratio)
+        controller.endResizeHandleDrag()
+        XCTAssertEqual(window.frame.height, CompactLayout.minimumSize.height, accuracy: 1)
+        XCTAssertEqual(try XCTUnwrap(controller.preferredFrameLength), fittedLength(of: window, ratio: ratio), accuracy: 1)
+        controller.dragResizeHandle(to: handleY, frameAspectRatio: ratio)
+        controller.dragResizeHandle(to: handleY - (chosen - fittedLength(of: window, ratio: ratio)), frameAspectRatio: ratio)
+        controller.endResizeHandleDrag()
+        XCTAssertEqual(fittedLength(of: window, ratio: ratio), chosen, accuracy: 1)
+
+        // Turning the device keeps the frame's longest side.
+        controller.fit(frameAspectRatio: 1 / ratio, reduceMotion: true)
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(fittedLength(of: window, ratio: 1 / ratio), chosen, accuracy: 1)
+        XCTAssertEqual(window.frame.maxY, start.maxY, accuracy: 1)
+        controller.fit(frameAspectRatio: ratio, reduceMotion: true)
+        try await Task.sleep(for: .milliseconds(150))
+
+        // Resizing the window by its edges scales the device and closes the window around it.
+        let loose = NSRect(x: window.frame.minX - 100, y: window.frame.minY - 80,
+                           width: window.frame.width + 200, height: window.frame.height + 80)
+        window.setFrame(loose, display: true)
+        NotificationCenter.default.post(name: NSWindow.didEndLiveResizeNotification, object: window)
+        try await Task.sleep(for: .milliseconds(400))
+        let enlarged = try XCTUnwrap(controller.preferredFrameLength)
+        XCTAssertEqual(enlarged, chosen + 80, accuracy: 1)
+        XCTAssertEqual(fittedLength(of: window, ratio: ratio), enlarged, accuracy: 1)
+        let snug = CompactLayout.stageSize(frameAspectRatio: ratio, available: try XCTUnwrap(window.screen?.visibleFrame.size),
+                                           chromeHeight: CompactLayout.navigationHeight, frameLength: enlarged)
+        XCTAssertEqual(window.frame.width, snug.width, accuracy: 1)
+        XCTAssertEqual(window.frame.height, snug.height + CompactLayout.navigationHeight, accuracy: 1)
+
+        // The chosen size outlives the controller, and a double-click returns to the default.
+        XCTAssertEqual(CompactWindowController(defaults: defaults).preferredFrameLength ?? 0, enlarged, accuracy: 0.01)
+        controller.resetFrameSize(frameAspectRatio: ratio, reduceMotion: true)
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertNil(controller.preferredFrameLength)
+        XCTAssertNil(defaults.object(forKey: "compact.frameLength"))
+        XCTAssertEqual(fittedLength(of: window, ratio: ratio), defaultLength, accuracy: 1)
+
+        controller.setCompact(false, frameAspectRatio: ratio, reduceMotion: true)
+        try await waitForResize(controller)
+    }
+
+    func testSidePanelWidensTheStageWithoutShrinkingTheDevice() {
+        let ratio = DeviceFrameStyle.iPhone.outerAspectRatio(screenAspectRatio: 393.0 / 852.0)
+        let available = CGSize(width: 1728, height: 1080)
+        let panel = CompactLayout.sidePanelWidth
+        for length: CGFloat? in [nil, 420] {
+            let plain = CompactLayout.stageSize(frameAspectRatio: ratio, available: available, chromeHeight: chrome,
+                                                frameLength: length)
+            let paneled = CompactLayout.stageSize(frameAspectRatio: ratio, available: available, chromeHeight: chrome,
+                                                  frameLength: length, sidePanelWidth: panel)
+            XCTAssertEqual(paneled.width, plain.width + panel)
+            XCTAssertEqual(paneled.height, plain.height)
+            XCTAssertEqual(CompactLayout.frameLength(inStage: paneled, frameAspectRatio: ratio, sidePanelWidth: panel),
+                           CompactLayout.frameLength(inStage: plain, frameAspectRatio: ratio), accuracy: 0.5)
+        }
+        // A landscape device on a narrow screen makes room for the panel.
+        let narrow = CGSize(width: 1024, height: 1080)
+        let landscape = CompactLayout.stageSize(frameAspectRatio: 1 / ratio, available: narrow, chromeHeight: chrome,
+                                                sidePanelWidth: panel)
+        XCTAssertLessThanOrEqual(landscape.width, narrow.width * CompactLayout.screenFraction + 1)
+    }
+
+    func testSidePanelOpensBesideTheDeviceWithoutMovingIt() async throws {
+        _ = NSApplication.shared
+        let suite = "CompactLayoutTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controller = CompactWindowController(defaults: defaults)
+        controller.supportsSidePanel = true
+        let probe = ViewProbe()
+        let host = NSHostingController(rootView: CompactFixture(controller: controller, layer: CALayer(), device: probe))
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.setContentSize(CGSize(width: 1040, height: 720))
+        window.center()
+        window.orderBack(nil)
+        defer { window.close() }
+        try await waitForResize(controller)
+
+        let ratio = DeviceFrameStyle.iPhone.outerAspectRatio(screenAspectRatio: 393.0 / 852.0)
+        controller.setCompact(true, frameAspectRatio: ratio, reduceMotion: true)
+        try await waitForResize(controller)
+        XCTAssertFalse(controller.sidePanel.isVisible)
+        let compact = window.frame
+        let device = try screenFrame(of: probe)
+        let panel = CompactLayout.sidePanelWidth
+
+        // A centered window has room after the device, and grows on that side only. A second
+        // toggle before the window has its frame is ignored rather than misplacing the device.
+        controller.setSidePanelVisible(true, reduceMotion: false)
+        controller.setSidePanelVisible(false, reduceMotion: false)
+        try await waitForResize(controller)
+        XCTAssertTrue(controller.sidePanel.isVisible)
+        XCTAssertEqual(controller.sidePanel.edge, .trailing)
+        XCTAssertNil(controller.sidePanel.columnWidth)
+        XCTAssertEqual(window.frame.minX, compact.minX, accuracy: 1)
+        XCTAssertEqual(window.frame.maxY, compact.maxY, accuracy: 1)
+        XCTAssertEqual(window.frame.width, compact.width + panel, accuracy: 1)
+        XCTAssertEqual(window.frame.height, compact.height, accuracy: 1)
+        assertEqual(try screenFrame(of: probe), device)
+        XCTAssertTrue(CompactWindowController(defaults: defaults).prefersSidePanel)
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            // The desktop shows through the panel.
+            let frameView = try XCTUnwrap(window.contentView?.superview)
+            let bitmap = try XCTUnwrap(frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds))
+            frameView.cacheDisplay(in: frameView.bounds, to: bitmap)
+            let scale = CGFloat(bitmap.pixelsWide) / frameView.bounds.width
+            let sample = try XCTUnwrap(bitmap.colorAt(x: Int((frameView.bounds.width - panel / 2) * scale),
+                                                      y: bitmap.pixelsHigh * 3 / 4))
+            XCTAssertLessThan(sample.alphaComponent, 0.98)
+        }
+
+        controller.setSidePanelVisible(false, reduceMotion: false)
+        try await waitForResize(controller)
+        XCTAssertFalse(controller.sidePanel.isVisible)
+        assertEqual(window.frame, compact)
+        assertEqual(try screenFrame(of: probe), device)
+        XCTAssertFalse(CompactWindowController(defaults: defaults).prefersSidePanel)
+
+        // Against the screen's trailing edge the panel opens before the device instead.
+        let visible = try XCTUnwrap(window.screen?.visibleFrame)
+        window.setFrameOrigin(NSPoint(x: visible.maxX - compact.width, y: compact.minY))
+        try await Task.sleep(for: .milliseconds(150))
+        let atEdge = window.frame
+        let edgeDevice = try screenFrame(of: probe)
+        controller.setSidePanelVisible(true, reduceMotion: true)
+        try await waitForResize(controller)
+        XCTAssertEqual(controller.sidePanel.edge, .leading)
+        XCTAssertEqual(window.frame.maxX, atEdge.maxX, accuracy: 1)
+        XCTAssertEqual(window.frame.minX, atEdge.minX - panel, accuracy: 1)
+        assertEqual(try screenFrame(of: probe), edgeDevice)
+
+        // Scaling the device keeps it centered where it was, beside the panel.
+        let handleY = window.frame.minY + CompactLayout.resizeHandleHeight / 2
+        controller.dragResizeHandle(to: handleY, frameAspectRatio: ratio)
+        controller.dragResizeHandle(to: handleY + 80, frameAspectRatio: ratio)
+        controller.endResizeHandleDrag()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(window.frame.height, atEdge.height - 80, accuracy: 1)
+        XCTAssertEqual(try screenFrame(of: probe).midX, edgeDevice.midX, accuracy: 1)
+        XCTAssertEqual(fittedLength(of: window, ratio: ratio, sidePanel: panel),
+                       try XCTUnwrap(controller.preferredFrameLength), accuracy: 1)
+
+        // The panel leaves with the compact window and returns with it.
+        controller.setCompact(false, frameAspectRatio: ratio, reduceMotion: true)
+        try await waitForResize(controller)
+        XCTAssertFalse(controller.sidePanel.isVisible)
+        controller.setCompact(true, frameAspectRatio: ratio, reduceMotion: true)
+        try await waitForResize(controller)
+        XCTAssertTrue(controller.sidePanel.isVisible)
+        XCTAssertEqual(fittedLength(of: window, ratio: ratio, sidePanel: panel),
+                       try XCTUnwrap(controller.preferredFrameLength), accuracy: 1)
+        controller.setCompact(false, frameAspectRatio: ratio, reduceMotion: true)
+        try await waitForResize(controller)
+    }
+
+    func testSidePanelStaysClosedWhenTheAppProvidesNone() async throws {
+        _ = NSApplication.shared
+        let suite = "CompactLayoutTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "compact.showsSidePanel")
+        let controller = CompactWindowController(defaults: defaults)
+        let host = NSHostingController(rootView: CompactFixture(controller: controller, layer: CALayer()))
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.setContentSize(CGSize(width: 1040, height: 720))
+        window.center()
+        window.orderBack(nil)
+        defer { window.close() }
+        try await waitForResize(controller)
+        controller.setCompact(true, frameAspectRatio: 0.5, reduceMotion: true)
+        try await waitForResize(controller)
+        let compact = window.frame
+        XCTAssertFalse(controller.sidePanel.isVisible)
+        controller.setSidePanelVisible(true, reduceMotion: true)
+        try await waitForResize(controller)
+        XCTAssertFalse(controller.sidePanel.isVisible)
+        XCTAssertEqual(window.frame, compact)
+        controller.setCompact(false, frameAspectRatio: 0.5, reduceMotion: true)
+        try await waitForResize(controller)
+    }
+
+    private func screenFrame(of probe: ViewProbe) throws -> NSRect {
+        let view = try XCTUnwrap(probe.view)
+        let window = try XCTUnwrap(view.window)
+        window.contentView?.layoutSubtreeIfNeeded()
+        return window.convertToScreen(view.convert(view.bounds, to: nil))
+    }
+
+    private func assertEqual(_ actual: NSRect, _ expected: NSRect, file: StaticString = #filePath, line: UInt = #line) {
+        for (a, e) in [(actual.minX, expected.minX), (actual.minY, expected.minY),
+                       (actual.width, expected.width), (actual.height, expected.height)] {
+            XCTAssertEqual(a, e, accuracy: 1, "\(actual) != \(expected)", file: file, line: line)
+        }
+    }
+
+    private func fittedLength(of window: NSWindow, ratio: CGFloat, sidePanel: CGFloat) -> CGFloat {
+        CompactLayout.frameLength(inStage: CGSize(width: window.frame.width,
+                                                  height: window.frame.height - CompactLayout.navigationHeight),
+                                  frameAspectRatio: ratio, sidePanelWidth: sidePanel)
+    }
+
+    private func fittedLength(of window: NSWindow, ratio: CGFloat) -> CGFloat {
+        CompactLayout.frameLength(inStage: CGSize(width: window.frame.width,
+                                                  height: window.frame.height - CompactLayout.navigationHeight),
+                                  frameAspectRatio: ratio)
+    }
+
     private func assertTransparentCompactWindow(_ window: NSWindow) throws {
         let frameView = try XCTUnwrap(window.contentView?.superview)
         let bitmap = try XCTUnwrap(frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds))
@@ -374,27 +640,38 @@ final class CompactLayoutTests: XCTestCase {
     }
 }
 
+/// Finds a view in the fixture once it is in a window.
+private final class ViewProbe {
+    weak var view: NSView?
+}
+
 private struct CompactFixture: View {
     @ObservedObject var controller: CompactWindowController
     let layer: CALayer
+    var device: ViewProbe?
 
     var body: some View {
         DeviceWorkspaceView(isCompact: controller.isCompact, isResizingWindow: controller.isResizing,
+                            compactSidePanelWidth: controller.sidePanel.width,
                             showsPanel: !controller.isCompact) {
             List { Text("Device") }
         } detail: {
             Group {
                 if controller.isCompact {
-                    CompactDeviceWorkspace(title: "iPhone", subtitle: "USB · 60 fps") {
+                    CompactDeviceWorkspace(title: "iPhone", subtitle: "USB · 60 fps",
+                                           sidePanelPlacement: controller.sidePanel) {
                         Image(systemName: "pin.fill")
                     } stage: {
                         DeviceFrame(screenAspectRatio: 0.5) {
                             ScreenSurface(screenLayer: layer, acceptsInput: false, onTouch: { _, _ in })
                         }
+                        .background(WindowStageReader { [device] in device?.view = $0 })
                         .padding(CompactLayout.screenInsets)
                     } controls: {
                         Image(systemName: "camera.viewfinder").padding(8).glassCapsule()
                             .frame(height: CompactLayout.controlsHeight)
+                    } sidePanel: {
+                        Text("Calls").frame(maxHeight: .infinity, alignment: .top).padding()
                     }
                 } else {
                     ZStack {
