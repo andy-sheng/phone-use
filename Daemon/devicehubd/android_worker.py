@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import uuid
 from typing import Any
 
@@ -36,6 +37,12 @@ KEYBOARD_CODES = {
     45: 69, 46: 70, 47: 71, 48: 72, 49: 73, 51: 74, 52: 75, 53: 68, 54: 55, 55: 56, 56: 76,
     74: 122, 75: 92, 76: 112, 77: 123, 78: 93, 79: 22, 80: 21, 81: 20, 82: 19,
 }
+KEYCODE_TAB, KEYCODE_ENTER, KEYCODE_PASTE = 61, 66, 279
+# Newlines and tabs that end the text are pressed after the paste, so they submit or move focus.
+TRAILING_KEYS = {"\n": KEYCODE_ENTER, "\t": KEYCODE_TAB}
+TEXT_LIMIT = 10_000
+# Android 7 (API 24) is the first release whose text views handle KEYCODE_PASTE.
+PASTE_MIN_SDK = 24
 TAP_HOLD = 0.05
 SWIPE_STEP = 0.01
 INPUT_START_WAIT = 20
@@ -65,6 +72,20 @@ def check_input_permission(adb_path: str, serial: str) -> None:
         )
     if result.returncode:
         raise RpcError("inputCheckFailed", f"Cannot verify Android input permission: {detail[:2000] or 'ADB command failed'}")
+
+
+def clipboard_text(text: Any) -> tuple[str, list[int]]:
+    """Splits text into the part pasted in one go and the Enter/Tab keys pressed after it.
+
+    The paste inserts the text regardless of the active input method, which would otherwise
+    compose typed letters (for example into Pinyin candidates).
+    """
+    if not isinstance(text, str) or not 1 <= len(text) <= TEXT_LIMIT:
+        raise RpcError("invalidParams", f"Text must contain 1–{TEXT_LIMIT} Unicode code points per call")
+    if any(unicodedata.category(char) in ("Cc", "Cs") and char not in TRAILING_KEYS for char in text):
+        raise RpcError("invalidParams", "Unsupported control character in text. Only newline and tab are accepted")
+    body = text.rstrip("".join(TRAILING_KEYS))
+    return body, [TRAILING_KEYS[char] for char in text[len(body):]]
 
 
 class AndroidDevice:
@@ -283,7 +304,7 @@ class AndroidDevice:
             "submitUnlockPIN": self._submit_unlock_pin,
             "screenshot": self._screenshot, "touch": self._touch, "tap": self._tap,
             "swipe": self._swipe, "press": self._press, "keyboardInput": self._keyboard_input, "launch": self._launch,
-            "rotate": self._rotate, "restoreRotation": self._restore_rotation,
+            "typeText": self._type_text, "rotate": self._rotate, "restoreRotation": self._restore_rotation,
         }.get(action)
         if handler is None:
             raise RpcError("unknownMethod", f"Unknown Android action: {action}")
@@ -437,16 +458,32 @@ class AndroidDevice:
         self.driver.key(KEY_UP, key)
         self.held_keys.discard(key)
 
+    def _stroke(self, code: int, meta: int = 0) -> None:
+        self.held_keys.add(code)
+        self.driver.key(KEY_DOWN, code, meta)
+        self.driver.key(KEY_UP, code, meta)
+        self.held_keys.discard(code)
+
     def _keyboard_input(self, params, owner):
         strokes = preview_keys(params.get("keys"))
         self._check_input()
         for usage, shift in strokes:
-            code = KEYBOARD_CODES[usage]
-            meta = 0x41 if shift else 0  # META_SHIFT_ON | META_SHIFT_LEFT_ON
-            self.held_keys.add(code)
-            self.driver.key(KEY_DOWN, code, meta)
-            self.driver.key(KEY_UP, code, meta)
-            self.held_keys.discard(code)
+            self._stroke(KEYBOARD_CODES[usage], 0x41 if shift else 0)  # META_SHIFT_ON | META_SHIFT_LEFT_ON
+
+    def _type_text(self, params, owner):
+        """Pastes the text through the device clipboard, replacing what it held."""
+        body, keys = clipboard_text(params.get("text"))
+        self._check_input()
+        if body and self.driver.sdk_version() < PASTE_MIN_SDK:
+            raise RpcError("unsupported", "Android text input needs Android 7 or later. Use the on-screen keyboard")
+        if body:
+            self.driver.stage_clipboard(body)
+        try:
+            for code in ([KEYCODE_PASTE] if body else []) + keys:
+                self._stroke(code)
+        except RpcError as error:
+            raise RpcError("textInputUncertain", "Text input may be partial. Inspect the field before retrying; "
+                           f"input was not replayed ({error.message})") from error
 
     def _launch(self, params: dict[str, str], owner: str) -> None:
         bundle = params.get("bundleID", "")

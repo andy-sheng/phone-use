@@ -34,6 +34,61 @@ final class UIAutomationTests: XCTestCase {
         XCTAssertThrowsError(try DeviceTextInput(String(repeating: "a", count: 10_001)))
     }
 
+    func testClipboardInputPastesTheBodyAndPressesOnlyTrailingReturnAndTab() throws {
+        let input = try ClipboardTextInput("中文\nline\t\n")
+        XCTAssertEqual(input.body, "中文\nline")
+        XCTAssertEqual(input.keys, [DeviceKeystroke(.tab), DeviceKeystroke(.enter)])
+        XCTAssertEqual(input.trailingText, "\t\n")
+        let keysOnly = try ClipboardTextInput("\n")
+        XCTAssertEqual(keysOnly.body, "")
+        XCTAssertEqual(keysOnly.trailingText, "\n")
+        XCTAssertEqual(try ClipboardTextInput("👩🏽‍💻").body, "👩🏽‍💻")
+        XCTAssertThrowsError(try ClipboardTextInput("a\r\n"))
+        XCTAssertThrowsError(try ClipboardTextInput(""))
+    }
+
+    func testPhysicalIOSPastesInOneDaemonRequestAndFallsBackToKeysOnlyForUSText() async throws {
+        actor Log { var events: [String] = []; func add(_ event: String) { events.append(event) } }
+        let unavailable = DeviceHubError.daemon(code: "pasteboardUnavailable", message: "No input was sent")
+        func deliver(_ text: String, failing failure: Error? = nil, log: Log = Log()) async throws -> (TextDelivery, [String]) {
+            let delivery = try await IOSDeviceConnection.deliver(text,
+                paste: { await log.add("paste \($0) then \($1.debugDescription)"); if let failure { throw failure } },
+                type: { await log.add("type \($0.debugDescription)") })
+            return (delivery, await log.events)
+        }
+        var (delivery, events) = try await deliver("你好 Ab\n")
+        XCTAssertEqual(delivery, .paste)
+        XCTAssertEqual(events, ["paste 你好 Ab then \"\\n\""])
+        (delivery, events) = try await deliver("Ab\n", failing: unavailable)
+        XCTAssertEqual(delivery, .keys)
+        XCTAssertEqual(events, ["paste Ab then \"\\n\"", "type \"Ab\\n\""])
+        (delivery, events) = try await deliver("\n")
+        XCTAssertEqual(delivery, .keys)
+        XCTAssertEqual(events, ["type \"\\n\""])
+        do {
+            _ = try await deliver("你好", failing: unavailable)
+            XCTFail("Text that hardware keys cannot type must fail")
+        } catch DeviceHubError.capabilityUnavailable(let message) {
+            XCTAssertTrue(message.contains("pasteboard"))
+        }
+        do {
+            _ = try await deliver(String(repeating: "a", count: IOSDeviceConnection.keyboardTextLimit + 1), failing: unavailable)
+            XCTFail("Hardware keys accept a bounded batch")
+        } catch DeviceHubError.capabilityUnavailable {}
+        // Once the paste may have reached the device, the text is never sent a second time.
+        let log = Log()
+        do {
+            _ = try await deliver("Ab", failing: DeviceHubError.daemon(code: "textInputUncertain", message: "partial"), log: log)
+            XCTFail("Uncertain input is reported, not retried")
+        } catch DeviceHubError.daemon(code: "textInputUncertain", _) {}
+        let attempts = await log.events
+        XCTAssertEqual(attempts, ["paste Ab then \"\""])
+        do {
+            _ = try await deliver("bad\u{0000}")
+            XCTFail("Control characters are rejected")
+        } catch {}
+    }
+
     func testPhysicalTreeDecodesUnknownGeometryAndEnabledStateWithoutFabricatingValues() throws {
         let data = Data(#"{"elements":[{"type":"Button","label":"Save","depth":0}],"truncated":false,"coordinateSpace":"unavailable"}"#.utf8)
         let tree = try JSONDecoder().decode(UITree.self, from: data)
@@ -83,7 +138,7 @@ final class UIAutomationTests: XCTestCase {
         let field = try XCTUnwrap(tree.elements.first { ["TextField", "SearchField"].contains($0.type) && $0.label != nil })
         let text = "今天 10:30 🎾"
         do {
-            try await connection.typeText(text, target: UISelector(label: field.label, elementType: field.type))
+            _ = try await connection.typeText(text, target: UISelector(label: field.label, elementType: field.type))
         } catch {
             let outline = try await connection.uiTree().outline
             XCTFail("\(error)\n\(outline)")
@@ -131,7 +186,7 @@ final class UIAutomationTests: XCTestCase {
         try await connection.activate(UISelector(label: backLabel, elementType: "Button"))
         try await Task.sleep(for: .milliseconds(500))
         // Digits avoid locale/IME composition differences in this device-independent assertion.
-        try await connection.typeText("424242", target: UISelector(label: search.label, elementType: "TextField"))
+        _ = try await connection.typeText("424242", target: UISelector(label: search.label, elementType: "TextField"))
         try await Task.sleep(for: .milliseconds(500))
         let typed = try await connection.uiTree()
         XCTAssertTrue(typed.elements.contains { $0.type == "TextField" && $0.value == "424242" }, "HID delivery must be verified in the resulting field value")

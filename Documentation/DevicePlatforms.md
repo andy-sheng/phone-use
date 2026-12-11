@@ -248,9 +248,16 @@ operations to `ios_ui.py` through the existing daemon. A bounded, serialized AX 
 same DTX connection. Inspector cleanup runs on success, failure and cancellation independently of
 the persistent settings channel. Only development-signed foreground apps expose this hierarchy.
 Physical trees omit unavailable geometry and value, and enabled state may be unknown. Truncated
-trees cannot be used for selector actions. On iOS 27+, `ios_keyboard.py` supplies a temporary virtual
-HID keyboard authenticated by the worker's existing media stream; partial input is never replayed.
-Android still reports these capabilities as unavailable. The MCP contract and compatibility details are in [MCP.md](MCP.md).
+trees cannot be used for selector actions. Physical `typeText` with a `clipboard` parameter has
+`ios_keyboard.py` replace the general pasteboard through `com.apple.coredevice.pasteboardservice` on
+the worker's tunnel and read back its primary type, before any focus or key. It then presses
+Command-V and any trailing Return or Tab on a temporary virtual HID keyboard, so the active input
+method cannot recompose the text. iOS 27 accepts that keyboard only while the worker's media stream
+authenticates it; earlier systems accept it without one. A `pasteboardUnavailable` reply means
+nothing was sent, and the app then types US-keyboard text as HID keys. Partial input is never replayed.
+Android has no element targeting. Its `typeText` sends `SET_CLIPBOARD` and `GET_CLIPBOARD` on the
+worker's scrcpy control socket, pastes with `KEYCODE_PASTE` only after the clipboard reads back
+unchanged, then presses trailing Enter or Tab. The MCP contract and compatibility details are in [MCP.md](MCP.md).
 
 Release builds keep library validation; both frameworks are signed by Apple (`anchor apple`).
 Offline tests cover discovery parsing, supervisor routing and input mapping;

@@ -117,6 +117,18 @@ actor AndroidDeviceConnection: DeviceConnection {
         _ = try await request("press", params)
     }
 
+    /// The worker pastes the text through the device clipboard after reading it back, then presses
+    /// any trailing Enter or Tab. Android has no element targeting, so the focused field receives it.
+    func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery {
+        let input = try ClipboardTextInput(text)
+        guard target == nil else {
+            throw DeviceHubError.capabilityUnavailable("Element targeting on Android. Tap the field, then type into the focused field")
+        }
+        try requireOpen()
+        _ = try await request("typeText", ["text": text, "owner": owner])
+        return input.body.isEmpty ? .keys : .paste
+    }
+
     func sendKeystrokes(_ keys: [DeviceKeystroke]) async throws {
         try requireOpen()
         let payload = String(decoding: try JSONEncoder().encode(keys), as: UTF8.self)

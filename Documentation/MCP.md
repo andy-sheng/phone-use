@@ -129,7 +129,7 @@ PhoneUse 窗口右侧的“界面结构”页签会实时显示同一份 `descri
 | `button` | `button, duration?` | 硬件按钮，可指定按住时长 |
 | `install_app` | `path` 或 `url` | 选择 Mac 上的绝对路径或 HTTP(S) 直链。iOS 真机使用签名 IPA，Android 使用单个 APK。iOS 模拟器使用本地 .app 或顶层包含一个模拟器版 .app 的网络 ZIP。成功后返回目标设备标识、包文件名和 `installed: true`。 |
 | `launch_app` | `bundle_id` | iOS bundle ID 或 Android 包名/activity，启动或重新启动已安装的应用 |
-| `type_text` | `text`，可选元素选择器 | iOS 模拟器支持 Unicode，iOS 27+ 真机支持 US 键盘输入；指定选择器时先激活文本框 |
+| `type_text` | `text`，可选元素选择器 | 所有设备支持 Unicode。Android 和 iOS 真机经设备剪贴板整段粘贴，模拟器的 US 键盘文本逐键输入；指定选择器（仅 iOS）时先激活文本框 |
 
 `connect_device` 等待设备会话打开后返回 `session_connected: true` 和 `preview_requested: true`；
 这不代表已收到视频首帧（`first_frame_verified: false`）。窗口可见时启动预览，后台无窗口时保留请求，
@@ -245,10 +245,16 @@ iOS 上的 `tap` 和 `type_text` 接受以下三者之一：
 选择器不能混用，`tap` 的选择器也不能与坐标或 `duration` 混用。
 当前没有 sim-use 的 `@N`/列表缓存别名，也不承诺 MobileBuildMCP 的 `elementRef` 快照协议兼容。
 
-`type_text` 在当前光标或选区输入。iOS 模拟器每次接受最多 10000 个 Unicode 码点。
-仅含 US 键盘字符、换行和 Tab 时逐键输入，遵循当前输入法；包含中文、emoji 等字符时，
+`type_text` 在当前光标或选区输入，每次接受最多 10000 个 Unicode 码点。
+iOS 模拟器仅含 US 键盘字符、换行和 Tab 时逐键输入，遵循当前输入法；包含中文、emoji 等字符时，
 会将整段原文写入该模拟器的剪贴板并选择系统编辑菜单中的「粘贴」。请检查输入框内容及可能出现的粘贴确认提示。
-iOS 27+ 真机每次接受最多 500 个 US 键盘字符（含换行和 Tab），其他字符需使用屏幕输入法。
+Android 和 iOS 真机（不限系统版本）先把正文写入设备剪贴板并读回核对，再一次粘贴，
+因此不受拼音等输入法组字影响；末尾的换行和 Tab 随后作为回车和 Tab 键按下，用于提交或切换焦点。
+设备剪贴板会被替换为这段文字，部分输入法会把它显示为剪贴板建议。
+iOS 真机由守护进程经已有设备连接调用 CoreDevice 剪贴板服务写入并读回（iOS 26.5 实测约 40 ms），
+再用临时硬件键盘按下 ⌘V，整个过程在一次请求内完成，无需 Xcode 或 `devicectl` 能看到该设备；
+设备不提供该服务或写入失败时不发送任何输入，最多 500 个 US 键盘字符改为逐键输入，其他文字报错。
+结果说明本次是粘贴还是逐键输入；逐键输入时若设备开启了中文输入法，字母可能被组成候选词。
 不支持的输入在激活文本框前拒绝。
 未指定选择器时，应先点击输入框；指定选择器时，目标必须为文本输入控件。
 键盘发送途中出错会释放按键和修饰键，提示先检查已输入的内容，不自动重放整段文字。
@@ -350,10 +356,12 @@ iOS 真机的 UI 树和元素定位需要设备已配对、解锁、启用开发
 **开发签名（`get-task-allow=true`）**。系统、App Store、TestFlight 和分发签名应用不支持此层级接口，
 继续使用截图及坐标操作。PhoneUse 复用现有 RSD 隧道和 Developer Disk Image；无需安装额外 Runner。
 
-真机 `type_text` 使用当前依赖提供的临时 Universal HID 键盘，要求 **iOS 27+** 的屏幕流认证。
-它复用已有屏幕流，不停止其他消费者的流；临时硬件键盘可能暂时收起屏幕键盘，结束时释放按键并关闭键盘连接。
+真机 `type_text` 的 ⌘V、回车和逐键输入使用当前依赖提供的临时 Universal HID 键盘。
+iOS 27+ 需要屏幕流认证，PhoneUse 复用已有屏幕流，不停止其他消费者的流；更早的系统无需屏幕流即可接受该键盘（已在 iOS 26.5 真机验证）。
+临时硬件键盘可能暂时收起屏幕键盘，结束时释放按键并关闭键盘连接。
 不指定选择器时可向已聚焦输入框发送按键；指定选择器仍受开发签名限制。发送失败不自动重试。
-Android 可用 `describe_ui` 或截图定位，点击使用像素坐标，文本通过屏幕键盘输入。
+Android 可用 `describe_ui` 或截图定位，点击使用像素坐标；点中输入框后调用不带选择器的 `type_text`，
+文字经 scrcpy 控制通道写入剪贴板并读回核对，再发送粘贴键（需要 Android 7+）。
 Framework 不依赖 MCP 或第三方工具，PhoneUse 和 Automation 仍保持相互独立。
 
 ## 参考来源

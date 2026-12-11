@@ -286,8 +286,11 @@ public actor DaemonClient {
         try await callIgnoringResult("keyboardInput", ["udid": udid, "keys": payload])
     }
 
-    /// One RPC holds the tree and its live element handle on the same DTX connection.
-    func iosUIAction(_ udid: String, selector: UISelector?, text: String? = nil) async throws {
+    /// One RPC holds the tree and its live element handle on the same DTX connection. With `paste`,
+    /// the worker presses Command-V before typing `text`.
+    /// `clipboard` is staged on the device pasteboard and pasted; `text` then holds only the keys
+    /// pressed after it.
+    func iosUIAction(_ udid: String, selector: UISelector?, text: String? = nil, clipboard: String? = nil) async throws {
         var params = ["udid": udid]
         if let selector {
             let fields = ["id": selector.id, "label": selector.label, "label_contains": selector.labelContains,
@@ -295,7 +298,8 @@ public actor DaemonClient {
             params["selector"] = String(decoding: try JSONEncoder().encode(fields), as: UTF8.self)
         }
         if let text { params["text"] = text }
-        try await callIgnoringResult(text == nil ? "activateUI" : "typeText", params)
+        if let clipboard { params["clipboard"] = clipboard }
+        try await callIgnoringResult(text == nil && clipboard == nil ? "activateUI" : "typeText", params)
     }
 
     func networkCondition(_ method: String, udid: String, profile: String?) async throws -> DeviceNetworkCondition {

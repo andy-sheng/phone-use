@@ -247,7 +247,7 @@ actor SimulatorDeviceConnection: DeviceConnection {
         _ = try await bridge.accessibility(identifier, target: selector)
     }
 
-    func typeText(_ text: String, target: UISelector?) async throws {
+    func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery {
         let input = try DeviceTextInput(text)
         guard !isTypingText else { throw DeviceHubError.serviceFailed("Another text input is in progress on this simulator") }
         isTypingText = true
@@ -260,9 +260,11 @@ actor SimulatorDeviceConnection: DeviceConnection {
         switch input {
         case .keyboard(let keys):
             try await sendKeystrokes(keys)
+            return .keys
         case .paste(let string):
             try await stagePasteboard(string)
             try await pasteFromEditMenu()
+            return .paste
         }
     }
 
