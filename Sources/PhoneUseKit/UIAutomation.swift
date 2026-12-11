@@ -130,3 +130,36 @@ public enum DeviceTextInput {
         self = keys.count == text.count ? .keyboard(keys) : .paste(text)
     }
 }
+
+/// How `typeText` reached the field.
+public enum TextDelivery: String, Sendable {
+    /// Hardware key events. An active Chinese or Japanese input method may compose the letters.
+    case keys
+    /// One paste from the device clipboard, which now holds the text.
+    case paste
+}
+
+/// Text for a physical device's clipboard paste. The body arrives in one paste, so the active
+/// input method cannot recompose it; trailing newlines and tabs are then pressed as Return and
+/// Tab, which submit a field or move focus as typing them would.
+struct ClipboardTextInput: Equatable {
+    let body: String
+    let keys: [DeviceKeystroke]
+
+    init(_ text: String) throws {
+        _ = try DeviceTextInput(text)
+        var scalars = text.unicodeScalars
+        var keys: [DeviceKeystroke] = []
+        while let last = scalars.last, last == "\n" || last == "\t" {
+            keys.insert(DeviceKeystroke(last == "\n" ? .enter : .tab), at: 0)
+            scalars.removeLast()
+        }
+        body = String(scalars)
+        self.keys = keys
+    }
+
+    /// The trailing keys as text for the daemon's keyboard, which maps them to Return and Tab.
+    var trailingText: String {
+        String(keys.map { $0 == DeviceKeystroke(.enter) ? "\n" : "\t" })
+    }
+}

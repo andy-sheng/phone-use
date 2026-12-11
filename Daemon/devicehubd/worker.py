@@ -30,7 +30,7 @@ from devicehubd.ios_orientation import InterfaceOrientation
 from devicehubd.app_install import install_ipa, package_file
 from devicehubd.ios_ui import IOSUI, selector_from
 from devicehubd.keyboard import preview_keys
-from devicehubd.ios_keyboard import text_keys, type_keys
+from devicehubd.ios_keyboard import paste_text, stage_pasteboard, text_keys, type_keys
 from devicehubd.lifetime import WORKER_EXIT_DEADLINE, exit_after
 from devicehubd.network_condition import NetworkCondition
 from devicehubd.protocol import RpcError
@@ -313,17 +313,23 @@ class Worker:
     async def ui_command(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         # Validate before opening inspector, focusing a target, or authenticating HID.
         selector = selector_from(params.get("selector")) if method == "activateUI" or "selector" in params else None
-        keys = text_keys(params.get("text")) if method == "typeText" else None
+        keys = None
+        # ``clipboard`` is pasted with Command-V after it reaches the device pasteboard; ``text``
+        # then holds only the keys pressed after it, such as a final Return.
+        clipboard = paste_text(params["clipboard"]) if method == "typeText" and "clipboard" in params else None
+        if method == "typeText":
+            keys = text_keys(params.get("text")) if clipboard is None or "text" in params else []
         if method == "keyboardInput":
             keys = preview_keys(params.get("keys"))
-        if keys is not None and Version(self.rsd.product_version) < MIRROR_MIN_VERSION:
-            raise RpcError("unsupported", "Physical iOS keyboard input requires iOS 27 media-authenticated HID; use the on-screen keyboard")
         audit = None
         inspector = None
         # Includes lock wait: an expired queued command must never execute later.
         try:
             async with asyncio.timeout(30):
                 async with self._audit_lock:
+                    if clipboard is not None:
+                        # Before focusing anything: a failure here leaves the device untouched.
+                        await stage_pasteboard(self.rsd, clipboard)
                     try:
                         if keys is None or selector is not None:
                             # Separate from the persistent settings channel, which must stay open.
@@ -337,12 +343,15 @@ class Worker:
                         if selector is not None:
                             await inspector.activate(selector, text_target=keys is not None)
                         if keys is not None:
-                            # Reuse existing preview authentication; do not stop another consumer's stream.
-                            await self.start_mirror()
-                            remaining = self._mirror_started + 0.5 - asyncio.get_running_loop().time()
-                            if remaining > 0:
-                                await asyncio.sleep(remaining)
-                            await type_keys(self.rsd, keys)
+                            # iOS 27 accepts host HID only while a media stream runs; earlier
+                            # systems take the keyboard without one. Reuse existing preview
+                            # authentication and never stop another consumer's stream.
+                            if Version(self.rsd.product_version) >= MIRROR_MIN_VERSION:
+                                await self.start_mirror()
+                                remaining = self._mirror_started + 0.5 - asyncio.get_running_loop().time()
+                                if remaining > 0:
+                                    await asyncio.sleep(remaining)
+                            await type_keys(self.rsd, keys, paste=clipboard is not None)
                         return {}
                     finally:
                         if inspector is not None:

@@ -183,6 +183,25 @@ final class AndroidDeviceTests: XCTestCase {
         XCTAssertEqual(calls.map { $0.params["owner"] }, ["preview", "preview", "preview", nil, "preview"])
     }
 
+    func testTextIsSentWholeToTheWorkerAndSelectorsNeverReachIt() async throws {
+        let backend = FakeAndroidBackend()
+        let connection = try makeConnection(backend)
+        let pasted = try await connection.typeText("你好 hi\n", target: nil)
+        XCTAssertEqual(pasted, .paste)
+        let pressed = try await connection.typeText("\n", target: nil)
+        XCTAssertEqual(pressed, .keys)
+        for (text, target) in [("hi", try UISelector(id: "name")), ("a\u{0000}", nil)] {
+            do {
+                _ = try await connection.typeText(text, target: target)
+                XCTFail("\(text.debugDescription) must be rejected before reaching the worker")
+            } catch {}
+        }
+        let calls = await backend.calls
+        XCTAssertEqual(calls.map(\.action), ["typeText", "typeText"])
+        XCTAssertEqual(calls.map { $0.params["text"] }, ["你好 hi\n", "\n"])
+        XCTAssertEqual(calls.first?.params["owner"], "preview")
+    }
+
     func testGestureIsNotRetriedAfterFailure() async throws {
         let backend = FakeAndroidBackend(fail: true)
         let connection = try makeConnection(backend)

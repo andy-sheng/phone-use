@@ -6,6 +6,9 @@ Without video the server injects positional events at raw display coordinates of
 so callers pass native screenshot pixels. Injection is asynchronous and unacknowledged; the
 worker checks input permission and display geometry itself before sending.
 
+Text goes through the same socket: ``SET_CLIPBOARD`` with an acknowledgement, ``GET_CLIPBOARD``
+to read it back, then the PASTE key. The server answers both on the socket as device messages.
+
 Screenshots use ``adb exec-out screencap`` (raw pixels, no on-device PNG encoding); app
 launches use ``am``/``monkey`` and need no input permission.
 """
@@ -39,10 +42,18 @@ LAUNCH_TIMEOUT = 15
 # scrcpy ControlMessage types and android.view constants.
 TYPE_INJECT_KEYCODE = 0
 TYPE_INJECT_TOUCH_EVENT = 2
+TYPE_GET_CLIPBOARD = 8
+TYPE_SET_CLIPBOARD = 9
+COPY_KEY_NONE = 0
 ACTION_DOWN, ACTION_UP, ACTION_MOVE = 0, 1, 2
 KEY_DOWN, KEY_UP = 0, 1
 # scrcpy's POINTER_ID_GENERIC_FINGER: a finger with no mouse semantics.
 POINTER_ID = -2
+# scrcpy DeviceMessage types, sent by the server on the control socket.
+DEVICE_CLIPBOARD, DEVICE_ACK_CLIPBOARD, DEVICE_UHID_OUTPUT = 0, 1, 2
+# ControlMessageReader.CLIPBOARD_TEXT_MAX_LENGTH: 256 KiB less the SET_CLIPBOARD header.
+CLIPBOARD_MAX_BYTES = (1 << 18) - 14
+CLIPBOARD_TIMEOUT = 3
 
 # screencap pixel formats (android.graphics.PixelFormat) and their PIL raw modes.
 PIXEL_FORMATS = {1: "RGBA", 2: "RGBX", 5: "BGRA"}
@@ -58,6 +69,61 @@ def touch_message(action: int, x: int, y: int, width: int, height: int) -> bytes
 def key_message(action: int, keycode: int, meta_state: int = 0) -> bytes:
     """INJECT_KEYCODE: type, action, keycode, repeat, meta state."""
     return struct.pack(">BBiii", TYPE_INJECT_KEYCODE, action, keycode, 0, meta_state)
+
+
+def set_clipboard_message(sequence: int, text: str) -> bytes:
+    """SET_CLIPBOARD: type, sequence (acknowledged when non-zero), paste flag, length, UTF-8 text.
+
+    The paste flag stays off: the caller reads the clipboard back before pasting.
+    """
+    data = text.encode("utf-8")
+    return struct.pack(">BQBI", TYPE_SET_CLIPBOARD, sequence, 0, len(data)) + data
+
+
+def get_clipboard_message() -> bytes:
+    """GET_CLIPBOARD without pressing COPY or CUT first."""
+    return struct.pack(">BB", TYPE_GET_CLIPBOARD, COPY_KEY_NONE)
+
+
+class DeviceMessages:
+    """Splits the server's byte stream into ``(type, value)`` device messages."""
+
+    def __init__(self) -> None:
+        self._buffer = bytearray()
+        self.broken = False
+
+    def feed(self, data: bytes) -> list[tuple[int, object]]:
+        if self.broken:
+            return []
+        self._buffer.extend(data)
+        messages = []
+        while self._buffer:
+            kind = self._buffer[0]
+            if kind == DEVICE_CLIPBOARD:
+                if len(self._buffer) < 5:
+                    break
+                end = 5 + struct.unpack_from(">I", self._buffer, 1)[0]
+                if len(self._buffer) < end:
+                    break
+                messages.append((kind, self._buffer[5:end].decode("utf-8", errors="replace")))
+            elif kind == DEVICE_ACK_CLIPBOARD:
+                end = 9
+                if len(self._buffer) < end:
+                    break
+                messages.append((kind, struct.unpack_from(">Q", self._buffer, 1)[0]))
+            elif kind == DEVICE_UHID_OUTPUT:
+                if len(self._buffer) < 5:
+                    break
+                end = 5 + struct.unpack_from(">H", self._buffer, 3)[0]
+                if len(self._buffer) < end:
+                    break
+            else:
+                # Nothing after an unknown message can be framed; later replies are never trusted.
+                self.broken = True
+                self._buffer.clear()
+                break
+            del self._buffer[:end]
+        return messages
 
 
 def decode_screencap(data: bytes):
@@ -103,6 +169,12 @@ class AndroidControl:
         self._pid_ready = threading.Event()
         self._uploaded = False
         self.closed = False
+        # Clipboard replies from the drain thread.
+        self._replies = threading.Condition()
+        self._sequence = 0
+        self._acks: set[int] = set()
+        self._clipboard_replies = 0
+        self._clipboard_text = ""
 
     @property
     def alive(self) -> bool:
@@ -191,14 +263,53 @@ class AndroidControl:
         raise RpcError("androidInputUnavailable", "Timed out connecting to the scrcpy input socket" + self._log_tail())
 
     def _drain(self) -> None:
-        # The server may send device messages (clipboard, UHID output); none are used. EOF means
-        # the server is gone; the next send fails and the worker starts a new channel.
+        # Clipboard replies wake their waiters; UHID output is unused. EOF means the server is
+        # gone; the next send fails and the worker starts a new channel.
         sock = self.sock
+        parser = DeviceMessages()
         with contextlib.suppress(Exception):
             sock.settimeout(None)
-            while sock.recv(4096):
-                pass
+            while data := sock.recv(4096):
+                messages = parser.feed(data)
+                if not messages:
+                    continue
+                with self._replies:
+                    for kind, value in messages:
+                        if kind == DEVICE_ACK_CLIPBOARD:
+                            self._acks.add(value)
+                        elif kind == DEVICE_CLIPBOARD:
+                            self._clipboard_replies += 1
+                            self._clipboard_text = value
+                    self._replies.notify_all()
         self.closed = True
+        with self._replies:
+            self._replies.notify_all()
+
+    def _await_reply(self, received: Callable[[], bool], timeout: float, what: str) -> None:
+        with self._replies:
+            if not self._replies.wait_for(lambda: received() or self.closed, timeout) or not received():
+                raise RpcError("androidClipboardFailed", f"Android did not {what}. No paste was sent")
+
+    def set_clipboard(self, text: str, timeout: float = CLIPBOARD_TIMEOUT) -> None:
+        """Replaces the device clipboard once the server acknowledges the request."""
+        if len(text.encode("utf-8")) > CLIPBOARD_MAX_BYTES:
+            raise RpcError("invalidParams", "Text is too long for the Android clipboard")
+        with self._replies:
+            self._sequence += 1
+            sequence = self._sequence
+        self.send(set_clipboard_message(sequence, text))
+        self._await_reply(lambda: sequence in self._acks, timeout, "confirm the clipboard change")
+        with self._replies:
+            self._acks.discard(sequence)
+
+    def clipboard(self, timeout: float = CLIPBOARD_TIMEOUT) -> str:
+        """The clipboard text. Android reports nothing when it holds no text or refuses the read."""
+        with self._replies:
+            seen = self._clipboard_replies
+        self.send(get_clipboard_message())
+        self._await_reply(lambda: self._clipboard_replies > seen, timeout, "report its clipboard")
+        with self._replies:
+            return self._clipboard_text
 
     def send(self, message: bytes) -> None:
         with self._lock:
@@ -254,6 +365,7 @@ class AdbDriver:
         self._control_factory = control_factory
         self._control: AndroidControl | None = None
         self._lock = threading.Lock()
+        self._sdk: int | None = None
 
     def capture(self, physical_id: str | None = None):
         command = [self.adb_path, "-s", self.serial, "exec-out", "screencap"]
@@ -308,6 +420,28 @@ class AdbDriver:
 
     def key(self, action: int, keycode: int, meta_state: int = 0) -> None:
         self._send(key_message(action, keycode, meta_state))
+
+    def stage_clipboard(self, text: str) -> None:
+        """Puts text on the device clipboard and reads it back, so a paste inserts exactly this text."""
+        control = self._control
+        if control is None:
+            raise RpcError("androidInputUnavailable", "The Android input channel is not running")
+        control.set_clipboard(text)
+        if control.clipboard() != text:
+            raise RpcError("androidClipboardFailed", "Android clipboard verification failed. No paste was sent")
+
+    def sdk_version(self) -> int:
+        if self._sdk is None:
+            try:
+                result = subprocess.run([self.adb_path, "-s", self.serial, "shell", "getprop", "ro.build.version.sdk"],
+                                        capture_output=True, timeout=ADB_TIMEOUT, check=False)
+                value = result.stdout.decode("ascii", errors="replace").strip()
+            except (OSError, subprocess.TimeoutExpired) as error:
+                raise RpcError("androidCommandFailed", f"Cannot read the Android version: {error}") from error
+            if not value.isdigit():
+                raise RpcError("androidCommandFailed", "Cannot read the Android version")
+            self._sdk = int(value)
+        return self._sdk
 
     def close(self) -> None:
         with self._lock:
