@@ -17,6 +17,50 @@ final class WorkspaceLayoutTests: XCTestCase {
         try checkResizing(screenAspectRatio: 393.0 / 852.0, panelAtBottom: true)
     }
 
+    /// A rotated device moves the panel to the other edge; a live web inspector inside it must survive.
+    func testMovingPanelBetweenEdgesKeepsItsViews() throws {
+        _ = NSApplication.shared
+        let panel = NSView()
+        let lifetime = ViewLifetime()
+        var fixture = LayoutFixture(showsPanel: true, panelAtBottom: false, screenAspectRatio: 393.0 / 852.0,
+                                    sidebar: NSView(), panel: panel, screenLayer: CALayer(), lifetime: lifetime)
+        let host = NSHostingView(rootView: fixture)
+        host.frame.size = CGSize(width: 1280, height: 920)
+        for bottom in [false, true, false] {
+            fixture.panelAtBottom = bottom
+            host.rootView = fixture
+            layout(host)
+            let panelRect = panel.convert(panel.bounds, to: host)
+            let context = "bottom=\(bottom), panel=\(panelRect)"
+            if bottom {
+                XCTAssertGreaterThan(panelRect.width, panelRect.height, context)
+            } else {
+                XCTAssertGreaterThan(panelRect.height, panelRect.width, context)
+            }
+        }
+        XCTAssertEqual(lifetime.makes, 1)
+        XCTAssertEqual(lifetime.dismantles, 0)
+    }
+
+    /// Widening the web inspector must not widen the UI tree and the other ordinary panels.
+    func testWidePanelRemembersItsOwnWidth() throws {
+        _ = NSApplication.shared
+        let suite = "WorkspaceLayoutTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(420.0, forKey: "inspector.width")
+        defaults.set(640.0, forKey: "inspector.wideWidth")
+        for (wide, expected) in [(false, 420.0), (true, 640.0)] {
+            let panel = NSView()
+            let fixture = LayoutFixture(showsPanel: true, panelAtBottom: false, screenAspectRatio: 393.0 / 852.0,
+                                        sidebar: NSView(), panel: panel, screenLayer: CALayer(), widePanel: wide)
+            let host = NSHostingView(rootView: fixture.defaultAppStorage(defaults))
+            host.frame.size = CGSize(width: 1800, height: 1000)
+            layout(host)
+            XCTAssertEqual(panel.convert(panel.bounds, to: host).width, expected, accuracy: 2, "wide=\(wide)")
+        }
+    }
+
     private func checkResizing(screenAspectRatio: CGFloat, panelAtBottom: Bool = false) throws {
         _ = NSApplication.shared
         let sidebar = NSView()
@@ -62,10 +106,14 @@ final class WorkspaceLayoutTests: XCTestCase {
                     if showsPanel {
                         let panelRect = panel.convert(panel.bounds, to: host)
                         assertContained(panelRect, in: host.bounds, context)
-                        XCTAssertGreaterThanOrEqual(panelRect.width, panelAtBottom ? 300 : 340, context)
+                        let margin = DeviceWorkspaceView<EmptyView, EmptyView, EmptyView>.panelMargin
+                        XCTAssertGreaterThanOrEqual(panelRect.width, panelAtBottom ? 300 - 2 * margin : 340, context)
                         if panelAtBottom {
-                            XCTAssertEqual(panelRect.maxX, host.bounds.maxX, accuracy: 2, context)
-                            XCTAssertEqual(panelRect.minX, sidebarRect.maxX, accuracy: 2, context)
+                            // The panel floats inside the stage like the trailing one, with the stage around it.
+                            XCTAssertEqual(panelRect.maxX, host.bounds.maxX - margin, accuracy: 2, context)
+                            XCTAssertEqual(panelRect.minX, sidebarRect.maxX + margin, accuracy: 2, context)
+                            let bottomGap = host.isFlipped ? host.bounds.maxY - panelRect.maxY : panelRect.minY
+                            XCTAssertEqual(bottomGap, margin, accuracy: 2, context)
                             let panelIsBelow = host.isFlipped ? screenRect.maxY <= panelRect.minY : panelRect.maxY <= screenRect.minY
                             XCTAssertTrue(panelIsBelow, context)
                             XCTAssertGreaterThanOrEqual(panelRect.height, 180, context)
@@ -105,14 +153,16 @@ final class WorkspaceLayoutTests: XCTestCase {
 
 private struct LayoutFixture: View {
     var showsPanel: Bool
-    let panelAtBottom: Bool
+    var panelAtBottom: Bool
     let screenAspectRatio: CGFloat
     let sidebar: NSView
     let panel: NSView
     let screenLayer: CALayer
+    var lifetime = ViewLifetime()
+    var widePanel = false
 
     var body: some View {
-        DeviceWorkspaceView(showsPanel: showsPanel, panelAtBottom: panelAtBottom) {
+        DeviceWorkspaceView(showsPanel: showsPanel, panelAtBottom: panelAtBottom, widePanel: widePanel) {
             List { Text("NX732J") }
                 .background(LayoutProbe(view: sidebar))
         } detail: {
@@ -125,9 +175,27 @@ private struct LayoutFixture: View {
             .padding(.horizontal, 24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } panel: {
-            Color.clear.background(LayoutProbe(view: panel))
+            Color.clear
+                .background(LayoutProbe(view: panel))
+                .background(LifetimeProbe(lifetime: lifetime))
         }
     }
+}
+
+private final class ViewLifetime {
+    var makes = 0
+    var dismantles = 0
+}
+
+private struct LifetimeProbe: NSViewRepresentable {
+    let lifetime: ViewLifetime
+    func makeCoordinator() -> ViewLifetime { lifetime }
+    func makeNSView(context: Context) -> NSView {
+        lifetime.makes += 1
+        return NSView()
+    }
+    func updateNSView(_ view: NSView, context: Context) {}
+    static func dismantleNSView(_ view: NSView, coordinator: ViewLifetime) { coordinator.dismantles += 1 }
 }
 
 private struct LayoutProbe: NSViewRepresentable {

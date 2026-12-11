@@ -4,9 +4,9 @@ import SwiftUI
 
 /// The navigation sidebar, the device stage and a floating glass panel, all kept inside the window.
 ///
-/// The panel floats over the stage's trailing edge instead of taking a split pane, so the stage
-/// background runs beneath it and shows through the glass. The stage's content is inset by the
-/// panel's width, so the device itself is never covered.
+/// The panel floats over the stage's trailing or bottom edge instead of taking a split pane, so the
+/// stage background runs beneath it and shows through the glass. The stage's content is inset by the
+/// panel, so the device itself is never covered.
 struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
     var isCompact = false
     var isResizingWindow = false
@@ -14,11 +14,14 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
     var compactSidePanelWidth: CGFloat = 0
     let showsPanel: Bool
     var panelAtBottom = false
+    /// A wide tool, such as a web inspector, remembers its own width apart from the other panels.
+    var widePanel = false
     @ViewBuilder var sidebar: Sidebar
     @ViewBuilder var detail: Detail
     @ViewBuilder var panel: Panel
 
-    @AppStorage("inspector.width") private var storedPanelWidth: Double = 400
+    @AppStorage("inspector.width") private var storedInspectorWidth: Double = 400
+    @AppStorage("inspector.wideWidth") private var storedWidePanelWidth: Double = 480
     @AppStorage("inspector.height") private var storedPanelHeight = 320.0
     @State private var dragStartHeight: CGFloat?
     @State private var columns = NavigationSplitViewVisibility.all
@@ -35,6 +38,13 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
 
     private var detailMinimumWidth: CGFloat {
         Self.previewMinimumWidth + (showsPanel && !panelAtBottom ? Self.panelMinimumWidth + 2 * Self.panelMargin : 0)
+    }
+
+    private var storedPanelWidth: Double {
+        get { widePanel ? storedWidePanelWidth : storedInspectorWidth }
+        nonmutating set {
+            if widePanel { storedWidePanelWidth = newValue } else { storedInspectorWidth = newValue }
+        }
     }
 
     /// The stored width, limited so the stage always keeps its minimum width.
@@ -76,25 +86,18 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
             } detail: {
                 GeometryReader { available in
                     let width = panelWidth(in: available.size.width)
-                    VStack(spacing: 0) {
-                        ZStack(alignment: .trailing) {
-                            detail
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .safeAreaPadding(.trailing, showsPanel && !panelAtBottom ? width + 2 * Self.panelMargin : 0)
-                            if showsPanel && !panelAtBottom {
-                                floatingPanel(width: width, available: available.size.width)
-                                    .padding(Self.panelMargin)
-                                    .transition(.move(edge: .trailing).combined(with: .opacity))
-                            }
-                        }
-                        if showsPanel && panelAtBottom {
-                            let height = panelHeight(storedPanelHeight, available: available.size.height)
-                            panel
-                                .frame(maxWidth: .infinity)
-                                .frame(height: height)
-                                .background(.background)
-                                .overlay(alignment: .top) { horizontalDivider(height: height, available: available.size.height) }
-                                .transition(.move(edge: .bottom))
+                    let height = panelHeight(storedPanelHeight, available: available.size.height)
+                    // Both edges share one branch, so moving the panel keeps its views, such as a
+                    // connected web inspector, instead of building them again.
+                    ZStack(alignment: panelAtBottom ? .bottom : .trailing) {
+                        detail
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .safeAreaPadding(panelAtBottom ? .bottom : .trailing,
+                                             showsPanel ? (panelAtBottom ? height : width) + 2 * Self.panelMargin : 0)
+                        if showsPanel {
+                            floatingPanel(width: width, height: height, available: available.size)
+                                .padding(Self.panelMargin)
+                                .transition(.move(edge: panelAtBottom ? .bottom : .trailing).combined(with: .opacity))
                         }
                     }
                 }
@@ -105,55 +108,47 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
 
     private func panelHeight(_ height: CGFloat, available: CGFloat) -> CGFloat {
         // Keep both the preview controls and the inspector usable when resizing the window.
-        min(max(180, height), max(0, available - 220))
+        min(max(180, height), max(0, available - 220 - 2 * Self.panelMargin))
     }
 
-    private func horizontalDivider(height: CGFloat, available: CGFloat) -> some View {
-        Divider()
-            .frame(height: 8)
-            .contentShape(Rectangle())
-            .offset(y: -4)
-            .onHover { inside in
-                if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
-            }
-            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                .onChanged { drag in
-                    let start = dragStartHeight ?? height
-                    dragStartHeight = start
-                    storedPanelHeight = panelHeight(start - drag.translation.height, available: available)
-                }
-                .onEnded { _ in dragStartHeight = nil })
-            .accessibilityHidden(true)
-    }
-
-    private func floatingPanel(width: CGFloat, available: CGFloat) -> some View {
+    private func floatingPanel(width: CGFloat, height: CGFloat, available: CGSize) -> some View {
         let shape = RoundedRectangle(cornerRadius: Self.panelCornerRadius, style: .continuous)
         return panel
-            .frame(width: width)
-            .frame(maxHeight: .infinity)
+            .frame(width: panelAtBottom ? nil : width, height: panelAtBottom ? height : nil)
+            .frame(maxWidth: panelAtBottom ? .infinity : nil, maxHeight: panelAtBottom ? nil : .infinity)
             .clipShape(shape)
             .glassSurface(in: shape)
-            .overlay(alignment: .leading) { resizeHandle(available: available) }
+            .overlay(alignment: panelAtBottom ? .top : .leading) { resizeHandle(available: available) }
     }
 
-    /// Dragging the panel's leading edge resizes it.
-    private func resizeHandle(available: CGFloat) -> some View {
-        Color.clear
-            .frame(width: 8)
+    /// Dragging the panel's edge that faces the device resizes it.
+    private func resizeHandle(available: CGSize) -> some View {
+        let vertical = panelAtBottom
+        return Color.clear
+            .frame(width: vertical ? nil : 8, height: vertical ? 8 : nil)
             .contentShape(Rectangle())
-            .offset(x: -4)
+            .offset(x: vertical ? 0 : -4, y: vertical ? -4 : 0)
             .onHover { inside in
-                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+                if inside { (vertical ? NSCursor.resizeUpDown : NSCursor.resizeLeftRight).push() } else { NSCursor.pop() }
             }
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { drag in
-                        let start = dragStartWidth ?? panelWidth(in: available)
-                        dragStartWidth = start
-                        storedPanelWidth = Double(start - drag.translation.width)
-                        storedPanelWidth = Double(panelWidth(in: available))
+                        if vertical {
+                            let start = dragStartHeight ?? panelHeight(storedPanelHeight, available: available.height)
+                            dragStartHeight = start
+                            storedPanelHeight = panelHeight(start - drag.translation.height, available: available.height)
+                        } else {
+                            let start = dragStartWidth ?? panelWidth(in: available.width)
+                            dragStartWidth = start
+                            storedPanelWidth = Double(start - drag.translation.width)
+                            storedPanelWidth = Double(panelWidth(in: available.width))
+                        }
                     }
-                    .onEnded { _ in dragStartWidth = nil }
+                    .onEnded { _ in
+                        dragStartWidth = nil
+                        dragStartHeight = nil
+                    }
             )
             .accessibilityHidden(true)
     }
