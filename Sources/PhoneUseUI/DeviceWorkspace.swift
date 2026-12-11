@@ -4,7 +4,14 @@ import UniformTypeIdentifiers
 
 /// One tab of the workspace's side panel. Each app supplies its own tabs and their content.
 public struct WorkspaceTab: Identifiable, Hashable, Sendable {
-    public enum Placement: Sendable { case trailing, bottom, window }
+    public enum Placement: Sendable {
+        case trailing
+        /// Beside a portrait device and beneath a landscape one, where the stage has room to spare,
+        /// so a wide panel such as a web inspector leaves the device as large as possible.
+        case besideDevice
+        /// Shown in its own window; the toolbar button brings that window forward.
+        case window
+    }
 
     public let placement: Placement
     public let id: String
@@ -192,7 +199,8 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
         DeviceWorkspaceView(isCompact: isCompact, isResizingWindow: compactWindow.isResizing,
                             compactSidePanelWidth: compactWindow.sidePanel.width,
                             showsPanel: showsPanel && !isCompact && selectedPanel?.placement != .window,
-                            panelAtBottom: selectedPanel?.placement == .bottom) {
+                            panelAtBottom: selectedPanel?.placement == .besideDevice && frameAspectRatio > 1,
+                            widePanel: selectedPanel?.placement == .besideDevice) {
             sidebar
         } detail: {
             if isCompact { compactDetail } else { detail }
@@ -213,7 +221,7 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
         }
         .onChange(of: tabs) { previous, current in
             if isCompact, previous.contains(where: { $0.placement == .window && $0.id == selectedTab }),
-               current.contains(where: { $0.id == selectedTab && $0.placement == .bottom }) {
+               current.contains(where: { $0.id == selectedTab && $0.placement != .window }) {
                 setCompact(false)
             }
         }

@@ -298,7 +298,7 @@ iOS 真机由守护进程经已有设备连接调用 CoreDevice 剪贴板服务�
 
 网页调试区默认收起。在 PhoneUse 中选择真机，点工具栏的「网页调试」，再点目标页面。默认使用 Chrome DevTools，面板会通过 HTTPS 加载协议桥对应版本的 Chromium 官方前端。调试命令通过 Mac 本地的 Unix socket 发往设备。离线时可在页面列表上方选择「WebKit」，使用 macOS 自带的网页检查器。Chrome 面板可用的功能取决于 WebKit 目标和 CDP 协议桥。
 
-拖动面板上边缘可调整高度。点右上角的「在独立窗口中打开」可移出面板，点「停靠到主窗口下方」或关闭独立窗口可放回原位。当前页面和调试会话随面板移动。UI 和 MCP 共用页面的断点、脚本暂停等状态，断开面板后，已连接的 MCP 会话仍可使用。
+面板悬浮在设备旁有空余的一侧：竖屏设备停靠在右侧，横屏设备停靠在下方，设备画面不被遮挡。拖动面板朝向设备的边缘可调整宽度或高度，网页调试面板单独记住自己的尺寸，不影响其他面板。设备旋转时面板随之换边，当前页面和调试连接保持不变。点右上角的「在独立窗口中打开」可移出面板，点「停靠到主窗口」或关闭独立窗口可放回原位。当前页面和调试会话随面板移动。UI 和 MCP 共用页面的断点、脚本暂停等状态，断开面板后，已连接的 MCP 会话仍可使用。
 
 ### 使用官方 Chrome DevTools MCP
 
@@ -306,7 +306,7 @@ iOS 真机由守护进程经已有设备连接调用 CoreDevice 剪贴板服务�
 
 1. 调用 `chrome_list_pages`，从结果选择页面的数字编号。多台就绪的 iOS 真机同时连接时，在 MCP 启动参数中设置 `["--device", "设备 UDID"]`。可以用 `--page` 加上 `list_web_pages` 给出的 WebKit 页面 ID 限定目标。
 2. 将数字编号作为 `pageId` 传给 `chrome_evaluate_script`、`chrome_list_console_messages` 或 `chrome_list_network_requests`。
-3. 用 `chrome_take_snapshot` 读取主文档的无障碍树，再用 `chrome_click` 点击快照中的 `uid`。节点失效时重新取快照。工具会话与底部面板可以同时连接同一个网页。
+3. 用 `chrome_take_snapshot` 读取主文档的无障碍树，再用 `chrome_click` 点击快照中的 `uid`。节点失效时重新取快照。工具会话与网页调试面板可以同时连接同一个网页。
 
 原有的独立入口 `phone-use-mcp chrome-devtools` 也使用内置运行时，并保留上游原始工具名。两个入口均关闭使用统计、更新检查和 CrUX 查询。
 
