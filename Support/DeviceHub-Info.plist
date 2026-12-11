@@ -29,11 +29,12 @@
 		<string>_remotepairing._tcp</string>
 		<string>_remotepairing-manual-pairing._tcp</string>
 		<string>_remotepairing-pairable-host._tcp</string>
+		<string>_phoneuse._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>PhoneUse mirrors USB-connected iPhone screens through the system screen capture device.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>PhoneUse discovers and pairs iPhone and iPad devices on your local network.</string>
+	<string>PhoneUse discovers and pairs iPhone and iPad devices on your local network, and serves the PhoneUse app on your paired iPhone.</string>
 	<key>SUAllowsAutomaticUpdates</key>
 	<false/>
 	<key>SUFeedURL</key>

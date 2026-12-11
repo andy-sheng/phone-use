@@ -28,9 +28,19 @@ an existing request so USB screen-capture re-enumeration can finish normally.
 The connection placeholder shows progress and Cancel while opening, and Retry
 after a failed attempt. Each view task has a generation so a late result from a
 cancelled or replaced attempt cannot overwrite the new selection's state.
-Preview cancellation stops its stream without closing shared daemon workers
-used by automation, CLI or MCP. Their explicit session-opening behavior stays
-independent of the preview's Connect button.
+Preview cancellation releases the preview's hold on the stream without closing shared
+daemon workers used by automation, CLI or MCP. Their explicit session-opening behavior
+stays independent of the preview's Connect button.
+
+Screen streams belong to the backend, not to a view. `ScreenFeedCenter.shared` in
+PhoneUseKit keeps one `ScreenFeed` per device: preparation, opening with retries, the
+stream, preview rotation, maintenance and geometry changes. The Mac preview and each
+iPhone remote client hold a `ScreenFeedLease` and receive the same events, so they can
+show the same device at once. Android allows only one video stream per device, and
+preparing a physical iOS device closes its session, so nothing else may create a second
+stream for a device in use. The stream stops, and the preview rotation is restored,
+when the last lease is released. Closing a device's session goes through
+`terminate(deviceID:)` first. See [iPhone remote access](RemoteAccess.md).
 
 `PhoneUseUITests` exercises selection without transport side effects, explicit
 retry, cancellation and late completion; it is included in `swift test`.

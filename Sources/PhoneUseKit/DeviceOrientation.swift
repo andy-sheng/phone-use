@@ -111,15 +111,19 @@ extension DeviceOrientation {
 
     private static let context = CIContext(options: [.cacheIntermediates: false])
 
-    public func image(_ image: CGImage) throws -> CGImage {
-        guard self != .portrait else { return image }
-        let orientation: CGImagePropertyOrientation = switch self {
+    /// The image orientation that turns a native portrait frame upright for this pose.
+    var imageOrientation: CGImagePropertyOrientation {
+        switch self {
         case .portrait: .up
         case .landscapeRight: .right
         case .portraitUpsideDown: .down
         case .landscapeLeft: .left
         }
-        let rotated = CIImage(cgImage: image).oriented(orientation)
+    }
+
+    public func image(_ image: CGImage) throws -> CGImage {
+        guard self != .portrait else { return image }
+        let rotated = CIImage(cgImage: image).oriented(imageOrientation)
         guard let result = Self.context.createCGImage(rotated, from: rotated.extent) else {
             throw DeviceHubError.serviceFailed("Could not rotate the screenshot")
         }

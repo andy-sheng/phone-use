@@ -36,10 +36,16 @@ public final class DeviceListModel: ObservableObject {
         await screen.endPreview()
     }
 
+    /// Rotates or folds through the device's shared screen feed, so every client showing it
+    /// follows. Returns false when no feed is live and the caller changes the device directly.
     public func changeGeometry(for device: DeviceSummary, change: SimulatorGeometryChange) async throws -> Bool {
-        guard let screen = visibleScreen, screen.requestedDeviceID == device.id,
-              screen.isShowingDevice(device.id), screen.stream != nil else { return false }
-        try await screen.changeGeometry(change)
+        if let screen = visibleScreen, screen.requestedDeviceID == device.id,
+           screen.isShowingDevice(device.id), screen.stream != nil {
+            try await screen.changeGeometry(change)
+            return true
+        }
+        guard let feed = ScreenFeedCenter.shared.feed(for: device.id), feed.phase == .live else { return false }
+        try await feed.changeGeometry(change)
         return true
     }
 
@@ -54,7 +60,8 @@ public final class DeviceListModel: ObservableObject {
 
     public convenience init() {
         self.init(connectSession: { device in
-            await prepareScreenSession(for: device)
+            // Preparing an iOS device closes its session, which would end a preview or remote client.
+            await ScreenFeedCenter.shared.prepareSessionIfIdle(for: device)
             _ = try await DeviceHub.shared.session(for: device.udid)
         })
     }

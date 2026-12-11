@@ -21,6 +21,8 @@ final class MCPHost {
     let claims = MCPDeviceClaims()
     /// Receives the current occupants on the main actor whenever they change.
     var onOccupantsChange: (@MainActor ([String: DeviceOccupant]) -> Void)?
+    /// Something else, such as remote access, needs the app to stay open without a window.
+    var keepsRunning: @MainActor () -> Bool = { false }
 
     private let idleGrace: Duration
     private var server: MCPSocketServer?
@@ -91,10 +93,10 @@ final class MCPHost {
 
     private func scheduleIdleQuit() {
         idleQuit?.cancel()
-        guard connectionCount == 0, !Self.hasVisibleWindow else { return }
+        guard connectionCount == 0, !Self.hasVisibleWindow, !keepsRunning() else { return }
         idleQuit = Task { [idleGrace] in
             try? await Task.sleep(for: idleGrace)
-            guard !Task.isCancelled, self.connectionCount == 0, !Self.hasVisibleWindow else { return }
+            guard !Task.isCancelled, self.connectionCount == 0, !Self.hasVisibleWindow, !self.keepsRunning() else { return }
             Self.log.notice("No window and no MCP client; quitting")
             NSApp.terminate(nil)
         }

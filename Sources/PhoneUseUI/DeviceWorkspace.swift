@@ -751,6 +751,7 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
             }
             if request.action.interruptsPreview {
                 if screen.requestedDeviceID == device.id { screen.cancelConnection() }
+                await ScreenFeedCenter.shared.terminate(deviceID: device.id)
                 await DeviceHub.shared.closeSession(for: device.id)
             }
             do {
