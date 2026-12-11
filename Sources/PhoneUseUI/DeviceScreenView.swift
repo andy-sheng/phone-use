@@ -15,6 +15,8 @@ struct DeviceScreenView<Standby: View>: View {
 
     /// Space kept around the device frame. The control bar below the stage adds its own spacing.
     var isCompact = false
+    /// The compact window, whose device frame scales when its border is dragged.
+    var compactWindow: CompactWindowController?
     @ViewBuilder var standby: Standby
     private var insets: EdgeInsets {
         isCompact ? CompactLayout.screenInsets : EdgeInsets(top: 32, leading: 32, bottom: 12, trailing: 32)
@@ -31,6 +33,12 @@ struct DeviceScreenView<Standby: View>: View {
                 frame
                     .modifier(PreviewRotation(turns: screen.rotationTurns, size: size))
                     .frame(width: size.width, height: size.height)
+                    .overlay {
+                        if let compactWindow {
+                            CompactFrameResizer(controller: compactWindow,
+                                                frameAspectRatio: frameStyle.outerAspectRatio(screenAspectRatio: screen.aspectRatio))
+                        }
+                    }
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: screen.rotationTurns)
                     .padding(insets)
                     .frame(minWidth: area.size.width, minHeight: area.size.height)

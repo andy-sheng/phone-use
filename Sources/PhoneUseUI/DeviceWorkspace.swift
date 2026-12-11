@@ -378,12 +378,10 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
             measuredDeviceStage
         } controls: {
             if showsDeviceFrame {
-                VStack(spacing: 0) {
-                    previewControls
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 10)
-                    CompactResizeHandle(controller: compactWindow, frameAspectRatio: frameAspectRatio)
-                }
+                previewControls
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 10)
+                    .padding(.bottom, CompactLayout.controlsBottomMargin)
             }
         } sidePanel: {
             if let compactPanel {
@@ -469,7 +467,8 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
             } else if showsDeviceFrame {
                 DeviceScreenView(screen: screen, stream: liveStream, allowsInput: allowsInput,
                                  frameStyle: frameStyle(for: device), zoom: zoom,
-                                 onFitScale: { fitScale = $0 }, isCompact: isCompact) {
+                                 onFitScale: { fitScale = $0 }, isCompact: isCompact,
+                                 compactWindow: isCompact ? compactWindow : nil) {
                     DeviceStandbyView(device: device,
                                       isConnecting: screen.isShowingDevice(device.id) && screen.isConnecting,
                                       status: screen.isShowingDevice(device.id) ? screen.status : nil,
