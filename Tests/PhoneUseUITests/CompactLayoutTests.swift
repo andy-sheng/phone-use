@@ -353,7 +353,7 @@ final class CompactLayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(small.height + chrome, 700 * CompactLayout.screenFraction + 1)
     }
 
-    func testResizeHandleScalesTheDeviceAndKeepsTheChosenSize() async throws {
+    func testDraggingTheFrameBorderScalesTheDeviceAndKeepsTheChosenSize() async throws {
         _ = NSApplication.shared
         let suite = "CompactLayoutTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -374,12 +374,17 @@ final class CompactLayoutTests: XCTestCase {
         let start = window.frame
         let defaultLength = fittedLength(of: window, ratio: ratio)
 
-        // Dragging the handle up shrinks the device by as much, below a fixed top and center.
-        let handleY = start.minY + CompactLayout.resizeHandleHeight / 2
-        controller.dragResizeHandle(to: handleY, frameAspectRatio: ratio)
-        controller.dragResizeHandle(to: handleY + 60, frameAspectRatio: ratio)
-        controller.dragResizeHandle(to: handleY + 120, frameAspectRatio: ratio)
-        controller.endResizeHandleDrag()
+        // Dragging the bottom edge up shrinks the device by as much, below a fixed top and center.
+        let bottom = CGPoint(x: start.midX, y: start.minY + CompactLayout.controlsHeight)
+        func dragBottom(by dy: CGFloat) {
+            controller.dragFrameEdge(.bottom, to: bottom, frameAspectRatio: ratio)
+            controller.dragFrameEdge(.bottom, to: CGPoint(x: bottom.x + 30, y: bottom.y + dy), frameAspectRatio: ratio)
+            controller.endFrameEdgeDrag()
+        }
+        controller.dragFrameEdge(.bottom, to: bottom, frameAspectRatio: ratio)
+        controller.dragFrameEdge(.bottom, to: CGPoint(x: bottom.x, y: bottom.y + 60), frameAspectRatio: ratio)
+        controller.dragFrameEdge(.bottom, to: CGPoint(x: bottom.x + 30, y: bottom.y + 120), frameAspectRatio: ratio)
+        controller.endFrameEdgeDrag()
         XCTAssertEqual(window.frame.maxY, start.maxY, accuracy: 1)
         XCTAssertEqual(window.frame.midX, start.midX, accuracy: 1)
         XCTAssertEqual(window.frame.height, start.height - 120, accuracy: 1)
@@ -388,14 +393,10 @@ final class CompactLayoutTests: XCTestCase {
         XCTAssertEqual(fittedLength(of: window, ratio: ratio), chosen, accuracy: 1)
 
         // The device cannot shrink past the smallest window.
-        controller.dragResizeHandle(to: handleY, frameAspectRatio: ratio)
-        controller.dragResizeHandle(to: handleY + 2000, frameAspectRatio: ratio)
-        controller.endResizeHandleDrag()
+        dragBottom(by: 2000)
         XCTAssertEqual(window.frame.height, CompactLayout.minimumSize.height, accuracy: 1)
         XCTAssertEqual(try XCTUnwrap(controller.preferredFrameLength), fittedLength(of: window, ratio: ratio), accuracy: 1)
-        controller.dragResizeHandle(to: handleY, frameAspectRatio: ratio)
-        controller.dragResizeHandle(to: handleY - (chosen - fittedLength(of: window, ratio: ratio)), frameAspectRatio: ratio)
-        controller.endResizeHandleDrag()
+        dragBottom(by: -(chosen - fittedLength(of: window, ratio: ratio)))
         XCTAssertEqual(fittedLength(of: window, ratio: ratio), chosen, accuracy: 1)
 
         // Turning the device keeps the frame's longest side.
@@ -430,6 +431,99 @@ final class CompactLayoutTests: XCTestCase {
 
         controller.setCompact(false, frameAspectRatio: ratio, reduceMotion: true)
         try await waitForResize(controller)
+    }
+
+    func testDraggingASideOrTheTopKeepsTheOppositeEdgeInPlace() async throws {
+        _ = NSApplication.shared
+        let suite = "CompactLayoutTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controller = CompactWindowController(defaults: defaults)
+        let probe = ViewProbe()
+        let host = NSHostingController(rootView: CompactFixture(controller: controller, layer: CALayer(), device: probe))
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.setContentSize(CGSize(width: 1040, height: 720))
+        window.center()
+        window.orderBack(nil)
+        defer { window.close() }
+        try await waitForResize(controller)
+
+        // The fixture's frame, so the window fits snugly around it.
+        let ratio = DeviceFrameStyle.iPhone.outerAspectRatio(screenAspectRatio: 0.5)
+        controller.setCompact(true, frameAspectRatio: ratio, reduceMotion: true)
+        try await waitForResize(controller)
+        controller.scaleFrame(by: 0.7, frameAspectRatio: ratio, reduceMotion: true)
+        try await Task.sleep(for: .milliseconds(400))
+
+        func drag(_ edge: CompactFrameEdge, from point: CGPoint, by delta: CGVector) {
+            controller.dragFrameEdge(edge, to: point, frameAspectRatio: ratio)
+            controller.dragFrameEdge(edge, to: CGPoint(x: point.x + delta.dx / 2, y: point.y + delta.dy / 2), frameAspectRatio: ratio)
+            controller.dragFrameEdge(edge, to: CGPoint(x: point.x + delta.dx, y: point.y + delta.dy), frameAspectRatio: ratio)
+            controller.endFrameEdgeDrag()
+        }
+
+        // The trailing edge follows the pointer; the leading edge and the top stay put.
+        var before = try screenFrame(of: probe)
+        var window0 = window.frame
+        drag(.trailing, from: CGPoint(x: before.maxX + 4, y: before.midY), by: CGVector(dx: 40, dy: 25))
+        var after = try screenFrame(of: probe)
+        XCTAssertEqual(after.minX, before.minX, accuracy: 1)
+        XCTAssertEqual(after.maxX, before.maxX + 40, accuracy: 1)
+        XCTAssertEqual(after.height, (before.width + 40) / ratio, accuracy: 1.5)
+        XCTAssertEqual(window.frame.maxY, window0.maxY, accuracy: 1)
+
+        // The leading edge, dragged inward, shrinks the device toward its trailing edge.
+        before = after
+        drag(.leading, from: CGPoint(x: before.minX - 4, y: before.midY), by: CGVector(dx: 30, dy: 0))
+        after = try screenFrame(of: probe)
+        XCTAssertEqual(after.maxX, before.maxX, accuracy: 1)
+        XCTAssertEqual(after.minX, before.minX + 30, accuracy: 1)
+
+        // The top edge grows the device upward over a fixed bottom and center.
+        before = after
+        window0 = window.frame
+        drag(.top, from: CGPoint(x: before.midX, y: before.maxY + 4), by: CGVector(dx: 15, dy: 50))
+        after = try screenFrame(of: probe)
+        XCTAssertEqual(after.minY, before.minY, accuracy: 1)
+        XCTAssertEqual(after.maxY, before.maxY + 50, accuracy: 1)
+        XCTAssertEqual(after.midX, before.midX, accuracy: 1)
+        XCTAssertEqual(window.frame.minY, window0.minY, accuracy: 1)
+
+        // A corner follows whichever of its edges moved further, keeping the opposite corner.
+        before = after
+        drag(.bottomLeading, from: CGPoint(x: before.minX - 4, y: before.minY - 4), by: CGVector(dx: -10, dy: -60))
+        after = try screenFrame(of: probe)
+        XCTAssertEqual(after.maxX, before.maxX, accuracy: 1)
+        XCTAssertEqual(after.maxY, before.maxY, accuracy: 1)
+        XCTAssertEqual(after.height, before.height + 60, accuracy: 1)
+        XCTAssertEqual(fittedLength(of: window, ratio: ratio), try XCTUnwrap(controller.preferredFrameLength), accuracy: 1)
+
+        controller.setCompact(false, frameAspectRatio: ratio, reduceMotion: true)
+        try await waitForResize(controller)
+    }
+
+    func testFrameBorderBandsLieOutsideTheDeviceExceptAtTheCorners() {
+        let size = CGSize(width: 300, height: 640)
+        let band = CompactLayout.frameResizeThickness
+        let corner: CGFloat = 26
+        let device = CGRect(origin: .zero, size: size)
+        let rects = Dictionary(uniqueKeysWithValues: CompactFrameEdge.allCases.map {
+            ($0, CompactFrameResizer.rect(for: $0, in: size, band: band, corner: corner))
+        })
+        // The bezel keeps its edge gestures: only the corners reach past the device's bounds,
+        // where the rounded outline leaves room.
+        for edge in [CompactFrameEdge.top, .bottom, .leading, .trailing] {
+            XCTAssertTrue(rects[edge]!.intersection(device).isEmpty, "\(edge) covers the device")
+        }
+        // Together they surround the device without gaps.
+        XCTAssertEqual(rects[.top]?.minX, rects[.topLeading]?.maxX)
+        XCTAssertEqual(rects[.top]?.maxX, rects[.topTrailing]?.minX)
+        XCTAssertEqual(rects[.leading]?.minY, rects[.topLeading]?.maxY)
+        XCTAssertEqual(rects[.leading]?.maxY, rects[.bottomLeading]?.minY)
+        XCTAssertEqual(rects[.bottomTrailing]?.maxX, size.width + band)
+        XCTAssertEqual(rects[.bottomTrailing]?.maxY, size.height + band)
+        XCTAssertEqual(rects[.topLeading]?.origin, CGPoint(x: -band, y: -band))
     }
 
     func testSidePanelWidensTheStageWithoutShrinkingTheDevice() {
@@ -523,11 +617,11 @@ final class CompactLayoutTests: XCTestCase {
         XCTAssertEqual(window.frame.minX, atEdge.minX - panel, accuracy: 1)
         assertEqual(try screenFrame(of: probe), edgeDevice)
 
-        // Scaling the device keeps it centered where it was, beside the panel.
-        let handleY = window.frame.minY + CompactLayout.resizeHandleHeight / 2
-        controller.dragResizeHandle(to: handleY, frameAspectRatio: ratio)
-        controller.dragResizeHandle(to: handleY + 80, frameAspectRatio: ratio)
-        controller.endResizeHandleDrag()
+        // Scaling the device by its bottom edge keeps it centered where it was, beside the panel.
+        let bottom = CGPoint(x: edgeDevice.midX, y: edgeDevice.minY - 4)
+        controller.dragFrameEdge(.bottom, to: bottom, frameAspectRatio: ratio)
+        controller.dragFrameEdge(.bottom, to: CGPoint(x: bottom.x, y: bottom.y + 80), frameAspectRatio: ratio)
+        controller.endFrameEdgeDrag()
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(window.frame.height, atEdge.height - 80, accuracy: 1)
         XCTAssertEqual(try screenFrame(of: probe).midX, edgeDevice.midX, accuracy: 1)

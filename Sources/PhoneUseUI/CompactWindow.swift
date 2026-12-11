@@ -6,9 +6,11 @@ import SwiftUI
 enum CompactLayout {
     /// Space around the device frame.
     static let screenInsets = EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16)
-    /// The device controls below the frame, followed by the handle that resizes the window.
-    static let controlsHeight: CGFloat = 50 + resizeHandleHeight
-    static let resizeHandleHeight: CGFloat = 16
+    /// The device controls below the frame, and the margin below them.
+    static let controlsHeight: CGFloat = 50 + controlsBottomMargin
+    static let controlsBottomMargin: CGFloat = 8
+    /// The band just outside the device frame that scales the device when dragged.
+    static let frameResizeThickness: CGFloat = 8
     static let navigationHeight: CGFloat = 52
     static let minimumSize = CGSize(width: 300, height: 420)
     /// The longest side of the device frame, so a large display does not get a giant phone.
@@ -95,8 +97,15 @@ final class CompactWindowController: ObservableObject {
     private var liveResizeEnd: AnyCancellable?
     /// True while this controller sets the window frame itself, as opposed to the user.
     private var isSettingFrame = false
-    /// Where a drag of the resize handle started and the device frame's height then.
-    private var handleDrag: (mouseY: CGFloat, frameHeight: CGFloat)?
+    /// Where a drag of the device frame's edge started, and the device and window then.
+    private struct FrameDrag {
+        let mouse: CGPoint
+        let frameSize: CGSize
+        let centerX: CGFloat
+        let window: NSRect
+    }
+
+    private var frameDrag: FrameDrag?
     private let defaults: UserDefaults
     private static let frameLengthKey = "compact.frameLength"
     private static let sidePanelKey = "compact.showsSidePanel"
@@ -136,7 +145,7 @@ final class CompactWindowController: ObservableObject {
         }
         let target = compactFrame(in: window, ratio: frameAspectRatio, centerX: centerX, sidePanel: next)
         next.columnWidth = target.width - next.width
-        handleDrag = nil
+        frameDrag = nil
         isResizing = true
         let duration = window.animationResizeTime(target)
         withAnimation(reduceMotion ? nil : .easeInOut(duration: duration)) {
@@ -201,7 +210,7 @@ final class CompactWindowController: ObservableObject {
         }
         if compact, expandedFrame == nil { expandedFrame = window.frame }
         self.frameAspectRatio = frameAspectRatio
-        handleDrag = nil
+        frameDrag = nil
 
         // Measure before the sidebar or inspector moves. The compact window closes around
         // the preview even when the user has dragged either divider away from its default.
@@ -274,28 +283,41 @@ final class CompactWindowController: ObservableObject {
         resizeWindow(window, to: target, reduceMotion: reduceMotion)
     }
 
-    /// Scales the device frame with the resize handle below it. The handle follows the pointer
-    /// at `mouseY`, in screen coordinates, while the window keeps its top edge and center.
-    func dragResizeHandle(to mouseY: CGFloat, frameAspectRatio ratio: CGFloat) {
+    /// Scales the device by dragging `edge` of its frame, like a window's edge. The edge follows
+    /// the pointer at `mouse`, in screen coordinates, and the opposite edge stays where it is.
+    /// Dragging the top or bottom edge keeps the device's center; a corner follows whichever
+    /// of its two edges moved further.
+    func dragFrameEdge(_ edge: CompactFrameEdge, to mouse: CGPoint, frameAspectRatio ratio: CGFloat) {
         frameAspectRatio = ratio
         guard isCompact, !isResizing, let window = stage?.window, !window.styleMask.contains(.fullScreen) else { return }
-        let start = handleDrag ?? (mouseY, fittedFrameLength(in: window, ratio: ratio) / max(ratio, 1))
-        handleDrag = start
-        let frameHeight = max(start.frameHeight + start.mouseY - mouseY, 1)
-        preferredFrameLength = frameHeight * max(ratio, 1)
-        let target = compactFrame(in: window, ratio: ratio, centerX: deviceCenterX(in: window))
+        let start = frameDrag ?? FrameDrag(mouse: mouse, frameSize: deviceFrameSize(inWindow: window.frame.size, ratio: ratio),
+                                           centerX: deviceCenterX(in: window), window: window.frame)
+        frameDrag = start
+        let startHeight = start.frameSize.height
+        var heights: [CGFloat] = []
+        if edge.horizontal != 0 { heights.append((start.frameSize.width + edge.horizontal * (mouse.x - start.mouse.x)) / ratio) }
+        if edge.vertical != 0 { heights.append(startHeight + edge.vertical * (mouse.y - start.mouse.y)) }
+        let height = heights.max { abs($0 - startHeight) < abs($1 - startHeight) } ?? startHeight
+        preferredFrameLength = max(height, 1) * max(ratio, 1)
+        // The screen and the minimum window size may not allow the requested size.
+        let size = compactFrame(in: window, ratio: ratio, centerX: start.centerX).size
+        let width = deviceFrameSize(inWindow: size, ratio: ratio).width
+        var target = compactFrame(in: window, ratio: ratio,
+                                  centerX: start.centerX + edge.horizontal * (width - start.frameSize.width) / 2)
+        let visible = visibleFrame(of: window)
+        let y = edge.vertical > 0 ? start.window.minY : start.window.maxY - target.height
+        target.origin.y = min(max(y, visible.minY), visible.maxY - target.height)
         // Drop any pending animated fit, which would otherwise undo the drag.
         revision += 1
         setFrame(target, of: window, animate: false)
-        // The screen and the minimum window size may not allow the requested size.
         preferredFrameLength = fittedFrameLength(in: window, ratio: ratio)
     }
 
-    func endResizeHandleDrag() {
-        handleDrag = nil
+    func endFrameEdgeDrag() {
+        frameDrag = nil
     }
 
-    /// Scales the device frame by `factor`, as with the resize handle.
+    /// Scales the device frame by `factor`, as with dragging its edges.
     func scaleFrame(by factor: CGFloat, frameAspectRatio ratio: CGFloat, reduceMotion: Bool) {
         guard isCompact, let window = stage?.window else { return }
         preferredFrameLength = fittedFrameLength(in: window, ratio: ratio) * factor
@@ -311,7 +333,7 @@ final class CompactWindowController: ObservableObject {
     /// Resizing the window by its edges scales the device as well. The window closes around
     /// the device again once the user lets go.
     private func windowDidEndLiveResize() {
-        guard isCompact, !isResizing, !isSettingFrame, handleDrag == nil, let window = stage?.window,
+        guard isCompact, !isResizing, !isSettingFrame, frameDrag == nil, let window = stage?.window,
               !window.styleMask.contains(.fullScreen) else { return }
         preferredFrameLength = fittedFrameLength(in: window, ratio: frameAspectRatio)
         fit(frameAspectRatio: frameAspectRatio,
@@ -319,8 +341,15 @@ final class CompactWindowController: ObservableObject {
     }
 
     private func fittedFrameLength(in window: NSWindow, ratio: CGFloat) -> CGFloat {
-        let stage = CGSize(width: window.frame.width, height: window.frame.height - CompactLayout.navigationHeight)
-        return CompactLayout.frameLength(inStage: stage, frameAspectRatio: ratio, sidePanelWidth: sidePanel.width)
+        let size = deviceFrameSize(inWindow: window.frame.size, ratio: ratio)
+        return max(size.width, size.height)
+    }
+
+    /// The device frame a compact window of `size` fits around.
+    private func deviceFrameSize(inWindow size: CGSize, ratio: CGFloat) -> CGSize {
+        let stage = CGSize(width: size.width, height: size.height - CompactLayout.navigationHeight)
+        let length = CompactLayout.frameLength(inStage: stage, frameAspectRatio: ratio, sidePanelWidth: sidePanel.width)
+        return ratio >= 1 ? CGSize(width: length, height: length / ratio) : CGSize(width: length * ratio, height: length)
     }
 
     private func visibleFrame(of window: NSWindow) -> NSRect {
@@ -365,56 +394,108 @@ final class CompactWindowController: ObservableObject {
     }
 }
 
-/// The grabber below the compact window's controls. Dragging it down enlarges the device and
-/// dragging it up shrinks it; double-clicking returns to the default size.
-struct CompactResizeHandle: View {
+/// An edge or corner of the device frame in the compact window.
+enum CompactFrameEdge: CaseIterable {
+    case top, bottom, leading, trailing, topLeading, topTrailing, bottomLeading, bottomTrailing
+
+    /// How the frame's width changes as the pointer moves right: +1 on the trailing side.
+    var horizontal: CGFloat {
+        switch self {
+        case .leading, .topLeading, .bottomLeading: -1
+        case .trailing, .topTrailing, .bottomTrailing: 1
+        case .top, .bottom: 0
+        }
+    }
+
+    /// How the frame's height changes as the pointer moves up on screen: +1 on the top side.
+    var vertical: CGFloat {
+        switch self {
+        case .top, .topLeading, .topTrailing: 1
+        case .bottom, .bottomLeading, .bottomTrailing: -1
+        case .leading, .trailing: 0
+        }
+    }
+
+    var pointerPosition: FrameResizePosition {
+        switch self {
+        case .top: .top
+        case .bottom: .bottom
+        case .leading: .leading
+        case .trailing: .trailing
+        case .topLeading: .topLeading
+        case .topTrailing: .topTrailing
+        case .bottomLeading: .bottomLeading
+        case .bottomTrailing: .bottomTrailing
+        }
+    }
+}
+
+/// The compact window is transparent, so its own edges cannot be seen. A band just outside
+/// the device frame acts as the window's border instead: dragging it scales the device, and
+/// double-clicking it returns to the default size. The bezel keeps its edge gestures.
+struct CompactFrameResizer: View {
     @ObservedObject var controller: CompactWindowController
     let frameAspectRatio: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovering = false
-    @State private var isDragging = false
 
     var body: some View {
-        let active = isHovering || isDragging
-        Capsule()
-            .fill(.background.opacity(active ? 0.95 : 0.7))
-            .overlay { Capsule().strokeBorder(.separator, lineWidth: 0.5) }
-            .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
-            .frame(width: active ? 48 : 36, height: 5)
-            .frame(maxWidth: 96, maxHeight: .infinity)
-            .frame(height: CompactLayout.resizeHandleHeight)
+        GeometryReader { geometry in
+            let size = geometry.size
+            let band = CompactLayout.frameResizeThickness
+            // Corners reach in past the rounded bezel's outline, where it is easiest to grab.
+            let corner = band + min(size.width, size.height) * 0.06
+            ForEach(CompactFrameEdge.allCases, id: \.self) { edge in
+                let rect = Self.rect(for: edge, in: size, band: band, corner: corner)
+                region(edge)
+                    .frame(width: rect.width, height: rect.height)
+                    .position(x: rect.midX, y: rect.midY)
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("设备大小")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment:
+                controller.scaleFrame(by: 1.1, frameAspectRatio: frameAspectRatio, reduceMotion: reduceMotion)
+            case .decrement:
+                controller.scaleFrame(by: 1 / 1.1, frameAspectRatio: frameAspectRatio, reduceMotion: reduceMotion)
+            @unknown default:
+                break
+            }
+        }
+    }
+
+    private func region(_ edge: CompactFrameEdge) -> some View {
+        Color.clear
             .contentShape(Rectangle())
-            .animation(.smooth(duration: 0.15), value: active)
-            .pointerStyle(.frameResize(position: .bottom))
-            .onHover { isHovering = $0 }
+            .pointerStyle(.frameResize(position: edge.pointerPosition))
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                    .onChanged { _ in
-                        isDragging = true
-                        // The handle moves with the window, so follow the pointer on screen.
-                        controller.dragResizeHandle(to: NSEvent.mouseLocation.y, frameAspectRatio: frameAspectRatio)
-                    }
-                    .onEnded { _ in
-                        isDragging = false
-                        controller.endResizeHandleDrag()
-                    }
+                    // The band moves with the window, so follow the pointer on screen.
+                    .onChanged { _ in controller.dragFrameEdge(edge, to: NSEvent.mouseLocation, frameAspectRatio: frameAspectRatio) }
+                    .onEnded { _ in controller.endFrameEdgeDrag() }
             )
             .onTapGesture(count: 2) {
                 controller.resetFrameSize(frameAspectRatio: frameAspectRatio, reduceMotion: reduceMotion)
             }
-            .help("上下拖动以缩放设备，双击恢复默认大小")
-            .accessibilityElement()
-            .accessibilityLabel("设备大小")
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment:
-                    controller.scaleFrame(by: 1.1, frameAspectRatio: frameAspectRatio, reduceMotion: reduceMotion)
-                case .decrement:
-                    controller.scaleFrame(by: 1 / 1.1, frameAspectRatio: frameAspectRatio, reduceMotion: reduceMotion)
-                @unknown default:
-                    break
-                }
-            }
+            .help("拖动边框缩放设备，双击恢复默认大小")
+    }
+
+    /// Where `edge`'s band lies, in the frame's coordinates: `band` wide outside the frame, with
+    /// `corner`-sized squares at the corners.
+    static func rect(for edge: CompactFrameEdge, in size: CGSize, band: CGFloat, corner: CGFloat) -> CGRect {
+        let inner = corner - band
+        let left = -band, right = size.width - inner, top = -band, bottom = size.height - inner
+        switch edge {
+        case .top: return CGRect(x: inner, y: -band, width: max(size.width - 2 * inner, 0), height: band)
+        case .bottom: return CGRect(x: inner, y: size.height, width: max(size.width - 2 * inner, 0), height: band)
+        case .leading: return CGRect(x: -band, y: inner, width: band, height: max(size.height - 2 * inner, 0))
+        case .trailing: return CGRect(x: size.width, y: inner, width: band, height: max(size.height - 2 * inner, 0))
+        case .topLeading: return CGRect(x: left, y: top, width: corner, height: corner)
+        case .topTrailing: return CGRect(x: right, y: top, width: corner, height: corner)
+        case .bottomLeading: return CGRect(x: left, y: bottom, width: corner, height: corner)
+        case .bottomTrailing: return CGRect(x: right, y: bottom, width: corner, height: corner)
+        }
     }
 }
 

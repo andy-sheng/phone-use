@@ -212,7 +212,7 @@ struct CompactDeviceWorkspace<Actions: View, Stage: View, Controls: View, SidePa
             .padding(edge == .leading ? .leading : .trailing, CompactLayout.sidePanelMargin)
             // Level with the navigation capsule above and the device controls below.
             .padding(.top, 6)
-            .padding(.bottom, CompactLayout.resizeHandleHeight)
+            .padding(.bottom, CompactLayout.controlsBottomMargin)
             .frame(width: CompactLayout.sidePanelWidth)
             .transition(.opacity)
     }
