@@ -17,10 +17,17 @@ final class SimulatorScreenStream: ScreenStream {
     private let snapshot: Snapshot
     private let record: ((URL) throws -> ScreenRecording)?
     var canRecord: Bool { record != nil }
+    /// The framebuffer as an image. Copying the surface is costly, so the copy is reused until the
+    /// simulator reports a change; the same object also tells callers that nothing changed.
     func copyFrame() -> CGImage? {
-        display.liveImage() ?? initialImage
+        if let cachedFrame, cachedFrame.damage == damage { return cachedFrame.image }
+        guard let image = display.liveImage() else { return initialImage }
+        cachedFrame = (image, damage)
+        return image
     }
     private var initialImage: CGImage?
+    private var damage = 0
+    private var cachedFrame: (image: CGImage, damage: Int)?
 
     func startRecording(to destination: URL) throws -> any ScreenRecordingSession {
         guard let record else { throw DeviceHubError.capabilityUnavailable("Simulator recording") }
@@ -63,6 +70,7 @@ final class SimulatorScreenStream: ScreenStream {
 
     func stop() {
         initialImage = nil
+        cachedFrame = nil
         if let observer { display.removeObserver(observer) }
         observer = nil
         snapshotTask?.cancel()
@@ -74,6 +82,7 @@ final class SimulatorScreenStream: ScreenStream {
     private func refresh() {
         gate.reset()
         guard observer != nil, let surface = display.currentSurface else { return }
+        damage &+= 1
         snapshotTask?.cancel()
         show(surface)
         let now = Date()

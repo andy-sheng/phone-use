@@ -1,0 +1,360 @@
+import CoreGraphics
+import CoreVideo
+import QuartzCore
+import XCTest
+@testable import PhoneUseKit
+
+@MainActor
+private final class FakeStream: ScreenStream {
+    let kind: ScreenStreamKind
+    let layer = CALayer()
+    let recoveryPolicy: ScreenStreamRecoveryPolicy
+    var statusMessage: String? { nil }
+    var onFrame: ((Double) -> Void)?
+    var onError: ((String) -> Void)?
+    var canRecord: Bool { false }
+    var presentsInterfaceOrientation: Bool { false }
+    var sendsFramesContinuously: Bool { false }
+    private(set) var stopped = false
+    private(set) var pixelCopies = 0
+    let name: String
+
+    init(_ name: String, kind: ScreenStreamKind = .scrcpy, recoveryPolicy: ScreenStreamRecoveryPolicy = .none) {
+        self.name = name
+        self.kind = kind
+        self.recoveryPolicy = recoveryPolicy
+    }
+
+    func startRecording(to destination: URL) throws -> any ScreenRecordingSession { throw DeviceHubError.connectionClosed }
+    func start() async throws {}
+    func stop() { stopped = true }
+    func copyPixelBuffer() -> CVPixelBuffer? { pixelCopies += 1; return nil }
+}
+
+private final class FakeSession: ScreenFeedSession, @unchecked Sendable {
+    let device: DeviceSummary
+    var display = DisplayInfo(pixelWidth: 1080, pixelHeight: 2400, pointScale: 3)
+    var previewOrientation = DeviceOrientation.portrait
+    var frameOrientation: DeviceOrientation? = .portrait
+    var screenCutouts: [CGRect] = []
+    var showsInnerPanel = false
+    var canRotate = true
+    var canFold = false
+    var onTouchError: (@Sendable (String) -> Void)?
+    var log: (String) -> Void
+    var makeStream: @MainActor (Bool) -> any ScreenStream
+    var makeVideo: @MainActor (Bool) -> (any ScreenStream)? = { _ in nil }
+    var restore: () async -> Void = {}
+
+    init(device: DeviceSummary, log: @escaping (String) -> Void, makeStream: @escaping @MainActor (Bool) -> any ScreenStream) {
+        self.device = device
+        self.log = log
+        self.makeStream = makeStream
+    }
+
+    func preparePreviewRotation() async { log("probe") }
+    func refreshPhysicalDisplay() async -> Bool { false }
+    func refreshPreviewOrientation() async -> Bool { false }
+    func rotate(_ direction: DeviceRotationDirection) async throws {
+        log("rotate \(direction.rawValue)")
+        frameOrientation = direction == .right ? .landscapeRight : .landscapeLeft
+        previewOrientation = frameOrientation!
+    }
+    func setPosture(_ posture: SimulatorPosture) async throws { log("posture") }
+    func restorePreviewRotation() async throws { await restore(); log("restore") }
+    @MainActor func makeFeedStream(captureFrames: Bool) async -> any ScreenStream {
+        log("stream capture=\(captureFrames)")
+        return makeStream(captureFrames)
+    }
+    @MainActor func makeFeedVideoStream(captureFrames: Bool) async -> (any ScreenStream)? { makeVideo(captureFrames) }
+}
+
+/// Shared with closures that may outlive a test, unlike the test case itself. Session calls run
+/// off the main actor, so the log is locked.
+private final class Recorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [String] = []
+    var log: [String] {
+        get { lock.withLock { entries } }
+        set { lock.withLock { entries = newValue } }
+    }
+    func append(_ entry: String) { lock.withLock { entries.append(entry) } }
+    @MainActor var streams: [FakeStream] = []
+    @MainActor var sessions: [FakeSession] = []
+}
+
+@MainActor
+final class ScreenFeedTests: XCTestCase {
+    private let recorder = Recorder()
+    private var log: [String] {
+        get { recorder.log }
+        set { recorder.log = newValue }
+    }
+    private var streams: [FakeStream] { recorder.streams }
+
+    private func device(_ id: String = "dev", platform: String = "android", connection: String = "usb") throws -> DeviceSummary {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "udid": id, "platform": platform, "connection": connection, "name": "Test Device",
+            "productVersion": "15", "state": "ready", "session": "closed",
+        ])
+        return try JSONDecoder().decode(DeviceSummary.self, from: data)
+    }
+
+    private func center(attempts: Int = 1, interval: Duration = .seconds(3600),
+                        open: (@MainActor (DeviceSummary) async throws -> Void)? = nil,
+                        configure: @escaping (FakeSession) -> Void = { _ in }) -> ScreenFeedCenter {
+        let recorder = recorder
+        return ScreenFeedCenter(environment: ScreenFeedEnvironment(
+            prepare: { _ in recorder.append("prepare") },
+            open: { device in
+                recorder.append("open")
+                try await open?(device)
+                let session = FakeSession(device: device, log: { recorder.append($0) }) { _ in
+                    let stream = FakeStream("s\(recorder.streams.count)")
+                    recorder.streams.append(stream)
+                    return stream
+                }
+                configure(session)
+                recorder.sessions.append(session)
+                return session
+            },
+            reset: { _ in recorder.append("reset") },
+            connectionAttempts: attempts, retryDelay: .zero, maintenanceInterval: { _ in interval }))
+    }
+
+    private func settle() async {
+        for _ in 0..<20 { await Task.yield() }
+    }
+
+    func testLeasesShareOnePreparationSessionAndStream() async throws {
+        let feeds = center()
+        let target = try device()
+        let first = feeds.acquire(target), second = feeds.acquire(target)
+        var firstEvents: [String] = [], secondEvents: [String] = []
+        first.observe { if case .frame = $0 { firstEvents.append("frame") } }
+        second.observe { if case .frame = $0 { secondEvents.append("frame") } }
+        async let a: Void = first.connect()
+        async let b: Void = second.connect()
+        _ = try await (a, b)
+        XCTAssertEqual(log, ["prepare", "open", "probe", "stream capture=false"])
+        XCTAssertEqual(first.feed.phase, .live)
+        XCTAssertTrue(first.feed === second.feed)
+        streams[0].onFrame?(60)
+        XCTAssertEqual(firstEvents, ["frame"])
+        XCTAssertEqual(secondEvents, ["frame"])
+        XCTAssertEqual(first.feed.geometry?.display.pixelWidth, 1080)
+
+        // A late joiner finds the live feed without another pipeline.
+        let third = feeds.acquire(target)
+        try await third.connect()
+        XCTAssertEqual(log.filter { $0 == "open" }.count, 1)
+    }
+
+    func testLastReleaseStopsTheStreamAndRestoresRotationOnce() async throws {
+        let feeds = center()
+        let target = try device()
+        let first = feeds.acquire(target), second = feeds.acquire(target)
+        try await first.connect()
+        try await second.connect()
+        first.release()
+        XCTAssertFalse(streams[0].stopped)
+        XCTAssertNotNil(feeds.feed(for: target.id))
+        second.release()
+        second.release()
+        XCTAssertTrue(streams[0].stopped)
+        XCTAssertNil(feeds.feed(for: target.id))
+        await settle()
+        XCTAssertEqual(log.filter { $0 == "restore" }.count, 1)
+        XCTAssertEqual(second.feed.phase, .idle)
+    }
+
+    func testReacquiringDuringTeardownRestoresBeforePreparingAgain() async throws {
+        var resumeRestore: CheckedContinuation<Void, Never>?
+        let restoring = expectation(description: "restore started")
+        var held = false
+        let feeds = center { session in
+            // Only the first restore is held; later ones (when this test's leases go away) run through.
+            session.restore = {
+                guard !held else { return }
+                held = true
+                await withCheckedContinuation { resumeRestore = $0; restoring.fulfill() }
+            }
+        }
+        let target = try device()
+        let first = feeds.acquire(target)
+        try await first.connect()
+        first.release()
+        await fulfillment(of: [restoring], timeout: 1)
+        log.removeAll()
+        let second = feeds.acquire(target)
+        let connecting = Task { try await second.connect() }
+        await settle()
+        XCTAssertEqual(log, [], "preparation waits for the restore")
+        resumeRestore?.resume()
+        try await connecting.value
+        XCTAssertEqual(Array(log.prefix(2)), ["restore", "prepare"])
+    }
+
+    func testReleasingWhileOpeningDiscardsTheLateSession() async throws {
+        var resumeOpen: CheckedContinuation<Void, Never>?
+        let opening = expectation(description: "opening")
+        let feeds = center(open: { _ in await withCheckedContinuation { resumeOpen = $0; opening.fulfill() } })
+        let lease = feeds.acquire(try device())
+        let connecting = Task { try await lease.connect() }
+        await fulfillment(of: [opening], timeout: 1)
+        lease.release()
+        do { try await connecting.value; XCTFail("A released lease stops waiting") } catch is CancellationError {}
+        resumeOpen?.resume()
+        await settle()
+        XCTAssertTrue(streams.isEmpty)
+        XCTAssertFalse(log.contains("probe"))
+        XCTAssertEqual(lease.feed.phase, .idle)
+    }
+
+    func testFailuresRetryUntilTheLimitButNotAfterARefusedPairing() async throws {
+        var refuse = false
+        let feeds = center(attempts: 3, open: { _ in
+            throw refuse ? DeviceHubError.daemon(code: "wirelessPairingRejected", message: "Connect it with USB once")
+                         : DeviceHubError.deviceNotReady("offline")
+        })
+        let target = try device()
+        let lease = feeds.acquire(target)
+        var phases: [ScreenFeedPhase] = []
+        lease.observe { if case .phase(let phase) = $0 { phases.append(phase) } }
+        do { try await lease.connect(); XCTFail() } catch let error as ScreenFeedError {
+            XCTAssertEqual(error, .failed(String(describing: DeviceHubError.deviceNotReady("offline"))))
+        }
+        XCTAssertEqual(log.filter { $0 == "open" }.count, 3)
+        XCTAssertTrue(phases.contains(.waiting(attempt: 1)))
+
+        // A failed feed starts over on the next connect, preparing again.
+        log.removeAll()
+        refuse = true
+        do { try await lease.connect(); XCTFail() } catch {}
+        XCTAssertEqual(log, ["prepare", "open"])
+    }
+
+    func testScreenshotFallbackUpgradesToVideoForEveryClient() async throws {
+        let recorder = recorder
+        let feeds = center(interval: .milliseconds(5)) { session in
+            session.makeStream = { _ in
+                let stream = FakeStream("shots", kind: .screenshots, recoveryPolicy: .retryVideo)
+                recorder.streams.append(stream)
+                return stream
+            }
+            session.makeVideo = { capture in
+                let stream = FakeStream("video capture=\(capture)")
+                recorder.streams.append(stream)
+                return stream
+            }
+        }
+        let target = try device()
+        let preview = feeds.acquire(target), remote = feeds.acquire(target, options: .capturesFrames)
+        var events: [String] = []
+        preview.observe {
+            switch $0 {
+            case .streamWillChange: events.append("will")
+            case .streamChanged(let stream): events.append((stream as! FakeStream).name)
+            default: break
+            }
+        }
+        try await preview.connect()
+        try await remote.connect()
+        XCTAssertEqual(streams[0].pixelCopies, 1, "joining with frame capture turns it on")
+        for _ in 0..<200 where streams.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(events, ["shots", "will", "video capture=true"])
+        XCTAssertTrue(streams[0].stopped)
+        XCTAssertTrue(preview.feed.stream === streams[1])
+        XCTAssertEqual(streams[1].pixelCopies, 1)
+    }
+
+    func testAndroidRotationAwaitsEveryClientThenReplacesTheStream() async throws {
+        let feeds = center()
+        let target = try device()
+        let preview = feeds.acquire(target), remote = feeds.acquire(target)
+        try await preview.connect()
+        try await remote.connect()
+        var resumeHook: CheckedContinuation<Void, Never>?
+        let hooked = expectation(description: "preview hook")
+        let recorder = recorder
+        preview.willChangeGeometry = {
+            recorder.append("finish recording")
+            await withCheckedContinuation { resumeHook = $0; hooked.fulfill() }
+        }
+        var turned: [String] = []
+        var changing: [Bool] = []
+        remote.observe {
+            switch $0 {
+            case let .orientationTurned(from, to, preferring): turned.append("\(from.rawValue)->\(to.rawValue) \(preferring.rawValue)")
+            case .geometryChanging(let value): changing.append(value)
+            default: break
+            }
+        }
+        log.removeAll()
+        let rotating = Task { try await remote.feed.changeGeometry(.rotation(.right)) }
+        await fulfillment(of: [hooked], timeout: 1)
+        do { try await preview.feed.changeGeometry(.rotation(.left)); XCTFail("one change at a time") } catch {}
+        resumeHook?.resume()
+        try await rotating.value
+        XCTAssertEqual(log, ["finish recording", "rotate right", "stream capture=false"])
+        XCTAssertTrue(streams[0].stopped)
+        XCTAssertTrue(remote.feed.stream === streams[1])
+        XCTAssertEqual(turned, ["portrait->landscapeRight right"])
+        XCTAssertEqual(changing, [true, false])
+        XCTAssertEqual(remote.feed.geometry?.display.pixelWidth, 2400, "landscape swaps the upright size")
+        XCTAssertEqual(remote.feed.frameRotation, .landscapeRight)
+    }
+
+    func testTerminateEndsEveryClientAndWaitsForTheStop() async throws {
+        let feeds = center()
+        let target = try device()
+        let first = feeds.acquire(target), second = feeds.acquire(target)
+        try await first.connect()
+        try await second.connect()
+        var ended = 0
+        first.observe { if case .ended = $0 { ended += 1 } }
+        second.observe { if case .ended = $0 { ended += 1 } }
+        await feeds.terminate(deviceID: target.id)
+        XCTAssertEqual(ended, 2)
+        XCTAssertTrue(first.isReleased && second.isReleased)
+        XCTAssertTrue(streams[0].stopped)
+        XCTAssertEqual(log.last, "restore")
+        XCTAssertNil(feeds.feed(for: target.id))
+    }
+
+    func testAnotherLinkRestartsTheSharedPipeline() async throws {
+        let feeds = center()
+        let remote = feeds.acquire(try device(connection: "usb"))
+        try await remote.connect()
+        var changes = 0
+        remote.observe { if case .streamChanged = $0 { changes += 1 } }
+        let preview = feeds.acquire(try device(connection: "network"))
+        try await preview.connect()
+        XCTAssertEqual(log.filter { $0 == "prepare" }.count, 2)
+        XCTAssertTrue(streams[0].stopped)
+        XCTAssertEqual(changes, 1)
+        XCTAssertEqual(remote.feed.device.connection, "network")
+    }
+
+    func testResetStartsOverForCurrentClients() async throws {
+        let feeds = center()
+        let lease = feeds.acquire(try device())
+        try await lease.connect()
+        log.removeAll()
+        try await lease.feed.reset()
+        for _ in 0..<100 where lease.feed.phase != .live { await Task.yield() }
+        XCTAssertEqual(log, ["reset", "prepare", "open", "probe", "stream capture=false"])
+        XCTAssertTrue(streams[0].stopped)
+        XCTAssertEqual(lease.feed.phase, .live)
+    }
+
+    func testPrepareIsSkippedWhileAFeedUsesTheDevice() async throws {
+        let feeds = center()
+        let target = try device()
+        await feeds.prepareSessionIfIdle(for: target)
+        let lease = feeds.acquire(target)
+        try await lease.connect()
+        await feeds.prepareSessionIfIdle(for: target)
+        XCTAssertEqual(log.filter { $0 == "prepare" }.count, 2, "once idle, once for the feed itself")
+    }
+}

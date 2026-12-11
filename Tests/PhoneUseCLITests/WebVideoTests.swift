@@ -1,4 +1,5 @@
 import CoreVideo
+import PhoneUseKit
 import XCTest
 @testable import PhoneUseCLI
 
@@ -39,14 +40,14 @@ final class WebVideoTests: XCTestCase {
         CVPixelBufferLockBaseAddress(pixels, [])
         memset(CVPixelBufferGetBaseAddress(pixels), 80, CVPixelBufferGetBytesPerRow(pixels) * 640)
         CVPixelBufferUnlockBaseAddress(pixels, [])
-        let encoder = WebH264Encoder()
+        let encoder = H264FrameEncoder()
         let encoded = try await encoder.encode(.pixels(pixels), forceKey: true)
-        let key = try XCTUnwrap(encoded)
+        let key = WebH264Frame(try XCTUnwrap(encoded))
         XCTAssertTrue(key.key); XCTAssertEqual(key.width,320); XCTAssertEqual(key.height,640)
         XCTAssertTrue(key.codec.hasPrefix("avc1."))
         XCTAssertEqual(Array(key.bytes.prefix(4)),[0,0,0,1]); XCTAssertEqual(key.bytes[4] & 31,7)
         let deltaResult = try await encoder.encode(.pixels(pixels))
-        let delta = try XCTUnwrap(deltaResult)
+        let delta = WebH264Frame(try XCTUnwrap(deltaResult))
         XCTAssertFalse(delta.key); XCTAssertGreaterThanOrEqual(delta.timestamp,key.timestamp)
         let forcedResult = try await encoder.encode(.pixels(pixels), forceKey: true)
         XCTAssertTrue(try XCTUnwrap(forcedResult).key)

@@ -73,6 +73,7 @@ enum MCPManagement: String, CaseIterable {
         if disruptive || self == .start {
             if let movie = try await recordings.finish(for: device.id) { output["saved_recording"] = movie.metadata }
             await workspace?.endPreview(device)
+            await ScreenFeedCenter.shared.terminate(deviceID: device.id)
             await DeviceHub.shared.closeSession(for: device.id)
         }
         if device.isHibernated { return try await executeSnapshot(device, name: name, output: output) }
