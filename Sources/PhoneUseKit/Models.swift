@@ -173,11 +173,22 @@ public struct DisplayInfo: Codable, Equatable, Sendable {
     public let pointScale: Double
     var androidRotation: Int?
     var geometryID: String?
+    /// Android punch holes and notches as `[x, y, width, height]` of the upright screen.
+    var screenCutouts: [[Double]]?
 
     var androidFrameOrientation: DeviceOrientation? {
         guard let rotation = androidRotation, (0...3).contains(rotation) else { return nil }
         let naturalLandscape = (pixelWidth > pixelHeight) != (rotation % 2 == 1)
         return DeviceOrientation.allCases[((naturalLandscape ? 1 : 0) - rotation + 4) % 4]
+    }
+
+    /// Display cutouts normalized to the upright screen: (0, 0) is its top-left corner.
+    public var uprightScreenCutouts: [CGRect] {
+        (screenCutouts ?? []).compactMap { values in
+            guard values.count == 4, values.allSatisfy({ $0.isFinite && (0...1).contains($0) }),
+                  values[2] > 0, values[3] > 0 else { return nil }
+            return CGRect(x: values[0], y: values[1], width: values[2], height: values[3])
+        }
     }
 
     public var pointWidth: Double { pixelWidth / pointScale }

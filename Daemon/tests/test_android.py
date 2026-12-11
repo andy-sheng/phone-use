@@ -199,9 +199,10 @@ class DeviceTests(unittest.TestCase):
         self.driver = FakeDriver()
         self.permission_checker = MagicMock()
         self.geometry_reader = MagicMock(return_value=DisplayGeometry(1080, 2400, 0))
+        self.cutout_reader = MagicMock(return_value=[[0.45, 0.01, 0.1, 0.03]])
         self.device = AndroidDevice("/adb", "serial", driver_factory=lambda *_: self.driver,
                                     permission_checker=self.permission_checker, geometry_reader=self.geometry_reader,
-                                    tap_hold=0, swipe_step=0.01)
+                                    cutout_reader=self.cutout_reader, tap_hold=0, swipe_step=0.01)
         self.info = self.device.start()
         self.device._input_starting.join()
         self.driver.calls.clear()
@@ -212,7 +213,9 @@ class DeviceTests(unittest.TestCase):
 
     def test_native_resolution_and_png_color(self):
         self.assertEqual(self.info["display"], {"pixelWidth": 1080, "pixelHeight": 2400, "pointScale": 1,
-                                                "androidRotation": 0, "geometryID": self.device.geometry_id})
+                                                "androidRotation": 0, "geometryID": self.device.geometry_id,
+                                                "screenCutouts": [[0.45, 0.01, 0.1, 0.03]]})
+        self.cutout_reader.assert_called_once_with("/adb", "serial", None)
         result = self.device.command({"action": "screenshot"})
         image = Image.open(io.BytesIO(base64.b64decode(result["png"])))
         self.assertEqual(image.size, (1080, 2400))
@@ -282,6 +285,8 @@ class DeviceTests(unittest.TestCase):
                                        "geometryID": old})["display"]
         self.assertEqual((display["pixelWidth"], display["pixelHeight"], display["androidRotation"]), (2400, 1080, 1))
         self.assertNotEqual(display["geometryID"], old)
+        # Cutouts are given on the upright panel, so turning keeps them.
+        self.assertEqual(display["screenCutouts"], [[0.45, 0.01, 0.1, 0.03]])
         self.assertEqual(self.device.rotation_control.turn.call_args.args[:2], ("preview", 1))
         tap = {"action": "tap", "x": "0.75", "y": "0.25"}
         for stale in [tap, {**tap, "geometryID": old}]:

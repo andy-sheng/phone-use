@@ -36,6 +36,8 @@ public final class ScreenModel: ObservableObject {
     @Published private(set) var posture: SimulatorPosture?
     /// A foldable simulator shows its inner panel, which uses a different bezel than the cover.
     @Published private(set) var showsInnerPanel = false
+    /// Android punch holes and notches, normalized to the upright screen.
+    @Published private(set) var screenCutouts: [CGRect] = []
 
     @Published private(set) var frameOrientation: DeviceOrientation?
     @Published private(set) var rotationTurns = 0
@@ -52,7 +54,7 @@ public final class ScreenModel: ObservableObject {
     private var noticeTask: Task<Void, Never>?
     private var currentDeviceID: String?
     private var lastPreviewGeometry: [String: (display: DisplayInfo, orientation: DeviceOrientation?,
-                                               innerPanel: Bool)] = [:]
+                                               innerPanel: Bool, cutouts: [CGRect])] = [:]
     var previewPointWidth: Double? {
         display?.pointWidth ?? currentDeviceID.flatMap { lastPreviewGeometry[$0]?.display.pointWidth }
     }
@@ -139,7 +141,7 @@ public final class ScreenModel: ObservableObject {
         stream = nil
         session = nil
         if let currentDeviceID, let display {
-            lastPreviewGeometry[currentDeviceID] = (display, frameOrientation, showsInnerPanel)
+            lastPreviewGeometry[currentDeviceID] = (display, frameOrientation, showsInnerPanel, screenCutouts)
         }
         let previousGeometry = device.flatMap { lastPreviewGeometry[$0.id] }
         display = nil
@@ -148,6 +150,7 @@ public final class ScreenModel: ObservableObject {
         previewOrientation = .portrait
         frameOrientation = previousGeometry?.orientation
         showsInnerPanel = previousGeometry?.innerPanel ?? false
+        screenCutouts = previousGeometry?.cutouts ?? []
         rotationTurns = 0
         posture = nil
         isChangingGeometry = false
@@ -416,6 +419,8 @@ public final class ScreenModel: ObservableObject {
         if frameOrientation != frame { frameOrientation = frame }
         let innerPanel = session.showsInnerPanel
         if showsInnerPanel != innerPanel { showsInnerPanel = innerPanel }
+        let cutouts = session.screenCutouts
+        if screenCutouts != cutouts { screenCutouts = cutouts }
         let orientation = session.previewOrientation
         if previewOrientation != orientation { previewOrientation = orientation }
         let next = orientation.display(session.display)

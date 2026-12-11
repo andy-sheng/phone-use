@@ -35,6 +35,11 @@ public final class DeviceSession: @unchecked Sendable {
             ?? (connection as? AndroidDeviceConnection)?.display.androidFrameOrientation
     }
 
+    /// Punch holes and notches the bezel draws over the upright screen, normalized to it.
+    public var screenCutouts: [CGRect] {
+        (connection as? AndroidDeviceConnection)?.display.uprightScreenCutouts ?? []
+    }
+
     /// Whether a foldable device currently shows its inner panel, which has its own bezel.
     public var showsInnerPanel: Bool {
         simulatorDisplay?.showsInnerPanel == true || (connection as? IOSDeviceConnection)?.showsInnerPanel == true

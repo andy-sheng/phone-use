@@ -171,6 +171,14 @@ including 180-degree turns. A failed check rejects input and releases that owner
 contact; it never guesses an orientation or replays the gesture. Screenshots remain
 native-resolution operations for preview fallback and automation recognition.
 
+The preview's Android frame uses modest corners rather than the iPhone's. When a session
+opens, the worker reads the built-in panel's display cutouts once from `dumpsys display`
+(the physical display matching the input viewport's `local:` id, in its natural
+orientation) and reports them upright with the display info. The frame draws each punch hole
+or notch over the screen and turns it with the device. A panel with no cutout shows a
+front camera in the top bezel instead, so an upside-down phone looks different from an
+upright one. Reading the cutouts is best effort: failing to read them never blocks the session.
+
 ## iOS Simulator
 
 Custom, active or previously used available iOS and iPadOS simulators join the shared device list

@@ -81,7 +81,7 @@ struct DeviceScreenView<Standby: View>: View {
     private var frame: some View {
         let edgeInput = stream != nil && acceptsTouches && !screen.isScreenOff
         return DeviceFrame(screenAspectRatio: screen.aspectRatio, style: frameStyle,
-                           orientation: screen.frameOrientation,
+                           orientation: screen.frameOrientation, screenCutouts: screen.screenCutouts,
                            onEdgeTouch: edgeInput ? { phase, point in screen.touch(phase, at: point) } : nil) {
             if let stream {
                 liveSurface(stream)
@@ -108,19 +108,28 @@ struct DeviceScreenView<Standby: View>: View {
             if screen.isScreenOff { ScreenOffCover(screen: screen, allowsInput: allowsInput) }
         }
         .animation(.smooth(duration: 0.3), value: screen.isScreenOff)
-        .overlay(alignment: .top) {
+        .overlay {
             if screen.lockState == .locked && !screen.isScreenOff {
-                Label("设备已锁定", systemImage: "lock.fill")
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(.black.opacity(0.78), in: Capsule())
-                    .overlay { Capsule().strokeBorder(.white.opacity(0.28), lineWidth: 1) }
-                    .padding(.top, 12)
-                    .allowsHitTesting(false)
+                // Sits below a punch hole or notch, which the frame draws over the screen.
+                GeometryReader { area in
+                    Label("设备已锁定", systemImage: "lock.fill")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(.black.opacity(0.78), in: Capsule())
+                        .overlay { Capsule().strokeBorder(.white.opacity(0.28), lineWidth: 1) }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 12 + area.size.height * screen.screenCutouts.topReach(turnedTo: framePose))
+                }
+                .allowsHitTesting(false)
             }
         }
+    }
+
+    /// The pose `DeviceFrame` turns its bezel and cutouts into.
+    private var framePose: DeviceOrientation {
+        screen.frameOrientation ?? (screen.aspectRatio > 1 ? .landscapeRight : .portrait)
     }
 
     /// The device frame's size: the zoomed screen width, or the largest frame that fits.
@@ -228,7 +237,9 @@ enum DeviceFrameStyle {
             CornerFractions(topLeading: 8 / Self.coverShortSide, topTrailing: 59 / Self.coverShortSide,
                             bottomTrailing: 59 / Self.coverShortSide, bottomLeading: 8 / Self.coverShortSide)
         case .foldableInner: .uniform(55 / Self.innerShortSide)
-        case .iPhone, .android: .uniform(0.13)
+        case .iPhone: .uniform(0.13)
+        // Android panels vary too much to share the iPhone's curve; keep a modest one.
+        case .android: .uniform(0.04)
         }
     }
 
@@ -246,6 +257,10 @@ enum DeviceFrameStyle {
         }
         return corners
     }
+
+    /// Whether the bezel shows a front camera, which marks the top of a device whose screen
+    /// reports no cutout.
+    var hasBezelCamera: Bool { self == .android }
 
     var bandFraction: CGFloat { self == .iPad ? 0.003 : 0.009 }
     var buttonFraction: CGFloat { self == .iPad ? 0.005 : 0.011 }
@@ -355,6 +370,8 @@ struct DeviceFrame<Content: View>: View {
     let screenAspectRatio: CGFloat
     var style = DeviceFrameStyle.iPhone
     var orientation: DeviceOrientation?
+    /// Punch holes and notches, normalized to the upright screen and drawn over its content.
+    var screenCutouts: [CGRect] = []
     /// Receives drags that start on the bezel, so system edge gestures (Home, Back, Control
     /// Center) don't need to begin on the screen's outermost pixel.
     var onEdgeTouch: ((TouchPhase, CGPoint) -> Void)?
@@ -393,6 +410,15 @@ struct DeviceFrame<Content: View>: View {
                 inner
                     .fill(Color(white: 0.04))
                     .padding(band)
+                if style.hasBezelCamera && screenCutouts.isEmpty {
+                    let diameter = max((bezel - band) * 0.72, 3)
+                    let lens = turned(CGRect(x: (shortSide - diameter) / 2, y: (band + bezel - diameter) / 2,
+                                             width: diameter, height: diameter), in: size)
+                    CameraLens()
+                        .frame(width: lens.width, height: lens.height)
+                        .position(x: lens.midX, y: lens.midY)
+                        .allowsHitTesting(false)
+                }
                 if let hinge = style.hinge {
                     hingeView(hinge, in: size, bezel: bezel, band: band)
                         .clipShape(outer)
@@ -408,6 +434,12 @@ struct DeviceFrame<Content: View>: View {
                         .gesture(edgeDrag(in: size, onTouch: onEdgeTouch))
                 }
                 content
+                    .overlay {
+                        if !screenCutouts.isEmpty {
+                            ScreenCutoutShapes(cutouts: screenCutouts.map { $0.normalizedTurned(to: devicePose) })
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .clipShape(screen)
                     .padding(bezel)
             }
@@ -502,6 +534,76 @@ struct DeviceFrame<Content: View>: View {
                 .fill(.black.opacity(0.85))
                 .frame(width: seam.width, height: seam.height)
                 .position(x: seam.midX, y: seam.midY)
+        }
+    }
+}
+
+extension CGRect {
+    /// A rectangle normalized to the upright screen, in the screen's own coordinates once the
+    /// device turns into `orientation`. Matches how `DeviceFrame` turns its bezel.
+    func normalizedTurned(to orientation: DeviceOrientation) -> CGRect {
+        switch orientation {
+        case .portrait: self
+        case .landscapeRight: CGRect(x: 1 - maxY, y: minX, width: height, height: width)
+        case .portraitUpsideDown: CGRect(x: 1 - maxX, y: 1 - maxY, width: width, height: height)
+        case .landscapeLeft: CGRect(x: minY, y: 1 - maxX, width: height, height: width)
+        }
+    }
+}
+
+extension [CGRect] {
+    /// How far, as a fraction of the screen's height, cutouts near the top reach down once the
+    /// device turns into `orientation`.
+    func topReach(turnedTo orientation: DeviceOrientation) -> CGFloat {
+        map { $0.normalizedTurned(to: orientation) }.filter { $0.maxY < 0.25 }.map(\.maxY).max() ?? 0
+    }
+}
+
+/// Punch holes and notches, given normalized to the screen in its current pose. A cutout that
+/// meets an edge runs past it, so only its inner corners round, as on a notch.
+private struct ScreenCutoutShapes: View {
+    let cutouts: [CGRect]
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            ForEach(Array(cutouts.enumerated()), id: \.offset) { _, cutout in
+                let rect = CGRect(x: cutout.minX * size.width, y: cutout.minY * size.height,
+                                  width: cutout.width * size.width, height: cutout.height * size.height)
+                let radius = min(rect.width, rect.height) / 2
+                let shape = rect.inset(by: EdgeInsets(top: cutout.minY < 0.002 ? -radius : 0,
+                                                      leading: cutout.minX < 0.002 ? -radius : 0,
+                                                      bottom: cutout.maxY > 0.998 ? -radius : 0,
+                                                      trailing: cutout.maxX > 0.998 ? -radius : 0))
+                let lens = radius * 1.1
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(.black)
+                    .frame(width: shape.width, height: shape.height)
+                    .position(x: shape.midX, y: shape.midY)
+                CameraLens()
+                    .frame(width: lens, height: lens)
+                    .position(x: rect.midX, y: rect.midY)
+            }
+        }
+    }
+}
+
+private extension CGRect {
+    func inset(by insets: EdgeInsets) -> CGRect {
+        CGRect(x: minX + insets.leading, y: minY + insets.top,
+               width: width - insets.leading - insets.trailing, height: height - insets.top - insets.bottom)
+    }
+}
+
+/// A front camera's lens, behind a punch hole or in the bezel.
+private struct CameraLens: View {
+    var body: some View {
+        GeometryReader { geometry in
+            let diameter = min(geometry.size.width, geometry.size.height)
+            Circle()
+                .fill(RadialGradient(colors: [Color(red: 0.2, green: 0.24, blue: 0.34), Color(white: 0.07)],
+                                     center: UnitPoint(x: 0.36, y: 0.34), startRadius: 0, endRadius: diameter * 0.6))
+                .overlay { Circle().strokeBorder(Color(white: 0.3), lineWidth: max(diameter * 0.1, 0.5)) }
         }
     }
 }

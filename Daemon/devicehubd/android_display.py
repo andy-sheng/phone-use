@@ -53,3 +53,54 @@ def read_display_geometry(adb_path: str, serial: str, *, allow_inactive: bool = 
         detail = (result.stderr or result.stdout).strip()[:1000]
         raise RpcError("displayCheckFailed", f"Cannot verify Android display geometry: {detail or 'ADB command failed'}")
     return parse_display_geometry(result.stdout, allow_inactive=allow_inactive)
+
+
+_RECT = re.compile(r"Rect\((-?\d+), (-?\d+) - (-?\d+), (-?\d+)\)")
+_DISPLAY_DEVICE = re.compile(r'DisplayDeviceInfo\{.*?uniqueId="([^"]*)", (\d+) x (\d+)')
+
+
+def parse_screen_cutouts(output: str, physical_id: str | None = None) -> list[list[float]]:
+    """Punch holes and notches of the built-in panel, as ``[x, y, width, height]`` fractions
+    of its upright portrait screen.
+
+    The physical display's info lists the cutout's bounds in its natural orientation, so
+    they hold however the device is turned. A landscape-natural panel turns into the
+    portrait pose that Android reaches at ROTATION_90.
+    """
+    for line in output.splitlines():
+        device = _DISPLAY_DEVICE.search(line)
+        if not device or not device[1].startswith("local:"):
+            continue
+        if physical_id is not None and device[1] != f"local:{physical_id}":
+            continue
+        width, height = int(device[2]), int(device[3])
+        cutout = line.find("boundingRect=", device.end())
+        if width <= 0 or height <= 0 or cutout < 0:
+            return []
+        bounds = line[cutout:line.find("}", cutout)]
+        cutouts = []
+        for match in _RECT.finditer(bounds):
+            left, top = max(int(match[1]), 0), max(int(match[2]), 0)
+            right, bottom = min(int(match[3]), width), min(int(match[4]), height)
+            if right <= left or bottom <= top:
+                continue
+            if width > height:
+                rect = (top / height, (width - right) / width, (bottom - top) / height, (right - left) / width)
+            else:
+                rect = (left / width, top / height, (right - left) / width, (bottom - top) / height)
+            cutouts.append([round(value, 5) for value in rect])
+        return cutouts
+    return []
+
+
+def read_screen_cutouts(adb_path: str, serial: str, physical_id: str | None = None) -> list[list[float]]:
+    """Only draws the preview's bezel, so an unreadable panel just shows none."""
+    try:
+        result = subprocess.run(
+            [adb_path, "-s", serial, "shell", "dumpsys", "display"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=2, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return parse_screen_cutouts(result.stdout, physical_id) if result.returncode == 0 else []
