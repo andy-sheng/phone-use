@@ -1,6 +1,7 @@
 import CoreGraphics
 import PhoneUseKit
 import Foundation
+import QuartzCore
 
 @MainActor
 public final class ScreenModel: ObservableObject {
@@ -34,6 +35,8 @@ public final class ScreenModel: ObservableObject {
     @Published private(set) var previewOrientation = DeviceOrientation.portrait
     @Published private(set) var isChangingGeometry = false
     @Published private(set) var posture: SimulatorPosture?
+    @Published private(set) var foldTransition: DuoFoldTransition?
+    @Published private(set) var panelMirror: CALayer?
     /// A foldable simulator shows its inner panel, which uses a different bezel than the cover.
     @Published private(set) var showsInnerPanel = false
 
@@ -150,6 +153,8 @@ public final class ScreenModel: ObservableObject {
         showsInnerPanel = previousGeometry?.innerPanel ?? false
         rotationTurns = 0
         posture = nil
+        foldTransition = nil
+        panelMirror = nil
         isChangingGeometry = false
         framesPerSecond = nil
         stopWatchingFrames()
@@ -293,6 +298,8 @@ public final class ScreenModel: ObservableObject {
             finishRecording()
             self.stream?.stop()
             self.stream = nil
+            panelMirror = nil
+            foldTransition = nil
             stopWatchingFrames()
         }
         if self.session !== session || runGeneration == generation || requestedDeviceID != device.id {
@@ -336,6 +343,7 @@ public final class ScreenModel: ObservableObject {
         Diagnostics.record("preview.stream", ["kind": String(describing: stream.kind), "fallback": stream.statusMessage ?? ""])
         // Error callbacks may replay a failure that happened just after startup.
         self.stream = stream
+        if posture == .partiallyOpen { panelMirror = stream.makePanelMirror() }
         canRecord = stream.canRecord || settings?.canRecord == true
         framesPerSecond = nil
         streamError = nil
@@ -455,8 +463,16 @@ public final class ScreenModel: ObservableObject {
         guard runGeneration == generation else { throw DeviceHubError.connectionClosed }
         switch change {
         case .posture(let next):
+            let previous = posture ?? (showsInnerPanel ? .openFlat : .closed)
+            if canFold, previous != next, let stream {
+                foldTransition = DuoFoldTransition(from: previous, to: next, image: stream.copyFrame())
+            }
+            defer { if runGeneration == generation { foldTransition = nil } }
             try await session.setPosture(next)
-            if runGeneration == generation { posture = next }
+            if runGeneration == generation {
+                posture = next
+                panelMirror = next == .partiallyOpen ? stream?.makePanelMirror() : nil
+            }
         case .rotation(let direction):
             try await session.rotate(direction)
             if session.device.isAndroid {

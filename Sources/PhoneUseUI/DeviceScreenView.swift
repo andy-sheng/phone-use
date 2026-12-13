@@ -22,16 +22,25 @@ struct DeviceScreenView<Standby: View>: View {
 
     var body: some View {
         GeometryReader { area in
-            let fitScale = fittedScale(in: area.size)
-            let size = frameSize(in: area.size)
+            let natural = naturalSize
+            let fitScale = scaleToFit(natural, in: area.size)
+            let scale = isCompact || screen.previewPointWidth == nil ? fitScale : zoom ?? fitScale
+            let size = CGSize(width: natural.width * scale, height: natural.height * scale)
+            let fold = reduceMotion || stream == nil ? nil : screen.foldTransition
             // One scroll view for both fitting and zooming, so changing the zoom animates the
             // frame's size instead of swapping views. Like the window's toolbar, it runs under
             // the title bar and the floating controls.
             ScrollView([.horizontal, .vertical]) {
-                frame
+                preview
                     .modifier(PreviewRotation(turns: screen.rotationTurns, size: size))
                     .frame(width: size.width, height: size.height)
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: screen.rotationTurns)
+                    .opacity(fold == nil ? 1 : 0)
+                    .overlay {
+                        if let fold {
+                            folding(fold, in: area.size, from: size)
+                        }
+                    }
                     .padding(insets)
                     .frame(minWidth: area.size.width, minHeight: area.size.height)
             }
@@ -42,7 +51,7 @@ struct DeviceScreenView<Standby: View>: View {
             .defaultScrollAnchor(.center, for: .alignment)
             .hiddenScrollEdgeEffect()
             .animation(.smooth(duration: 0.35), value: zoom)
-            .onChange(of: fitScale, initial: true) { _, scale in onFitScale(scale) }
+            .onChange(of: fitScale, initial: true) { _, scale in onFitScale(screen.previewPointWidth == nil ? 1 : scale) }
         }
         .overlay(alignment: .bottom) {
             VStack(spacing: 12) {
@@ -76,6 +85,64 @@ struct DeviceScreenView<Standby: View>: View {
             .padding(.bottom, 20)
             .animation(.smooth, value: screen.notice)
         }
+    }
+
+    private var showsHalfOpen: Bool {
+        stream != nil && frameStyle == .foldableInner && screen.panelMirror != nil
+    }
+
+    @ViewBuilder
+    private var preview: some View {
+        if showsHalfOpen, let stream, let mirror = screen.panelMirror {
+            let landscape = screen.aspectRatio > 1
+            let angle = DuoPose.physicalRotation(screen.frameOrientation ?? .landscapeRight, inner: true)
+            GeometryReader { area in
+                let height = landscape ? area.size.height : area.size.width
+                let width = (landscape ? area.size.width : area.size.height) / DuoPose.foreshortening
+                DuoChassis(pose: .halfOpen, size: CGSize(width: width, height: height), rotation: angle) { _, left in
+                    ScreenSurface(screenLayer: left ? stream.layer : mirror, acceptsInput: false, onTouch: { _, _ in })
+                }
+                .position(x: area.size.width / 2, y: area.size.height / 2)
+                ScreenSurface(screenLayer: nil, acceptsInput: acceptsTouches,
+                              onTouch: { phase, point in
+                                  screen.touch(phase, at: DuoPose.screenPoint(point, landscape: landscape))
+                              }, onKey: screen.sendKeystroke, onKeyboardBlur: screen.discardPendingKeystrokes)
+            }
+        } else {
+            frame
+        }
+    }
+
+    private func folding(_ fold: DuoFoldTransition, in area: CGSize, from size: CGSize) -> some View {
+        let angle = DuoPose.physicalRotation(screen.frameOrientation ?? .portrait, inner: fold.from != .closed)
+        let turned = abs(sin(angle)) > 0.5
+        let initial = turned ? size.width : size.height
+        let final = targetHeight(fold.to, in: area, turned: turned)
+        return TimelineView(.animation) { _ in
+            let t = fold.progress
+            let pose = DuoPose.pose(from: fold.from, to: fold.to, progress: t)
+            let interpolated = initial + (final - initial) * t * t * (3 - 2 * t)
+            let limit = turned ? area.height - insets.top - insets.bottom : area.width - insets.leading - insets.trailing
+            let h = !isCompact && zoom != nil ? interpolated : min(interpolated, max(limit, 1) / pose.projectedAspect)
+            DuoChassis(pose: pose, size: CGSize(width: h * DuoPose.flatAspect, height: h), rotation: angle) { cover, _ in
+                if cover == (fold.from == .closed), let image = fold.image {
+                    Image(decorative: image, scale: 1).resizable()
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// Match the destination fit before the guest reports its new panel dimensions.
+    private func targetHeight(_ posture: SimulatorPosture, in area: CGSize, turned: Bool) -> CGFloat {
+        let cover = posture == .closed
+        let style: DeviceFrameStyle = cover ? .foldableCover : .foldableInner
+        let ratio = cover ? style.defaultScreenAspectRatio : 1 / style.defaultScreenAspectRatio
+        let flat = style.outerSize(screenWidth: cover ? 466 : 951, screenAspectRatio: ratio)
+        let natural = posture == .partiallyOpen ? DuoPose.halfOpenSize(flat) : flat
+        let oriented = turned ? CGSize(width: natural.height, height: natural.width) : natural
+        let fit = scaleToFit(oriented, in: area)
+        return natural.height * (isCompact ? fit : zoom ?? fit)
     }
 
     private var frame: some View {
@@ -123,24 +190,15 @@ struct DeviceScreenView<Standby: View>: View {
         }
     }
 
-    /// The device frame's size: the zoomed screen width, or the largest frame that fits.
-    private func frameSize(in area: CGSize) -> CGSize {
-        let ratio = screen.aspectRatio
-        if !isCompact, let zoom, let points = screen.previewPointWidth, points > 0 {
-            return frameStyle.outerSize(screenWidth: points * zoom, screenAspectRatio: ratio)
-        }
-        let outer = frameStyle.outerAspectRatio(screenAspectRatio: ratio)
-        let width = max(min(area.width - insets.leading - insets.trailing,
-                            (area.height - insets.top - insets.bottom) * outer), 1)
-        return CGSize(width: width, height: width / outer)
+    private var naturalSize: CGSize {
+        let flat = frameStyle.outerSize(screenWidth: max(screen.previewPointWidth ?? 1, 1),
+                                        screenAspectRatio: screen.aspectRatio)
+        return showsHalfOpen ? DuoPose.halfOpenSize(flat) : flat
     }
 
-    private func fittedScale(in size: CGSize) -> CGFloat {
-        guard let points = screen.previewPointWidth, points > 0 else { return 1 }
-        let outer = frameStyle.outerAspectRatio(screenAspectRatio: screen.aspectRatio)
-        let width = max(min(size.width - insets.leading - insets.trailing,
-                            (size.height - insets.top - insets.bottom) * outer), 1)
-        return width / frameStyle.outerSize(screenWidth: points, screenAspectRatio: screen.aspectRatio).width
+    private func scaleToFit(_ frame: CGSize, in area: CGSize) -> CGFloat {
+        min(max(area.width - insets.leading - insets.trailing, 1) / frame.width,
+            max(area.height - insets.top - insets.bottom, 1) / frame.height)
     }
 }
 

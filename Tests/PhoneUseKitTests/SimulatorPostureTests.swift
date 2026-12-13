@@ -4,6 +4,33 @@ import XCTest
 @testable import PhoneUseKit
 
 final class SimulatorPostureTests: XCTestCase {
+    @MainActor
+    func testPanelMirrorFollowsSimulatorSurfaceAndOrientationWithoutTakingOverPrimary() async throws {
+        let cover = try TestPanel(width: 140, height: 200)
+        let inner = try TestPanel(width: 200, height: 280)
+        let display = SimulatorDisplay(panels: [
+            .init(descriptor: cover, identifier: "cover"),
+            .init(descriptor: inner, identifier: "inner"),
+        ])
+        defer { display.close() }
+        let stream = SimulatorScreenStream(display: display) { throw DeviceHubError.connectionClosed }
+        try await stream.start()
+        defer { stream.stop() }
+        let primary = try XCTUnwrap(stream.layer as? SimulatorPreviewLayer)
+        let mirror = try XCTUnwrap(stream.makePanelMirror() as? SimulatorPreviewLayer)
+        XCTAssertFalse(primary === mirror)
+        display.select(.partiallyOpen)
+        await Task.yield()
+        display.setOrientation(.landscapeRight)
+        for _ in 0..<50 where mirror.orientation != .portraitUpsideDown {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        XCTAssertEqual(mirror.orientation, .portraitUpsideDown)
+        XCTAssertEqual(mirror.orientation, primary.orientation)
+        XCTAssertTrue(mirror.surfaceLayer.contents as? IOSurface === inner.framebufferSurface)
+        XCTAssertTrue(primary.surfaceLayer.contents as? IOSurface === inner.framebufferSurface)
+    }
+
     func testPreviewFollowsBacklightWhenBothPortsRemainPowered() throws {
         let inner = try TestPanel(width: 200, height: 280)
         let cover = try TestPanel(width: 140, height: 200)

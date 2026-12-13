@@ -7,6 +7,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+from pymobiledevice3.services.web_protocol.cdp_server import DEVTOOLS_FRONTEND_REV
+
 from devicehubd.android_web_inspector import GUID, AndroidWebInspector, socket_names
 from devicehubd.protocol import RpcError
 from devicehubd.supervisor import Supervisor
@@ -261,7 +263,9 @@ class AndroidWebInspectorTests(unittest.IsolatedAsyncioTestCase):
             await self.command("frontend", page_id="chrome_devtools_remote/TAB1", engine="webkit")
         self.assertEqual(raised.exception.code, "unsupported")
         endpoint = await self.command("frontend", page_id="chrome_devtools_remote/TAB1", engine="chrome")
-        self.assertEqual(endpoint["url"], f"https://chrome-devtools-frontend.appspot.com/serve_rev/@{REVISION}/inspector.html")
+        # WKWebView renders an empty Elements tree with recent frontends; keep the iOS panel's revision.
+        self.assertEqual(endpoint["url"], f"https://chrome-devtools-frontend.appspot.com/serve_rev/@{DEVTOOLS_FRONTEND_REV}/inspector.html")
+        self.assertNotIn(REVISION, endpoint["url"])
         with self.assertRaises(RpcError):
             await self.command("frontend", page_id="chrome_devtools_remote/TAB1", engine="chrome")
         worker = await self.command("frontend", page_id="chrome_devtools_remote/SW1", engine="cdp")

@@ -5,7 +5,8 @@ import SwiftUI
 
 /// Hosts the device screen layer and forwards focused keyboard input and normalized pointer touches.
 struct ScreenSurface: NSViewRepresentable {
-    let screenLayer: CALayer
+    /// A nil layer provides a single transparent input plane across a projected display.
+    let screenLayer: CALayer?
     var orientation = DeviceOrientation.portrait
     /// The turn applied to the layer; portrait when the stream already presents upright frames.
     var layerOrientation = DeviceOrientation.portrait
@@ -37,6 +38,7 @@ struct ScreenSurface: NSViewRepresentable {
         view.orientation = orientation
         view.layerOrientation = layerOrientation
         view.hostedLayer = screenLayer
+        view.layer?.backgroundColor = screenLayer == nil ? nil : NSColor.black.cgColor
         view.acceptsInput = acceptsInput
         view.onTouch = onTouch
         view.onKey = onKey

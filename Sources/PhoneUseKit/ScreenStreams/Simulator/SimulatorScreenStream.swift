@@ -2,13 +2,35 @@ import CoreGraphics
 import Foundation
 import QuartzCore
 
+/// A second crop of the same live pixels for the two independently projected halves of a Duo.
+/// The stream retains no extra layer once the folded view is gone.
+extension ScreenStream {
+    package func makePanelMirror() -> CALayer? {
+        if let video = self as? SimulatorScreenStream {
+            let mirror = SimulatorPreviewLayer()
+            mirror.orientation = video.preview.orientation
+            mirror.surfaceLayer.contents = video.preview.surfaceLayer.contents
+            video.mirror = mirror
+            return mirror
+        }
+        if let screenshots = self as? ScreenshotScreenStream {
+            let mirror = CALayer()
+            mirror.contents = screenshots.layer.contents
+            screenshots.mirror = mirror
+            return mirror
+        }
+        return nil
+    }
+}
+
 /// Shows the simulator's framebuffer IOSurface directly; each damage report refreshes the layer.
 @MainActor
 final class SimulatorScreenStream: ScreenStream {
     typealias Snapshot = @Sendable () async throws -> CGImage
 
     let kind = ScreenStreamKind.simulator
-    private let preview = SimulatorPreviewLayer()
+    fileprivate let preview = SimulatorPreviewLayer()
+    fileprivate weak var mirror: SimulatorPreviewLayer?
     var layer: CALayer { preview }
     var onFrame: ((Double) -> Void)?
     var onError: ((String) -> Void)?
@@ -89,8 +111,17 @@ final class SimulatorScreenStream: ScreenStream {
         initialImage = nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        preview.orientation = display.framebufferOrientation
-        let content = preview.surfaceLayer
+        let orientation = display.framebufferOrientation
+        preview.orientation = orientation
+        refresh(preview.surfaceLayer, with: surface)
+        if let mirror {
+            mirror.orientation = orientation
+            refresh(mirror.surfaceLayer, with: surface)
+        }
+        CATransaction.commit()
+    }
+
+    private func refresh(_ content: CALayer, with surface: IOSurface) {
         if (content.contents as AnyObject?) !== surface {
             content.contents = surface
         } else if content.responds(to: Self.contentsChanged) {
@@ -100,7 +131,6 @@ final class SimulatorScreenStream: ScreenStream {
             content.contents = nil
             content.contents = surface
         }
-        CATransaction.commit()
     }
 
     private func setContents(_ image: CGImage) {
@@ -110,6 +140,8 @@ final class SimulatorScreenStream: ScreenStream {
         // Session screenshots already include the orientation correction.
         preview.orientation = .portrait
         preview.surfaceLayer.contents = image
+        mirror?.orientation = .portrait
+        mirror?.surfaceLayer.contents = image
         CATransaction.commit()
     }
 

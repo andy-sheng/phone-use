@@ -151,7 +151,11 @@ public struct DeviceWorkspace<Panel: View>: View {
     private var selectedPanel: WorkspaceTab? { tabs.first { $0.id == selectedTab } ?? tabs.first }
 
     private var frameAspectRatio: CGFloat {
-        frameStyle(for: model.selectedDevice).outerAspectRatio(screenAspectRatio: screen.aspectRatio)
+        let style = frameStyle(for: model.selectedDevice)
+        let flat = style.outerSize(screenWidth: 1, screenAspectRatio: screen.aspectRatio)
+        let halfOpen = liveStream != nil && style == .foldableInner && screen.panelMirror != nil
+        let size = halfOpen ? DuoPose.halfOpenSize(flat) : flat
+        return size.width / size.height
     }
 
     private func frameStyle(for device: DeviceSummary?) -> DeviceFrameStyle {

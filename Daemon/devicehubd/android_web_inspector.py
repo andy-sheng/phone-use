@@ -12,6 +12,7 @@ import base64
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import re
 import struct
@@ -22,6 +23,8 @@ from pathlib import Path
 
 from devicehubd.protocol import RpcError
 from devicehubd.web_buffers import InspectorBuffers, display_text, evaluation_output
+
+logger = logging.getLogger(__name__)
 
 SOCKET = re.compile(r"@([\w.\-]*devtools_remote[\w.\-]*)\s*$")
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -156,7 +159,6 @@ class Target:
     url: str
     bundle_id: str
     path: str
-    revision: str | None
 
     def row(self, attached_here):
         return {"page_id": self.page_id, "bundle_id": self.bundle_id, "kind": self.kind,
@@ -165,13 +167,12 @@ class Target:
                 "attached": False, "attached_here": attached_here}
 
     def frontend_url(self):
-        if not self.revision:
-            from pymobiledevice3.services.web_protocol.cdp_server import DEVTOOLS_FRONTEND_REV
-            revision = DEVTOOLS_FRONTEND_REV
-        else:
-            revision = self.revision
+        # The panel hosts DevTools in WKWebView. Recent Chromium frontends load there but
+        # render an empty Elements tree, so use the revision the iOS panel already runs.
+        # CDP stays compatible across these versions; the device revision is not used.
+        from pymobiledevice3.services.web_protocol.cdp_server import DEVTOOLS_FRONTEND_REV
         entry = "worker_app.html" if self.kind in ("worker", "service-worker") else "inspector.html"
-        return f"https://{FRONTEND_HOST}/serve_rev/@{revision}/{entry}"
+        return f"https://{FRONTEND_HOST}/serve_rev/@{DEVTOOLS_FRONTEND_REV}/{entry}"
 
 
 def _remote_text(remote):
@@ -360,8 +361,8 @@ class CdpBridge:
 
             self.tasks = [asyncio.create_task(from_frontend()), asyncio.create_task(to_frontend())]
             await asyncio.wait(self.tasks, return_when=asyncio.FIRST_COMPLETED)
-        except (OSError, ConnectionError, TimeoutError, ValueError):
-            pass
+        except (OSError, ConnectionError, TimeoutError, ValueError) as error:
+            logger.warning("android web inspector: panel connection to %s failed: %r", self.target.page_id, error)
         finally:
             for task in self.tasks:
                 task.cancel()
@@ -435,7 +436,6 @@ class AndroidWebInspector:
         version = await self._http(name, "/json/version")
         listing = await self._http(name, "/json/list")
         package = await self._package(name, version)
-        revision = re.search(r"@([0-9a-f]{40})", str(version.get("WebKit-Version", "")))
         targets = []
         for entry in listing if isinstance(listing, list) else []:
             if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
@@ -446,20 +446,24 @@ class AndroidWebInspector:
                 path = match[1]
             targets.append(Target(page_id=f"{name}/{target_id}", socket=name, kind=KINDS.get(entry.get("type"), "other"),
                                   title=str(entry.get("title", "")), url=str(entry.get("url", "")), bundle_id=package,
-                                  path=path, revision=revision[1] if revision else None))
+                                  path=path))
         return targets
 
     async def _list(self):
         output = await self.adb.command("-s", self.serial, "shell", "cat", "/proc/net/unix", timeout=5)
         names = socket_names(output)
+        if not names:
+            logger.info("android web inspector: no DevTools sockets on %s", self.serial)
         for name in set(self.forwards) - set(names):
             await self._unforward(name)
         results = await asyncio.gather(*(self._socket_targets(name) for name in names), return_exceptions=True)
         targets = {}
-        for result in results:
+        for name, result in zip(names, results):
             if isinstance(result, asyncio.CancelledError):
                 raise result
-            if not isinstance(result, BaseException):
+            if isinstance(result, BaseException):
+                logger.warning("android web inspector: cannot list %s on %s: %r", name, self.serial, result)
+            else:
                 targets.update((target.page_id, target) for target in result)
         self.targets = targets
         return names, targets

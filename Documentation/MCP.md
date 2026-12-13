@@ -324,7 +324,7 @@ Android 设备和模拟器无需额外设置：守护进程通过 ADB 查找设�
 - `send_web_command` 发送 CDP 命令。`target` 可省略或传 `root`，也可传 `Target.attachToTarget`（`flatten: true`）返回的 `sessionId`，以操作 iframe、Worker 等子目标。首次发送 `CSS.*` 命令时会自动启用 `DOM` 和 `CSS` 域。
 - `describe_web_protocol` 读取设备浏览器 `/json/protocol` 发布的协议目录。部分 WebView 不提供该目录，此时参考 [Chrome DevTools Protocol 文档](https://chromedevtools.github.io/devtools-protocol/)，`send_web_command` 仍可发送任意命令。
 
-在 PhoneUse 中选中 Android 设备后，「网页调试」面板固定使用 Chrome DevTools，并按设备 Chromium 的版本号加载对应的官方前端；WebKit 检查器不适用于 Android。面板与 MCP 会话各自连接，断点、暂停等调试状态由 Chromium 在各客户端间同步。空闲 60 秒且没有会话后，守护进程会移除它创建的 ADB 转发。独立的 `chrome-devtools` MCP 入口目前仍只支持 iOS 真机。
+在 PhoneUse 中选中 Android 设备后，「网页调试」面板固定使用 Chrome DevTools，加载与 iOS 面板相同的固定版本官方前端（较新的前端在 WKWebView 中无法渲染元素树），CDP 在这些版本之间保持兼容；WebKit 检查器不适用于 Android。面板与 MCP 会话各自连接，断点、暂停等调试状态由 Chromium 在各客户端间同步。空闲 60 秒且没有会话后，守护进程会移除它创建的 ADB 转发。独立的 `chrome-devtools` MCP 入口目前仍只支持 iOS 真机。
 
 ## 兼容与边界
 

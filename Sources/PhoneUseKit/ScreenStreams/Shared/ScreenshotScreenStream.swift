@@ -8,6 +8,9 @@ final class ScreenshotScreenStream: ScreenStream {
 
     let kind = ScreenStreamKind.screenshots
     let layer = CALayer()
+    weak var mirror: CALayer?
+    private var lastImage: CGImage?
+    func copyFrame() -> CGImage? { lastImage }
     var onFrame: ((Double) -> Void)?
     var onError: ((String) -> Void)? {
         didSet {
@@ -63,6 +66,8 @@ final class ScreenshotScreenStream: ScreenStream {
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 self.layer.contents = image
+                self.lastImage = image
+                self.mirror?.contents = image
                 CATransaction.commit()
                 let current = 1 / max(Date().timeIntervalSince(start), 0.001)
                 fps = fps == 0 ? current : fps * 0.8 + current * 0.2
@@ -72,6 +77,7 @@ final class ScreenshotScreenStream: ScreenStream {
     }
 
     func stop() {
+        lastImage = nil
         pollTask?.cancel()
         pollTask = nil
         terminalError = nil

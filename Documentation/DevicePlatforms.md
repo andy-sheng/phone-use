@@ -320,7 +320,10 @@ The preview observes both framebuffers and selects the commanded panel (cover wh
 inner otherwise), because this runtime can leave backlight metadata pointing at the cover.
 Touch events carry that panel's screen ID; screenshots and recording use its display UUID.
 Input pauses while SpringBoard settles the hinge, and changing posture finalizes any recording.
-This provides screen controls, not DeviceHub's 3D chassis animation. `DEVICEHUB_FOLDABLE_SIMULATOR_UDID`
+The preview animates the hinge and camera back during this interval unless Reduce Motion is on.
+At 90°, both halves project the same live framebuffer. Pointer input crosses the hinge in
+one continuous gesture and is mapped back to the flat display. Screenshots and recordings
+keep the original panel geometry. `DEVICEHUB_FOLDABLE_SIMULATOR_UDID`
 enables the integration test that exercises all three postures on a booted Duo.
 
 On physical iPhones and iPads, the native preview enables the same rotation controls when
