@@ -25,6 +25,15 @@ final class RemoteServerTests: XCTestCase {
         RemoteClient.endpoints(port: try XCTUnwrap(server.port), addresses: ["127.0.0.1"])
     }
 
+    /// The client can see the TLS rejection before the server's main-actor task
+    /// records it. Wait for that task without assuming which callback runs first.
+    private func waitForRejectedCode(_ server: RemoteServer, previousFailures: Int) async throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while server.pairing?.failures == previousFailures, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
     func testPairingWithTheShownCodeYieldsMatchingKeysAndClosesTheWindow() async throws {
         let server = try await makeServer()
         var persisted: [RemoteClientRecord] = []
@@ -63,6 +72,7 @@ final class RemoteServerTests: XCTestCase {
         } catch let error as RemoteError {
             XCTAssertEqual(error, .rejected("配对码不正确，或 Mac 上的配对已结束"))
         }
+        try await waitForRejectedCode(server, previousFailures: 0)
         XCTAssertEqual(server.pairing?.failures, 1, "A wrong code at an address counts like one over Bonjour")
 
         // Without the Mac's ID the client still pairs, and learns the ID from the Mac.
@@ -120,11 +130,16 @@ final class RemoteServerTests: XCTestCase {
         } catch let error as RemoteError {
             XCTAssertEqual(error, .rejected("配对码不正确，或 Mac 上的配对已结束"))
         }
+        try await waitForRejectedCode(server, previousFailures: 0)
         XCTAssertEqual(server.pairing?.failures, 1)
         XCTAssertTrue(server.clients.isEmpty)
 
-        for _ in 1..<RemoteServer.maximumPairingFailures {
+        for previous in 1..<RemoteServer.maximumPairingFailures {
             _ = try? await RemoteClient.pair(code: wrong, hostID: "host-1", identity: identity, endpoints: endpoints(server))
+            try await waitForRejectedCode(server, previousFailures: previous)
+            if previous + 1 < RemoteServer.maximumPairingFailures {
+                XCTAssertEqual(server.pairing?.failures, previous + 1)
+            }
         }
         XCTAssertNil(server.pairing, "Too many failures end the window")
         do {

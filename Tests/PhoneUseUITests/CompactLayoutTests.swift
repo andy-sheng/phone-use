@@ -438,6 +438,8 @@ final class CompactLayoutTests: XCTestCase {
         let suite = "CompactLayoutTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
+        // Reproduce the narrow, height-limited frame on the macOS runner.
+        defaults.set(337, forKey: "compact.frameLength")
         let controller = CompactWindowController(defaults: defaults)
         let probe = ViewProbe()
         let host = NSHostingController(rootView: CompactFixture(controller: controller, layer: CALayer(), device: probe))
@@ -453,8 +455,11 @@ final class CompactLayoutTests: XCTestCase {
         let ratio = DeviceFrameStyle.iPhone.outerAspectRatio(screenAspectRatio: 0.5)
         controller.setCompact(true, frameAspectRatio: ratio, reduceMotion: true)
         try await waitForResize(controller)
-        controller.scaleFrame(by: 0.7, frameAspectRatio: ratio, reduceMotion: true)
-        try await Task.sleep(for: .milliseconds(400))
+        let visible = try XCTUnwrap(window.screen?.visibleFrame)
+        // compactFrame preserves the window's top edge. Reserve room for the upward
+        // drag even when AppKit placed the original window against the menu bar.
+        let upwardDrag: CGFloat = 50
+        window.setFrameTopLeftPoint(CGPoint(x: window.frame.minX, y: visible.maxY - upwardDrag))
 
         func drag(_ edge: CompactFrameEdge, from point: CGPoint, by delta: CGVector) {
             controller.dragFrameEdge(edge, to: point, frameAspectRatio: ratio)
@@ -470,7 +475,9 @@ final class CompactLayoutTests: XCTestCase {
         var after = try screenFrame(of: probe)
         XCTAssertEqual(after.minX, before.minX, accuracy: 1)
         XCTAssertEqual(after.maxX, before.maxX + 40, accuracy: 1)
-        XCTAssertEqual(after.height, (before.width + 40) / ratio, accuracy: 1.5)
+        // AppKit rounds both edges of the probe to backing pixels. A whole-point
+        // width error nearly doubles if the starting height is inferred from it.
+        XCTAssertEqual(after.height, before.height + 40 / ratio, accuracy: 1)
         XCTAssertEqual(window.frame.maxY, window0.maxY, accuracy: 1)
 
         // The leading edge, dragged inward, shrinks the device toward its trailing edge.
@@ -483,10 +490,10 @@ final class CompactLayoutTests: XCTestCase {
         // The top edge grows the device upward over a fixed bottom and center.
         before = after
         window0 = window.frame
-        drag(.top, from: CGPoint(x: before.midX, y: before.maxY + 4), by: CGVector(dx: 15, dy: 50))
+        drag(.top, from: CGPoint(x: before.midX, y: before.maxY + 4), by: CGVector(dx: 15, dy: upwardDrag))
         after = try screenFrame(of: probe)
         XCTAssertEqual(after.minY, before.minY, accuracy: 1)
-        XCTAssertEqual(after.maxY, before.maxY + 50, accuracy: 1)
+        XCTAssertEqual(after.maxY, before.maxY + upwardDrag, accuracy: 1)
         XCTAssertEqual(after.midX, before.midX, accuracy: 1)
         XCTAssertEqual(window.frame.minY, window0.minY, accuracy: 1)
 
@@ -498,6 +505,13 @@ final class CompactLayoutTests: XCTestCase {
         XCTAssertEqual(after.maxY, before.maxY, accuracy: 1)
         XCTAssertEqual(after.height, before.height + 60, accuracy: 1)
         XCTAssertEqual(fittedLength(of: window, ratio: ratio), try XCTUnwrap(controller.preferredFrameLength), accuracy: 1)
+
+        // Once the top touches the menu bar, the window must stay on screen.
+        window0 = window.frame
+        XCTAssertEqual(window.frame.maxY, visible.maxY, accuracy: 1)
+        drag(.top, from: CGPoint(x: after.midX, y: after.maxY + 4), by: CGVector(dx: 0, dy: upwardDrag))
+        XCTAssertEqual(window.frame.maxY, visible.maxY, accuracy: 1)
+        XCTAssertGreaterThan(window.frame.height, window0.height)
 
         controller.setCompact(false, frameAspectRatio: ratio, reduceMotion: true)
         try await waitForResize(controller)
