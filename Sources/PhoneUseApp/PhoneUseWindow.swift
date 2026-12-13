@@ -25,7 +25,7 @@ struct PhoneUseWindow: View {
         func workspaceTab(webDetached: Bool) -> WorkspaceTab {
             switch self {
             case .uiTree: WorkspaceTab(id: rawValue, title: "界面结构", systemImage: "list.bullet.indent")
-            case .web: WorkspaceTab(id: rawValue, title: "网页调试", systemImage: "safari", placement: webDetached ? .window : .bottom)
+            case .web: WorkspaceTab(id: rawValue, title: "网页调试", systemImage: "safari", placement: webDetached ? .window : .besideDevice)
             case .network: WorkspaceTab(id: rawValue, title: "网络请求", systemImage: "network")
             case .calls: WorkspaceTab(id: rawValue, title: "调用记录", systemImage: "terminal")
             case .settings: WorkspaceTab(id: rawValue, title: "设备设置", systemImage: "slider.horizontal.3")
@@ -94,6 +94,8 @@ struct PhoneUseWindow: View {
                     ContentUnavailableView("未选择设备", systemImage: "iphone")
                 }
             }
+        } compactPanel: { _ in
+            CompactMCPActivityPanel(activity: activity)
         }
         .onChange(of: model.devices.map { "\($0.id)|\($0.state.rawValue)" }, initial: true) {
             credentialRevision += 1

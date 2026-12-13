@@ -46,9 +46,9 @@ struct WebInspectorPanel: View {
                     Button { revision += 1 } label: { Label("刷新页面", systemImage: "arrow.clockwise") }
                         .labelStyle(.iconOnly).disabled(busy)
                 }
-                let position = detached ? "停靠到主窗口下方" : "在独立窗口中打开"
+                let position = detached ? "停靠到主窗口" : "在独立窗口中打开"
                 Button(action: toggleWindow) {
-                    Label(position, systemImage: detached ? "rectangle.bottomthird.inset.filled" : "macwindow.on.rectangle")
+                    Label(position, systemImage: detached ? "macwindow" : "macwindow.on.rectangle")
                 }
                 .labelStyle(.iconOnly)
                 .help(position)

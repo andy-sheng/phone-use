@@ -30,6 +30,22 @@ class MessageTests(unittest.TestCase):
         self.assertEqual(len(message), 14)
         self.assertEqual(struct.unpack(">BBiii", message), (0, 1, 187, 0, 0))
 
+    def test_clipboard_messages_match_scrcpy_control_messages(self):
+        message = control.set_clipboard_message(7, "你好")
+        self.assertEqual(struct.unpack(">BQBI", message[:14]), (9, 7, 0, 6))
+        self.assertEqual(message[14:].decode(), "你好")
+        self.assertEqual(control.get_clipboard_message(), bytes([8, 0]))
+
+    def test_device_messages_are_framed_across_reads_and_unknown_types_stop_parsing(self):
+        parser = control.DeviceMessages()
+        stream = (bytes([1]) + struct.pack(">Q", 9) + bytes([2]) + struct.pack(">HH", 1, 2) + b"xy"
+                  + bytes([0]) + struct.pack(">I", 6) + "中文".encode())
+        messages = [message for index in range(len(stream)) for message in parser.feed(stream[index:index + 1])]
+        self.assertEqual(messages, [(control.DEVICE_ACK_CLIPBOARD, 9), (control.DEVICE_CLIPBOARD, "中文")])
+        self.assertEqual(parser.feed(bytes([7]) + bytes([1]) + struct.pack(">Q", 1)), [])
+        self.assertTrue(parser.broken)
+        self.assertEqual(parser.feed(bytes([1]) + struct.pack(">Q", 2)), [])
+
 
 class ScreencapTests(unittest.TestCase):
     def test_rgba_with_and_without_colorspace_header(self):
@@ -159,6 +175,9 @@ class ControlChannelTests(unittest.TestCase):
         self.server.listen(1)
         self.port = self.server.getsockname()[1]
         self.received = bytearray()
+        self.respond = None
+        self.clipboard = ""
+        self.keys = []
         self.accepted = threading.Event()
         self.serving = threading.Thread(target=self.serve, daemon=True)
         self.serving.start()
@@ -177,6 +196,32 @@ class ControlChannelTests(unittest.TestCase):
         with connection:
             while data := connection.recv(4096):
                 self.received.extend(data)
+                if self.respond is not None:
+                    self.respond(connection)
+
+    def scrcpy_clipboard(self, connection, clipboard=None):
+        """Answers complete SET/GET_CLIPBOARD messages like the server, splitting each reply."""
+        while self.received:
+            kind = self.received[0]
+            if kind == control.TYPE_SET_CLIPBOARD and len(self.received) >= 14:
+                sequence, _, length = struct.unpack_from(">QBI", self.received, 1)
+                if len(self.received) < 14 + length:
+                    return
+                self.clipboard = self.received[14:14 + length].decode()
+                del self.received[:14 + length]
+                reply = bytes([control.DEVICE_ACK_CLIPBOARD]) + struct.pack(">Q", sequence)
+            elif kind == control.TYPE_GET_CLIPBOARD and len(self.received) >= 2:
+                del self.received[:2]
+                text = (self.clipboard if clipboard is None else clipboard).encode()
+                reply = bytes([control.DEVICE_CLIPBOARD]) + struct.pack(">I", len(text)) + text
+            elif kind == control.TYPE_INJECT_KEYCODE and len(self.received) >= 14:
+                self.keys.append(bytes(self.received[:14]))
+                del self.received[:14]
+                continue
+            else:
+                return
+            connection.sendall(reply[:3])
+            connection.sendall(reply[3:])
 
     def adb(self, *args, timeout=8):
         self.adb_calls.append(args)
@@ -209,6 +254,46 @@ class ControlChannelTests(unittest.TestCase):
         self.assertFalse(channel.alive)
         with self.assertRaises(RpcError):
             channel.send(b"x")
+
+    def test_clipboard_is_set_acknowledged_and_read_back(self):
+        self.respond = self.scrcpy_clipboard
+        channel = control.AndroidControl("/adb", "serial", server=lambda: "/assets/scrcpy-server", popen=FakeShell)
+        with patch.object(channel, "_adb", side_effect=self.adb):
+            channel.start()
+            try:
+                channel.set_clipboard("Hello 中文🎾")
+                self.assertEqual(self.clipboard, "Hello 中文🎾")
+                self.assertEqual(channel.clipboard(), "Hello 中文🎾")
+                self.assertFalse(channel._acks)
+                with self.assertRaises(RpcError):
+                    channel.set_clipboard("a" * (control.CLIPBOARD_MAX_BYTES + 1))
+            finally:
+                channel.close()
+
+    def test_unanswered_clipboard_read_fails_without_pasting(self):
+        channel = control.AndroidControl("/adb", "serial", server=lambda: "/assets/scrcpy-server", popen=FakeShell)
+        with patch.object(channel, "_adb", side_effect=self.adb):
+            channel.start()
+            try:
+                with self.assertRaisesRegex(RpcError, "No paste was sent") as caught:
+                    channel.clipboard(timeout=0.2)
+                self.assertEqual(caught.exception.code, "androidClipboardFailed")
+            finally:
+                channel.close()
+
+    def test_driver_refuses_a_clipboard_that_reads_back_differently(self):
+        self.respond = lambda connection: self.scrcpy_clipboard(connection, clipboard="other")
+        driver = control.AdbDriver("/adb", "serial", control_factory=lambda *_: channel)
+        channel = control.AndroidControl("/adb", "serial", server=lambda: "/assets/scrcpy-server", popen=FakeShell)
+        with patch.object(channel, "_adb", side_effect=self.adb):
+            driver.start_input()
+            try:
+                with self.assertRaisesRegex(RpcError, "verification failed"):
+                    driver.stage_clipboard("text")
+                self.assertEqual(self.clipboard, "text")
+                self.assertEqual(self.keys, [])
+            finally:
+                driver.close()
 
     def test_missing_server_asset_reports_input_unavailable(self):
         def missing():

@@ -35,6 +35,11 @@ public final class DeviceSession: @unchecked Sendable {
             ?? (connection as? AndroidDeviceConnection)?.display.androidFrameOrientation
     }
 
+    /// Punch holes and notches the bezel draws over the upright screen, normalized to it.
+    public var screenCutouts: [CGRect] {
+        (connection as? AndroidDeviceConnection)?.display.uprightScreenCutouts ?? []
+    }
+
     /// Whether a foldable device currently shows its inner panel, which has its own bezel.
     public var showsInnerPanel: Bool {
         simulatorDisplay?.showsInnerPanel == true || (connection as? IOSDeviceConnection)?.showsInnerPanel == true
@@ -267,7 +272,9 @@ public final class DeviceSession: @unchecked Sendable {
 
     public func uiTree() async throws -> UITree { try await connection.uiTree() }
     public func activate(_ selector: UISelector) async throws { try await connection.activate(selector) }
-    public func typeText(_ text: String, target: UISelector? = nil) async throws {
+    /// Types into the focused field, or into `target` after focusing it (iOS only).
+    @discardableResult
+    public func typeText(_ text: String, target: UISelector? = nil) async throws -> TextDelivery {
         try await connection.typeText(text, target: target)
     }
 

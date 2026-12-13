@@ -353,7 +353,7 @@ func serveWebPreview(deviceQuery: String?, port: UInt16) async throws {
     var streamError: String?
     stream.onError = { streamError = $0; server.stop() }
     let jpegEncoder = WebVideoEncoder()
-    let videoEncoder = WebH264Encoder()
+    let videoEncoder = H264FrameEncoder()
     if let streamError { throw DeviceHubError.serviceFailed(streamError) }
     // A sleeping USB device can take time to emit its first frame. Keep the local page
     // available while waiting; health remains at frames=0 and snapshots return 503.
@@ -385,7 +385,7 @@ func serveWebPreview(deviceQuery: String?, port: UInt16) async throws {
             }
             if server.hasVideoClients {
                 do {
-                    if let video = try await videoEncoder.encode(frame, forceKey: server.takeKeyRequest()) { server.publishVideo(video) }
+                    if let video = try await videoEncoder.encode(frame, forceKey: server.takeKeyRequest()) { server.publishVideo(WebH264Frame(video)) }
                 } catch {
                     FileHandle.standardError.write(Data("Web H.264 fallback: \(error)\n".utf8))
                     server.disableVideo()

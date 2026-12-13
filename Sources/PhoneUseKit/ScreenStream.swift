@@ -69,10 +69,10 @@ public func prepareScreenSession(for device: DeviceSummary) async {
 }
 
 @MainActor
-public func makeScreenStream(for session: DeviceSession) async -> any ScreenStream {
-    if session.device.isAndroid { return await AndroidScreenStreamProvider.makeStream(session) }
+public func makeScreenStream(for session: DeviceSession, captureFrames: Bool = false) async -> any ScreenStream {
+    if session.device.isAndroid { return await AndroidScreenStreamProvider.makeStream(session, captureFrames: captureFrames) }
     if session.device.isSimulator { return await SimulatorScreenStreamProvider.makeStream(session) }
-    return await IOSScreenStreamProvider.makeStream(session)
+    return await IOSScreenStreamProvider.makeStream(session, captureFrames: captureFrames)
 }
 
 @MainActor

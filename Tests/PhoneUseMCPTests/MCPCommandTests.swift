@@ -66,7 +66,11 @@ private final class TestSession: MCPDeviceSession, @unchecked Sendable {
         return try JSONDecoder().decode(UITree.self, from: Data(#"{"elements":[],"truncated":false,"coordinateSpace":"accessibility-ui-points"}"#.utf8))
     }
     func activate(_ selector: UISelector) async throws { append("activate \(selector.id ?? selector.label ?? "substring")") }
-    func typeText(_ text: String, target: UISelector?) async throws { append("type \(text) \(target?.id ?? "focused")") }
+    var delivery = TextDelivery.paste
+    func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery {
+        append("type \(text) \(target?.id ?? "focused")")
+        return delivery
+    }
 }
 
 final class MCPCommandTests: XCTestCase {
@@ -423,10 +427,17 @@ final class MCPCommandTests: XCTestCase {
         let capabilities = try XCTUnwrap(rows?.first?["capabilities"] as? [String])
         XCTAssertTrue(capabilities.contains("describe_ui"))
         XCTAssertFalse(capabilities.contains("element_targeting"))
-        XCTAssertFalse(capabilities.contains("type_text"))
+        XCTAssertTrue(capabilities.contains("type_text"))
         let targeted = try await result("tap", ["id": "save"], session: session)
         XCTAssertEqual(targeted["isError"] as? Bool, true)
+        let targetedText = try await result("type_text", ["text": "hi", "id": "name"], session: session)
+        XCTAssertEqual(targetedText["isError"] as? Bool, true)
         XCTAssertEqual(session.calls.last, "tree")
+        let typed = try await result("type_text", ["text": "你好 hi\n"], session: session)
+        XCTAssertNil(typed["isError"])
+        XCTAssertEqual(session.calls.last, "type 你好 hi\n focused")
+        let summary = (typed["content"] as? [[String: Any]])?.first?["text"] as? String
+        XCTAssertTrue(summary?.contains("device clipboard") == true)
     }
 
     func testGesturesSelectorsAndTextReachTheSharedSession() async throws {
@@ -450,27 +461,27 @@ final class MCPCommandTests: XCTestCase {
         let capabilities = try XCTUnwrap(rows?.first?["capabilities"] as? [String])
         XCTAssertTrue(capabilities.contains("describe_ui"))
         XCTAssertTrue(capabilities.contains("element_targeting"))
-        // The fixture has no known OS version; never promise the iOS 27 HID path.
-        XCTAssertFalse(capabilities.contains("type_text"))
-        let text = try await result("type_text", ["text": "Hello"], session: session)
-        XCTAssertEqual(text["isError"] as? Bool, true)
-        XCTAssertEqual(session.calls, ["tree", "activate save"])
+        XCTAssertTrue(capabilities.contains("type_text"))
     }
 
-    func testPhysicalIOS27TextLimitsAndCapabilityReporting() async throws {
-        let session = try TestSession(device: testDevice("physical", connection: "network", version: "27.1"))
-        let list = try await result("list_devices", [:], session: session)
-        let rows = (list["structuredContent"] as? [String: Any])?["devices"] as? [[String: Any]]
-        XCTAssertTrue((rows?.first?["capabilities"] as? [String])?.contains("type_text") == true)
-        let invalid = try await result("type_text", ["text": String(repeating: "a", count: 501), "id": "field"], session: session)
-        XCTAssertEqual(invalid["isError"] as? Bool, true)
-        XCTAssertTrue(session.calls.isEmpty, "Length must fail before selector activation")
-        let unicode = try await result("type_text", ["text": "a中文", "id": "field"], session: session)
-        XCTAssertEqual(unicode["isError"] as? Bool, true)
-        XCTAssertTrue(session.calls.isEmpty)
-        let valid = try await result("type_text", ["text": "42", "id": "field"], session: session)
-        XCTAssertNil(valid["isError"])
-        XCTAssertEqual(session.calls, ["type 42 field"])
+    func testPhysicalIOSTextReachesTheSessionOnEveryVersionAndReportsHowItArrived() async throws {
+        for version in ["", "18.6", "26.5", "27.1"] {
+            let session = try TestSession(device: testDevice("physical", connection: "network", version: version))
+            let list = try await result("list_devices", [:], session: session)
+            let rows = (list["structuredContent"] as? [String: Any])?["devices"] as? [[String: Any]]
+            XCTAssertTrue((rows?.first?["capabilities"] as? [String])?.contains("type_text") == true, version)
+            let invalid = try await result("type_text", ["text": "a\u{0007}", "id": "field"], session: session)
+            XCTAssertEqual(invalid["isError"] as? Bool, true)
+            XCTAssertTrue(session.calls.isEmpty, "Invalid text must fail before selector activation")
+            let long = String(repeating: "中", count: 600)
+            let pasted = try await result("type_text", ["text": long, "id": "field"], session: session)
+            XCTAssertNil(pasted["isError"])
+            XCTAssertEqual(session.calls, ["type \(long) field"])
+            session.delivery = .keys
+            let typed = try await result("type_text", ["text": "42"], session: session)
+            let summary = (typed["content"] as? [[String: Any]])?.first?["text"] as? String
+            XCTAssertTrue(summary?.contains("input method") == true)
+        }
     }
 
     func testAmbiguousDeviceSelectionNeverOpensASession() async throws {

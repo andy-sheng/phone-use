@@ -265,11 +265,41 @@ final class IOSDeviceConnection: DeviceConnection, Sendable {
 
     func activate(_ selector: UISelector) async throws { try await channels.uiAction(selector: selector) }
 
-    func typeText(_ text: String, target: UISelector?) async throws {
-        guard text.count <= 500, case .keyboard = try DeviceTextInput(text) else {
-            throw DeviceHubError.capabilityUnavailable("Physical iOS text input accepts up to 500 US keyboard characters")
+    func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery {
+        let channels = channels
+        return try await Self.deliver(text,
+            paste: { try await channels.uiAction(selector: target, text: $1.isEmpty ? nil : $1, clipboard: $0) },
+            type: { try await channels.uiAction(selector: target, text: $0) })
+    }
+
+    /// Hardware key text above this length is rejected before anything is sent.
+    static let keyboardTextLimit = 500
+
+    /// Has the daemon put the text on the device pasteboard and read it back, then focus the
+    /// target and press Command-V and any trailing Return or Tab, all in one request. The paste is
+    /// independent of the active input method.
+    ///
+    /// When the device exposes no CoreDevice pasteboard, the daemon refuses before any input and
+    /// US keyboard text is typed as hardware keys instead, so input is never repeated.
+    static func deliver(_ text: String, paste: (_ body: String, _ trailing: String) async throws -> Void,
+                        type: (String) async throws -> Void) async throws -> TextDelivery {
+        let input = try ClipboardTextInput(text)
+        guard !input.body.isEmpty else {
+            try await type(input.trailingText)
+            return .keys
         }
-        try await channels.uiAction(selector: target, text: text)
+        do {
+            try await paste(input.body, input.trailingText)
+            return .paste
+        } catch DeviceHubError.daemon(code: "pasteboardUnavailable", let message) {
+            try Task.checkCancellation()
+            guard text.count <= keyboardTextLimit, case .keyboard = try DeviceTextInput(text) else {
+                throw DeviceHubError.capabilityUnavailable("Text input through the device pasteboard (\(message)). "
+                    + "Without it, up to \(keyboardTextLimit) US keyboard characters are typed as hardware keys")
+            }
+            try await type(text)
+            return .keys
+        }
     }
 
     func sendKeystrokes(_ keys: [DeviceKeystroke]) async throws {
@@ -348,8 +378,8 @@ actor ServiceChannels {
 
     func uiTree() async throws -> UITree { try await daemon.iosUITree(udid) }
 
-    func uiAction(selector: UISelector?, text: String? = nil) async throws {
-        try await daemon.iosUIAction(udid, selector: selector, text: text)
+    func uiAction(selector: UISelector?, text: String? = nil, clipboard: String? = nil) async throws {
+        try await daemon.iosUIAction(udid, selector: selector, text: text, clipboard: clipboard)
     }
 
     func sendKeystrokes(_ keys: [DeviceKeystroke]) async throws {

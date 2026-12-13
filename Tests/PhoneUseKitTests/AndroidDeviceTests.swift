@@ -36,6 +36,19 @@ final class AndroidDeviceTests: XCTestCase {
         XCTAssertEqual(ipad.deviceIcon, "ipad")
     }
 
+    func testScreenCutoutsKeepOnlyRectanglesOnTheScreen() throws {
+        let display = try JSONDecoder().decode(DisplayInfo.self, from: Data("""
+            {"pixelWidth": 1188, "pixelHeight": 2790, "pointScale": 1, "androidRotation": 2,
+             "screenCutouts": [[0.44529, 0, 0.10943, 0.03047], [0.5, 0.5, 0, 0.1], [0.1, -0.1, 0.1, 0.1], [0.4]]}
+            """.utf8))
+        XCTAssertEqual(display.uprightScreenCutouts, [CGRect(x: 0.44529, y: 0, width: 0.10943, height: 0.03047)])
+        // Older daemons send no cutouts.
+        let older = try JSONDecoder().decode(DisplayInfo.self, from: Data("""
+            {"pixelWidth": 1080, "pixelHeight": 2400, "pointScale": 1}
+            """.utf8))
+        XCTAssertEqual(older.uprightScreenCutouts, [])
+    }
+
     func testAndroidOnlyButtonsHaveNoIOSHIDUsage() {
         XCTAssertNil(HardwareButton.back.usage)
         XCTAssertNil(HardwareButton.appSwitch.usage)
@@ -168,6 +181,25 @@ final class AndroidDeviceTests: XCTestCase {
         let calls = await backend.calls
         XCTAssertEqual(calls.map(\.action), ["touch", "touch", "swipe", "press", "release"])
         XCTAssertEqual(calls.map { $0.params["owner"] }, ["preview", "preview", "preview", nil, "preview"])
+    }
+
+    func testTextIsSentWholeToTheWorkerAndSelectorsNeverReachIt() async throws {
+        let backend = FakeAndroidBackend()
+        let connection = try makeConnection(backend)
+        let pasted = try await connection.typeText("你好 hi\n", target: nil)
+        XCTAssertEqual(pasted, .paste)
+        let pressed = try await connection.typeText("\n", target: nil)
+        XCTAssertEqual(pressed, .keys)
+        for (text, target) in [("hi", try UISelector(id: "name")), ("a\u{0000}", nil)] {
+            do {
+                _ = try await connection.typeText(text, target: target)
+                XCTFail("\(text.debugDescription) must be rejected before reaching the worker")
+            } catch {}
+        }
+        let calls = await backend.calls
+        XCTAssertEqual(calls.map(\.action), ["typeText", "typeText"])
+        XCTAssertEqual(calls.map { $0.params["text"] }, ["你好 hi\n", "\n"])
+        XCTAssertEqual(calls.first?.params["owner"], "preview")
     }
 
     func testGestureIsNotRetriedAfterFailure() async throws {

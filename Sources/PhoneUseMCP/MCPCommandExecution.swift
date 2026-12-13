@@ -20,7 +20,7 @@ protocol MCPDeviceSession: Sendable {
     func launchApp(bundleID: String) async throws
     func uiTree() async throws -> UITree
     func activate(_ selector: UISelector) async throws
-    func typeText(_ text: String, target: UISelector?) async throws
+    func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery
 }
 
 extension DeviceSession: MCPDeviceSession {}
@@ -194,7 +194,7 @@ extension MCPCommand {
             if SimulatorSnapshots.isEnabled { capabilities.append("hibernate_simulator") }
         }
         if !device.isAndroid { capabilities += ["element_targeting", "list_management_actions"] }
-        if device.isSimulator || !device.isAndroid && device.osMajorVersion >= 27 { capabilities.append("type_text") }
+        capabilities.append("type_text")
         return row.merging(["capabilities": capabilities, "selected": device.udid == selection,
             "ui_scope": device.isAndroid ? "active window accessibility" : device.isSimulator ? "accessibility" : "development-signed foreground app (get-task-allow=true); no element geometry",
             "coordinate_unit": device.isAndroid ? "pixels" : "points"]) { _, new in new }
@@ -347,17 +347,11 @@ extension MCPCommand {
             if selected.isAndroid && button == .siri || !selected.isAndroid && (button == .back || button == .appSwitch) {
                 throw ToolFailure(message: "Button \(button.rawValue) is unavailable on \(selected.platform.rawValue). back/recents are Android-only; siri is iOS-only.")
             }
-        case .activate, .typeText:
+        case .activate, .typeText(_, .some(_)):
             guard !selected.isAndroid else {
-                throw ToolFailure(message: "Element targeting and direct text input are currently unavailable on Android. Use display-pixel taps and the on-screen keyboard for this device.")
+                throw ToolFailure(message: "Element targeting is unavailable on Android. Tap the field with display-pixel coordinates, then call type_text without a selector.")
             }
         default: break
-        }
-        if case .typeText(let text, _) = action, !selected.isSimulator {
-            guard session.device.osMajorVersion >= 27, text.count <= 500,
-                  case .keyboard = try DeviceTextInput(text) else {
-                throw ToolFailure(message: "Physical iOS type_text requires iOS 27+ and accepts up to 500 US keyboard characters per call. Use the on-screen keyboard on older devices.")
-            }
         }
         if case .screenshot = action { return ["content": try await screen(), "structuredContent": metadata] }
         if case .describeUI(let useJSON) = action {
@@ -401,8 +395,12 @@ extension MCPCommand {
             try await session.activate(selector)
             summary = "Element activation sent."
         case .typeText(let text, let target):
-            try await session.typeText(text, target: target)
-            summary = "Text input sent (\(text.count) characters)."
+            switch try await session.typeText(text, target: target) {
+            case .paste:
+                summary = "Text pasted from the device clipboard (\(text.count) characters), which now holds it."
+            case .keys:
+                summary = "Text typed as hardware key events (\(text.count) characters). An active Chinese or Japanese input method may have composed the letters."
+            }
         default: throw ToolFailure(message: "Unsupported action")
         }
         if postDelay > .zero { try await Task.sleep(for: postDelay) }

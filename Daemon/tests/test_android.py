@@ -135,6 +135,7 @@ class FakeDriver:
         self.fail = None
         self.inputs_started = 0
         self.closed = False
+        self.sdk = 35
 
     def _maybe_fail(self, name):
         if self.fail == name:
@@ -164,6 +165,13 @@ class FakeDriver:
     def launch(self, component):
         self.calls.append(("launch", component))
         self._maybe_fail("launch")
+
+    def stage_clipboard(self, text):
+        self.calls.append(("clipboard", text))
+        self._maybe_fail("clipboard")
+
+    def sdk_version(self):
+        return self.sdk
 
     def close(self):
         self.closed = True
@@ -199,9 +207,10 @@ class DeviceTests(unittest.TestCase):
         self.driver = FakeDriver()
         self.permission_checker = MagicMock()
         self.geometry_reader = MagicMock(return_value=DisplayGeometry(1080, 2400, 0))
+        self.cutout_reader = MagicMock(return_value=[[0.45, 0.01, 0.1, 0.03]])
         self.device = AndroidDevice("/adb", "serial", driver_factory=lambda *_: self.driver,
                                     permission_checker=self.permission_checker, geometry_reader=self.geometry_reader,
-                                    tap_hold=0, swipe_step=0.01)
+                                    cutout_reader=self.cutout_reader, tap_hold=0, swipe_step=0.01)
         self.info = self.device.start()
         self.device._input_starting.join()
         self.driver.calls.clear()
@@ -212,7 +221,9 @@ class DeviceTests(unittest.TestCase):
 
     def test_native_resolution_and_png_color(self):
         self.assertEqual(self.info["display"], {"pixelWidth": 1080, "pixelHeight": 2400, "pointScale": 1,
-                                                "androidRotation": 0, "geometryID": self.device.geometry_id})
+                                                "androidRotation": 0, "geometryID": self.device.geometry_id,
+                                                "screenCutouts": [[0.45, 0.01, 0.1, 0.03]]})
+        self.cutout_reader.assert_called_once_with("/adb", "serial", None)
         result = self.device.command({"action": "screenshot"})
         image = Image.open(io.BytesIO(base64.b64decode(result["png"])))
         self.assertEqual(image.size, (1080, 2400))
@@ -282,6 +293,8 @@ class DeviceTests(unittest.TestCase):
                                        "geometryID": old})["display"]
         self.assertEqual((display["pixelWidth"], display["pixelHeight"], display["androidRotation"]), (2400, 1080, 1))
         self.assertNotEqual(display["geometryID"], old)
+        # Cutouts are given on the upright panel, so turning keeps them.
+        self.assertEqual(display["screenCutouts"], [[0.45, 0.01, 0.1, 0.03]])
         self.assertEqual(self.device.rotation_control.turn.call_args.args[:2], ("preview", 1))
         tap = {"action": "tap", "x": "0.75", "y": "0.25"}
         for stale in [tap, {**tap, "geometryID": old}]:
@@ -372,6 +385,38 @@ class DeviceTests(unittest.TestCase):
         with self.assertRaises(RpcError):
             self.device.command({"action": "keyboardInput", "keys": '[{"code":4,"shift":false},{"code":50,"shift":0}]'})
         self.assertFalse(self.driver.calls)
+
+    def test_text_is_pasted_whole_then_trailing_newline_and_tab_are_pressed(self):
+        self.device.command({"action": "typeText", "text": "Hello 中文🎾\nnext\n\t"})
+        self.assertEqual(self.driver.calls, [("clipboard", "Hello 中文🎾\nnext"), ("key_down", 279, 0), ("key_up", 279, 0),
+                                             ("key_down", 66, 0), ("key_up", 66, 0), ("key_down", 61, 0), ("key_up", 61, 0)])
+        self.assertFalse(self.device.held_keys)
+        self.driver.calls.clear()
+        self.device.command({"action": "typeText", "text": "\n"})
+        self.assertEqual(self.driver.calls, [("key_down", 66, 0), ("key_up", 66, 0)])
+
+    def test_invalid_text_or_old_android_sends_nothing(self):
+        for text in ["", "a\u0000b", "a\rb", "\ud800", "a" * 10_001]:
+            with self.assertRaises(RpcError):
+                self.device.command({"action": "typeText", "text": text})
+        self.driver.sdk = 23
+        with self.assertRaisesRegex(RpcError, "Android 7"):
+            self.device.command({"action": "typeText", "text": "hi"})
+        self.assertEqual(self.driver.calls, [])
+
+    def test_clipboard_failure_sends_no_key_and_key_failure_is_reported_as_partial(self):
+        self.driver.fail = "clipboard"
+        with self.assertRaisesRegex(RpcError, "clipboard failed"):
+            self.device.command({"action": "typeText", "text": "hi\n"})
+        self.assertEqual(self.driver.calls, [("clipboard", "hi")])
+        self.driver.calls.clear()
+        self.driver.fail = "key"
+        with self.assertRaises(RpcError) as caught:
+            self.device.command({"action": "typeText", "text": "hi\n"})
+        self.assertEqual(caught.exception.code, "textInputUncertain")
+        self.assertEqual(self.driver.calls[:2], [("clipboard", "hi"), ("key_down", 279, 0)])
+        self.assertNotIn(("key_down", 66, 0), self.driver.calls)
+        self.assertFalse(self.device.held_keys)
 
     def test_held_key_is_released_after_its_duration(self):
         self.device.command({"action": "press", "button": "volume_up", "durationMs": "20"})

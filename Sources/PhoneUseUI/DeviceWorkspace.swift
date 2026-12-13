@@ -4,7 +4,14 @@ import UniformTypeIdentifiers
 
 /// One tab of the workspace's side panel. Each app supplies its own tabs and their content.
 public struct WorkspaceTab: Identifiable, Hashable, Sendable {
-    public enum Placement: Sendable { case trailing, bottom, window }
+    public enum Placement: Sendable {
+        case trailing
+        /// Beside a portrait device and beneath a landscape one, where the stage has room to spare,
+        /// so a wide panel such as a web inspector leaves the device as large as possible.
+        case besideDevice
+        /// Shown in its own window; the toolbar button brings that window forward.
+        case window
+    }
 
     public let placement: Placement
     public let id: String
@@ -27,7 +34,18 @@ enum PlatformFilter: String {
 
 private let zoomSteps: [CGFloat] = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3]
 
-public struct DeviceWorkspace<Panel: View>: View {
+/// Closes the compact window's side panel, for a close button inside the panel.
+public struct CompactPanelDismissAction {
+    let action: @MainActor () -> Void
+
+    @MainActor public func callAsFunction() { action() }
+}
+
+extension EnvironmentValues {
+    @Entry public var dismissCompactPanel = CompactPanelDismissAction(action: {})
+}
+
+public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
     @EnvironmentObject private var model: DeviceListModel
     @StateObject private var screen = ScreenModel()
     @State private var search = ""
@@ -66,18 +84,36 @@ public struct DeviceWorkspace<Panel: View>: View {
     private let unlockDevice: ((DeviceSummary) async throws -> DeviceUnlockResult)?
     private let browseSandbox: ((DeviceSummary) -> Void)?
     private let panel: (WorkspaceTab, ScreenModel) -> Panel
+    private let compactPanel: ((ScreenModel) -> CompactPanel)?
 
     /// - Parameters:
     ///   - title: the window title while no device is selected.
     ///   - allowsInput: false while something else drives the selected device, such as a task.
     ///   - badgedTabs: tab IDs whose toolbar button shows an activity dot.
     ///   - panel: the side panel's content for the selected tab.
+    ///   - compactPanel: the content of a translucent panel the compact window can show beside
+    ///     the device. A close button in it can use `dismissCompactPanel` from the environment.
     public init(title: String, tabs: [WorkspaceTab], selectedTab: Binding<String>, showsPanel: Binding<Bool>,
                 showPanelWindow: @escaping () -> Void = {}, allowsInput: Bool = true, badgedTabs: Set<String> = [],
                 devicesWithPasscode: Set<String> = [], configurePasscode: ((DeviceSummary) -> Void)? = nil,
                 unlockDevice: ((DeviceSummary) async throws -> DeviceUnlockResult)? = nil,
                 browseSandbox: ((DeviceSummary) -> Void)? = nil,
-                @ViewBuilder panel: @escaping (WorkspaceTab, ScreenModel) -> Panel) {
+                @ViewBuilder panel: @escaping (WorkspaceTab, ScreenModel) -> Panel,
+                @ViewBuilder compactPanel: @escaping (ScreenModel) -> CompactPanel) {
+        self.init(title: title, tabs: tabs, selectedTab: selectedTab, showsPanel: showsPanel,
+                  showPanelWindow: showPanelWindow, allowsInput: allowsInput, badgedTabs: badgedTabs,
+                  devicesWithPasscode: devicesWithPasscode, configurePasscode: configurePasscode,
+                  unlockDevice: unlockDevice, browseSandbox: browseSandbox, panel: panel,
+                  optionalCompactPanel: compactPanel)
+    }
+
+    fileprivate init(title: String, tabs: [WorkspaceTab], selectedTab: Binding<String>, showsPanel: Binding<Bool>,
+                     showPanelWindow: @escaping () -> Void, allowsInput: Bool, badgedTabs: Set<String>,
+                     devicesWithPasscode: Set<String>, configurePasscode: ((DeviceSummary) -> Void)?,
+                     unlockDevice: ((DeviceSummary) async throws -> DeviceUnlockResult)?,
+                     browseSandbox: ((DeviceSummary) -> Void)?,
+                     panel: @escaping (WorkspaceTab, ScreenModel) -> Panel,
+                     optionalCompactPanel compactPanel: ((ScreenModel) -> CompactPanel)?) {
         self.showPanelWindow = showPanelWindow
         self.title = title
         self.tabs = tabs
@@ -90,6 +126,7 @@ public struct DeviceWorkspace<Panel: View>: View {
         self.unlockDevice = unlockDevice
         self.browseSandbox = browseSandbox
         self.panel = panel
+        self.compactPanel = compactPanel
     }
 
     /// The screen restarts only when the device changes, switches link or becomes (un)ready, not on
@@ -164,8 +201,10 @@ public struct DeviceWorkspace<Panel: View>: View {
 
     public var body: some View {
         DeviceWorkspaceView(isCompact: isCompact, isResizingWindow: compactWindow.isResizing,
+                            compactSidePanelWidth: compactWindow.sidePanel.width,
                             showsPanel: showsPanel && !isCompact && selectedPanel?.placement != .window,
-                            panelAtBottom: selectedPanel?.placement == .bottom) {
+                            panelAtBottom: selectedPanel?.placement == .besideDevice && frameAspectRatio > 1,
+                            widePanel: selectedPanel?.placement == .besideDevice) {
             sidebar
         } detail: {
             if isCompact { compactDetail } else { detail }
@@ -178,6 +217,7 @@ public struct DeviceWorkspace<Panel: View>: View {
         .onChange(of: frameAspectRatio) { _, ratio in
             compactWindow.fit(frameAspectRatio: ratio, reduceMotion: reduceMotion)
         }
+        .onAppear { compactWindow.supportsSidePanel = compactPanel != nil }
         .task {
             model.visibleScreen = screen
             defer { if model.visibleScreen === screen { model.visibleScreen = nil } }
@@ -185,7 +225,7 @@ public struct DeviceWorkspace<Panel: View>: View {
         }
         .onChange(of: tabs) { previous, current in
             if isCompact, previous.contains(where: { $0.placement == .window && $0.id == selectedTab }),
-               current.contains(where: { $0.id == selectedTab && $0.placement == .bottom }) {
+               current.contains(where: { $0.id == selectedTab && $0.placement != .window }) {
                 setCompact(false)
             }
         }
@@ -341,9 +381,10 @@ public struct DeviceWorkspace<Panel: View>: View {
     private var compactDetail: some View {
         let occupant = model.selectedDevice.flatMap { model.occupants[$0.id] }
         return CompactDeviceWorkspace(title: model.selectedDevice?.name ?? title, subtitle: windowSubtitle,
-                                      occupant: occupant) {
+                                      occupant: occupant, sidePanelPlacement: compactWindow.sidePanel) {
             compactToggle
             pinToggle
+            sidePanelToggle
             moreMenu.fixedSize()
         } stage: {
             measuredDeviceStage
@@ -351,8 +392,32 @@ public struct DeviceWorkspace<Panel: View>: View {
             if showsDeviceFrame {
                 previewControls
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, 10)
+                    .padding(.top, 10)
+                    .padding(.bottom, CompactLayout.controlsBottomMargin)
             }
+        } sidePanel: {
+            if let compactPanel {
+                compactPanel(screen)
+                    .environment(\.dismissCompactPanel, CompactPanelDismissAction { [compactWindow, reduceMotion] in
+                        compactWindow.setSidePanelVisible(false, reduceMotion: reduceMotion)
+                    })
+            }
+        }
+    }
+
+    /// Shows or hides the translucent panel beside the device in the compact window.
+    @ViewBuilder
+    private var sidePanelToggle: some View {
+        if compactPanel != nil {
+            let placement = compactWindow.sidePanel
+            Button {
+                compactWindow.setSidePanelVisible(!placement.isVisible, reduceMotion: reduceMotion)
+            } label: {
+                Label(placement.isVisible ? "隐藏侧边面板" : "显示侧边面板",
+                      systemImage: placement.isVisible && placement.edge == .leading ? "sidebar.left" : "sidebar.right")
+            }
+            .help(placement.isVisible ? "隐藏侧边面板 (⌥⌘0)" : "显示侧边面板 (⌥⌘0)")
+            .keyboardShortcut("0", modifiers: [.command, .option])
         }
     }
 
@@ -414,7 +479,8 @@ public struct DeviceWorkspace<Panel: View>: View {
             } else if showsDeviceFrame {
                 DeviceScreenView(screen: screen, stream: liveStream, allowsInput: allowsInput,
                                  frameStyle: frameStyle(for: device), zoom: zoom,
-                                 onFitScale: { fitScale = $0 }, isCompact: isCompact) {
+                                 onFitScale: { fitScale = $0 }, isCompact: isCompact,
+                                 compactWindow: isCompact ? compactWindow : nil) {
                     DeviceStandbyView(device: device,
                                       isConnecting: screen.isShowingDevice(device.id) && screen.isConnecting,
                                       status: screen.isShowingDevice(device.id) ? screen.status : nil,
@@ -689,6 +755,7 @@ public struct DeviceWorkspace<Panel: View>: View {
             }
             if request.action.interruptsPreview {
                 if screen.requestedDeviceID == device.id { screen.cancelConnection() }
+                await ScreenFeedCenter.shared.terminate(deviceID: device.id)
                 await DeviceHub.shared.closeSession(for: device.id)
             }
             do {
@@ -1283,5 +1350,21 @@ private struct OccupantBanner: View {
                          occupant.idleMinutes.map { "空闲 \($0) 分钟后隐藏" } ?? "正在执行操作"]
             Text(parts.compactMap { $0 }.joined(separator: " · "))
         }
+    }
+}
+
+extension DeviceWorkspace where CompactPanel == EmptyView {
+    /// A workspace whose compact window shows only the device.
+    public init(title: String, tabs: [WorkspaceTab], selectedTab: Binding<String>, showsPanel: Binding<Bool>,
+                showPanelWindow: @escaping () -> Void = {}, allowsInput: Bool = true, badgedTabs: Set<String> = [],
+                devicesWithPasscode: Set<String> = [], configurePasscode: ((DeviceSummary) -> Void)? = nil,
+                unlockDevice: ((DeviceSummary) async throws -> DeviceUnlockResult)? = nil,
+                browseSandbox: ((DeviceSummary) -> Void)? = nil,
+                @ViewBuilder panel: @escaping (WorkspaceTab, ScreenModel) -> Panel) {
+        self.init(title: title, tabs: tabs, selectedTab: selectedTab, showsPanel: showsPanel,
+                  showPanelWindow: showPanelWindow, allowsInput: allowsInput, badgedTabs: badgedTabs,
+                  devicesWithPasscode: devicesWithPasscode, configurePasscode: configurePasscode,
+                  unlockDevice: unlockDevice, browseSandbox: browseSandbox, panel: panel,
+                  optionalCompactPanel: nil)
     }
 }

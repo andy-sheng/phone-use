@@ -34,11 +34,19 @@ public final class ScreenModel: ObservableObject {
     @Published private(set) var canRotate = false
     @Published private(set) var previewOrientation = DeviceOrientation.portrait
     @Published private(set) var isChangingGeometry = false
-    @Published private(set) var posture: SimulatorPosture?
+    @Published private(set) var posture: SimulatorPosture? {
+        didSet {
+            if posture != oldValue {
+                panelMirror = posture == .partiallyOpen ? stream?.makePanelMirror() : nil
+            }
+        }
+    }
     @Published private(set) var foldTransition: DuoFoldTransition?
     @Published private(set) var panelMirror: CALayer?
     /// A foldable simulator shows its inner panel, which uses a different bezel than the cover.
     @Published private(set) var showsInnerPanel = false
+    /// Android punch holes and notches, normalized to the upright screen.
+    @Published private(set) var screenCutouts: [CGRect] = []
 
     @Published private(set) var frameOrientation: DeviceOrientation?
     @Published private(set) var rotationTurns = 0
@@ -50,40 +58,55 @@ public final class ScreenModel: ObservableObject {
     }
 
     private var session: DeviceSession?
+    /// This preview's hold on the device's shared screen feed.
+    private var lease: ScreenFeedLease?
     private var settings: DeviceSettings?
     private var recording: (any ScreenRecordingSession)?
     private var noticeTask: Task<Void, Never>?
     private var currentDeviceID: String?
     private var lastPreviewGeometry: [String: (display: DisplayInfo, orientation: DeviceOrientation?,
-                                               innerPanel: Bool)] = [:]
+                                               innerPanel: Bool, cutouts: [CGRect])] = [:]
     var previewPointWidth: Double? {
         display?.pointWidth ?? currentDeviceID.flatMap { lastPreviewGeometry[$0]?.display.pointWidth }
     }
     private var requestedSimulatorStartID: String?
     private var manualTouch: (session: DeviceSession, point: CGPoint)?
     private var runGeneration = UUID()
-    private var geometryChangeCount = 0
     private var lockReadGeneration = 0
     private var lockDeviceID: String?
     private var lastPublishedLockRead = 0
-    private let prepareSession: @MainActor (DeviceSummary) async -> Void
-    private let openSession: @MainActor (String) async throws -> DeviceSession
+    private let feeds: ScreenFeedCenter
     private let startSimulator: @MainActor (DeviceSummary) async throws -> Void
-    private let connectionAttempts: Int
-    private let retryDelay: Duration
 
-    init(prepareSession: @escaping @MainActor (DeviceSummary) async -> Void = { await prepareScreenSession(for: $0) },
-         openSession: @escaping @MainActor (String) async throws -> DeviceSession = { try await DeviceHub.shared.session(for: $0) },
-         startSimulator: @escaping @MainActor (DeviceSummary) async throws -> Void = {
-             await DeviceHub.shared.closeSession(for: $0.id)
-             try await SimulatorLifecycle.start($0)
-         },
-         connectionAttempts: Int = 5, retryDelay: Duration = .seconds(2)) {
-        self.prepareSession = prepareSession
-        self.openSession = openSession
+    /// The preview joins the shared screen feeds, which remote clients also use. Passing a
+    /// connection step builds separate feeds from it instead, for tests.
+    convenience init(prepareSession: (@MainActor (DeviceSummary) async -> Void)? = nil,
+                     openSession: (@MainActor (String) async throws -> DeviceSession)? = nil,
+                     startSimulator: @escaping @MainActor (DeviceSummary) async throws -> Void = ScreenModel.bootSimulator,
+                     connectionAttempts: Int = 5, retryDelay: Duration = .seconds(2)) {
+        let feeds: ScreenFeedCenter
+        if prepareSession == nil && openSession == nil && connectionAttempts == 5 && retryDelay == .seconds(2) {
+            feeds = .shared
+        } else {
+            feeds = ScreenFeedCenter(prepare: prepareSession ?? { await prepareScreenSession(for: $0) },
+                                     open: { device in
+                                         if let openSession { return try await openSession(device.udid) }
+                                         return try await DeviceHub.shared.session(for: device.udid)
+                                     },
+                                     connectionAttempts: max(connectionAttempts, 1), retryDelay: retryDelay)
+        }
+        self.init(feeds: feeds, startSimulator: startSimulator)
+    }
+
+    init(feeds: ScreenFeedCenter,
+         startSimulator: @escaping @MainActor (DeviceSummary) async throws -> Void = ScreenModel.bootSimulator) {
+        self.feeds = feeds
         self.startSimulator = startSimulator
-        self.connectionAttempts = max(connectionAttempts, 1)
-        self.retryDelay = retryDelay
+    }
+
+    static func bootSimulator(_ device: DeviceSummary) async throws {
+        await DeviceHub.shared.closeSession(for: device.id)
+        try await SimulatorLifecycle.start(device)
     }
 
     /// Discovery and selection alone never prepare USB capture or open a device session.
@@ -106,6 +129,13 @@ public final class ScreenModel: ObservableObject {
         requestedDeviceID = nil
         requestedSimulatorStartID = nil
         reconnectGeneration += 1
+        // Leave now, so the feed stops preparing or opening before the view task is cancelled.
+        releaseLease()
+    }
+
+    private func releaseLease() {
+        lease?.release()
+        lease = nil
     }
 
     func isShowingDevice(_ deviceID: String) -> Bool {
@@ -133,16 +163,17 @@ public final class ScreenModel: ObservableObject {
         guard !Task.isCancelled else { return }
         let generation = UUID()
         runGeneration = generation
+        let previous = lease
+        lease = nil
         discardPendingKeystrokes()
         releaseManualTouch()
         finishRecording()
         settings = nil
         canRecord = false
-        stream?.stop()
-        stream = nil
+        detachStream()
         session = nil
         if let currentDeviceID, let display {
-            lastPreviewGeometry[currentDeviceID] = (display, frameOrientation, showsInnerPanel)
+            lastPreviewGeometry[currentDeviceID] = (display, frameOrientation, showsInnerPanel, screenCutouts)
         }
         let previousGeometry = device.flatMap { lastPreviewGeometry[$0.id] }
         display = nil
@@ -151,13 +182,10 @@ public final class ScreenModel: ObservableObject {
         previewOrientation = .portrait
         frameOrientation = previousGeometry?.orientation
         showsInnerPanel = previousGeometry?.innerPanel ?? false
+        screenCutouts = previousGeometry?.cutouts ?? []
         rotationTurns = 0
         posture = nil
-        foldTransition = nil
-        panelMirror = nil
         isChangingGeometry = false
-        framesPerSecond = nil
-        stopWatchingFrames()
         isAndroid = device?.isAndroid ?? false
         currentDeviceID = device?.id
         if let previous = previousGeometry?.display {
@@ -172,15 +200,21 @@ public final class ScreenModel: ObservableObject {
         fallbackMessage = nil
         noticeTask?.cancel()
         notice = nil
-        guard let device, device.isReady || device.canStartSimulator, requestedDeviceID == device.id else { return }
-        // Shutting down a live preview must not turn the simulator back on automatically.
-        guard device.isReady || requestedSimulatorStartID == device.id else { return }
+        // Rejoining the same device keeps the previous hold until the new one is taken, so a
+        // running feed is not stopped, restored and prepared again in between.
+        guard let device, device.isReady || device.canStartSimulator, requestedDeviceID == device.id,
+              // Shutting down a live preview must not turn the simulator back on automatically.
+              device.isReady || requestedSimulatorStartID == device.id else {
+            previous?.release()
+            return
+        }
         if device.isReady { requestedSimulatorStartID = nil }
         isConnecting = true
         defer {
             if runGeneration == generation { isConnecting = false }
         }
         if device.canStartSimulator {
+            previous?.release()
             status = "Starting \(device.name)…"
             do {
                 try await startSimulator(device)
@@ -190,56 +224,40 @@ public final class ScreenModel: ObservableObject {
                 status = nil
                 return
             }
-            guard isCurrentRequest(device.id, generation: generation) else { return }
         }
-        status = "Connecting to \(device.name)…"
-        await prepareSession(device)
-        guard isCurrentRequest(device.id, generation: generation) else { return }
-        var opened: DeviceSession?
-        var lastError: String?
-        for attempt in 1...connectionAttempts {
-            guard isCurrentRequest(device.id, generation: generation) else { return }
-            do {
-                opened = try await openSession(device.udid)
-                break
-            } catch {
-                guard isCurrentRequest(device.id, generation: generation) else { return }
-                let code: String? = if case DeviceHubError.daemon(let code, _) = error { code } else { nil }
-                Diagnostics.record("preview.connect.failed", ["device": Diagnostics.deviceID(device.udid), "attempt": String(attempt),
-                                                              "code": code ?? "", "error": String(describing: error)])
-                lastError = String(describing: error)
-                // The device answered and refused the pairing; asking again gets the same answer.
-                if code == "wirelessPairingRejected" { break }
-                if attempt < connectionAttempts {
-                    status = "Waiting for \(device.name)…"
-                    do { try await Task.sleep(for: retryDelay) }
-                    catch { return }
-                }
-            }
-        }
-        guard isCurrentRequest(device.id, generation: generation) else { return }
-        guard let session = opened else {
-            connectionError = lastError ?? "Unable to connect to \(device.name)."
-            status = nil
+        guard isCurrentRequest(device.id, generation: generation) else {
+            previous?.release()
             return
         }
-        self.session = session
-        session.onTouchError = { [weak self, weak session] message in
-            Task { @MainActor in
-                guard let self, let session, self.session === session else { return }
-                self.show(message)
-            }
+        status = "Connecting to \(device.name)…"
+        let lease = feeds.acquire(device)
+        previous?.release()
+        self.lease = lease
+        lease.willChangeGeometry = { [weak self] in
+            guard let self else { return }
+            self.releaseManualTouch()
+            await self.finishRecording()?.value
         }
-        await session.preparePreviewRotation()
-        guard isCurrentRequest(device.id, generation: generation) else { return }
-        updateDisplay(session)
-        canFold = session.canFold
-        canRotate = session.canRotate
-        status = "Starting screen…"
-
-        let stream = await makeScreenStream(for: session)
-        guard isCurrentRequest(device.id, generation: generation) else { stream.stop(); return }
-        attach(stream)
+        lease.observe { [weak self, weak lease] event in
+            guard let self, let lease, self.lease === lease else { return }
+            self.handle(event, from: lease.feed)
+        }
+        do {
+            try await lease.connect()
+        } catch {
+            guard self.lease === lease else { return }
+            if isCurrentRequest(device.id, generation: generation), !(error is CancellationError) {
+                connectionError = String(describing: error)
+                status = nil
+            }
+            releaseLease()
+            return
+        }
+        guard isCurrentRequest(device.id, generation: generation), self.lease === lease else {
+            if self.lease === lease { releaseLease() }
+            return
+        }
+        adopt(lease.feed)
         status = nil
         isConnecting = false
         Task {
@@ -249,63 +267,106 @@ public final class ScreenModel: ObservableObject {
             canRecord = self.stream?.canRecord == true || settings?.canRecord == true
         }
 
-        // A video source can come up late, for example after the device re-enumerates on USB,
-        // so screenshot polling keeps retrying until one is available.
-        while isCurrentRequest(device.id, generation: generation), let stream = self.stream {
-            try? await Task.sleep(for: .seconds(stream.kind == .screenshots ? 5 : 1))
-            guard isCurrentRequest(device.id, generation: generation) else { break }
-            // Frame callbacks may publish the new pose first, so compare with the pose before the read.
-            let previous = frameOrientation, geometryChanges = geometryChangeCount
-            let displayChanged: Bool
-            if !isChangingGeometry {
-                displayChanged = await session.refreshPhysicalDisplay()
-            } else {
-                displayChanged = false
-            }
-            guard isCurrentRequest(device.id, generation: generation) else { break }
-            if !isChangingGeometry, await session.refreshPreviewOrientation(),
-               isCurrentRequest(device.id, generation: generation), !isChangingGeometry,
-               !displayChanged, geometryChanges == geometryChangeCount,
-               let previous, let next = session.frameOrientation, next != previous {
-                // The foreground app turned on its own, for example when the device was turned.
-                rotationTurns += previous.quarterTurns(to: next, preferring: .right)
-            }
-            guard isCurrentRequest(device.id, generation: generation) else { break }
-            if !isChangingGeometry { updateDisplay(session) }
-            if displayChanged && stream.kind == .mirror {
-                finishRecording()
-                stream.stop()
-                let replacement = await makeScreenStream(for: session)
-                guard isCurrentRequest(device.id, generation: generation) else {
-                    replacement.stop()
-                    break
-                }
-                attach(replacement)
-                continue
-            }
+        // The feed keeps the stream going; this preview only follows its recording.
+        while isCurrentRequest(device.id, generation: generation), self.lease === lease {
+            do { try await Task.sleep(for: .seconds(1)) } catch { break }
             if let recording, !recording.isRunning { finishRecording() }
-            guard stream.recoveryPolicy == .retryVideo, isCurrentRequest(device.id, generation: generation),
-                  let video = await makeVideoScreenStream(for: session) else { continue }
-            guard isCurrentRequest(device.id, generation: generation) else {
-                video.stop()
-                break
-            }
-            finishRecording()
-            stream.stop()
-            attach(video)
         }
         if runGeneration == generation {
             finishRecording()
-            self.stream?.stop()
-            self.stream = nil
-            panelMirror = nil
-            foldTransition = nil
-            stopWatchingFrames()
+            detachStream()
+            if self.lease === lease { releaseLease() }
         }
-        if self.session !== session || runGeneration == generation || requestedDeviceID != device.id {
-            do { try await session.restorePreviewRotation() }
-            catch { Diagnostics.record("preview.rotation.restore.failed", ["error": String(describing: error)]) }
+    }
+
+    /// Takes over what the feed already shows, such as when another client started it.
+    private func adopt(_ feed: ScreenFeed) {
+        session = feed.session
+        canFold = feed.canFold
+        canRotate = feed.canRotate
+        if posture != feed.posture { posture = feed.posture }
+        if let geometry = feed.geometry { apply(geometry) }
+        if isChangingGeometry != feed.isChangingGeometry { isChangingGeometry = feed.isChangingGeometry }
+        if let stream = feed.stream, self.stream !== stream { attach(stream) }
+        if let error = feed.streamError, streamError != error { streamError = error }
+    }
+
+    private func handle(_ event: ScreenFeedEvent, from feed: ScreenFeed) {
+        switch event {
+        case .phase(let phase):
+            switch phase {
+            case .idle: break
+            case .preparing, .opening(attempt: 1): showConnecting("Connecting to \(feed.device.name)…")
+            case .opening, .waiting: showConnecting("Waiting for \(feed.device.name)…")
+            case .startingStream:
+                showConnecting("Starting screen…")
+                session = feed.session
+                canFold = feed.canFold
+                canRotate = feed.canRotate
+            case .live:
+                adopt(feed)
+                status = nil
+                isConnecting = false
+                connectionError = nil
+            case .failed(let message):
+                finishRecording()
+                detachStream()
+                session = nil
+                connectionError = message
+                status = nil
+                isConnecting = false
+            }
+        case .streamWillChange:
+            finishRecording()
+        case .streamChanged(let stream):
+            attach(stream)
+        case .frame(let fps):
+            frameArrived()
+            // Streams report every frame; publish only what the UI shows, so the window is not
+            // re-rendered for each frame.
+            let shown = fps.rounded()
+            if framesPerSecond != shown { framesPerSecond = shown }
+            if streamError != nil { streamError = nil }
+        case .streamError(let message):
+            guard streamError != message else { return }
+            streamError = message
+            framesPerSecond = nil
+            show(message)
+        case .geometry(let geometry):
+            apply(geometry)
+        case .geometryChanging(let changing):
+            isChangingGeometry = changing
+            if changing { releaseManualTouch() }
+            else { foldTransition = nil }
+        case .orientationTurned(let from, let to, let preferring):
+            rotationTurns += from.quarterTurns(to: to, preferring: preferring)
+        case .postureWillChange(let next):
+            let previous = posture ?? (showsInnerPanel ? .openFlat : .closed)
+            if canFold, previous != next, let stream {
+                foldTransition = DuoFoldTransition(from: previous, to: next, image: stream.copyFrame())
+            }
+        case .posture(let next):
+            posture = next
+        case .touchError(let message):
+            show(message)
+        case .ended:
+            // The device's session is closing for everyone, for example before it is erased.
+            finishRecording()
+            detachStream()
+            session = nil
+            cancelConnection()
         }
+    }
+
+    /// The feed is (re)connecting, also after it was live, such as after an Android reset.
+    private func showConnecting(_ message: String) {
+        if stream != nil {
+            finishRecording()
+            detachStream()
+        }
+        isConnecting = true
+        connectionError = nil
+        status = message
     }
 
     func observeLockState(for device: DeviceSummary?) {
@@ -341,7 +402,6 @@ public final class ScreenModel: ObservableObject {
 
     private func attach(_ stream: any ScreenStream) {
         Diagnostics.record("preview.stream", ["kind": String(describing: stream.kind), "fallback": stream.statusMessage ?? ""])
-        // Error callbacks may replay a failure that happened just after startup.
         self.stream = stream
         if posture == .partiallyOpen { panelMirror = stream.makePanelMirror() }
         canRecord = stream.canRecord || settings?.canRecord == true
@@ -357,23 +417,15 @@ public final class ScreenModel: ObservableObject {
                 }
             }
         }
-        stream.onFrame = { [weak self, weak stream] fps in
-            guard let self, let stream, self.stream === stream else { return }
-            self.frameArrived()
-            // Streams report every frame; publish only what the UI shows, so the window is not
-            // re-rendered for each frame.
-            let shown = fps.rounded()
-            if self.framesPerSecond != shown { self.framesPerSecond = shown }
-            if !self.isChangingGeometry, let session = self.session { self.updateDisplay(session) }
-            if self.streamError != nil { self.streamError = nil }
-        }
-        stream.onError = { [weak self, weak stream] message in
-            guard let self, let stream, self.stream === stream, self.streamError != message else { return }
-            Diagnostics.record("preview.stream.failed", ["error": message])
-            self.streamError = message
-            self.framesPerSecond = nil
-            self.show(message)
-        }
+    }
+
+    /// Stops showing the stream; the feed owns it and stops it once no client is left.
+    private func detachStream() {
+        stream = nil
+        foldTransition = nil
+        panelMirror = nil
+        framesPerSecond = nil
+        stopWatchingFrames()
     }
 
     func frameArrived(at now: ContinuousClock.Instant = .now) {
@@ -403,30 +455,25 @@ public final class ScreenModel: ObservableObject {
     /// A deliberate reset is required after Android changes display geometry. The view disables
     /// this action while automation owns this device, so an active gesture is never interrupted.
     func reconnect() async {
-        guard isAndroid, let session, !isReconnecting else { return }
-        let deviceID = session.device.id
+        guard isAndroid, let feed = lease?.feed, !isReconnecting else { return }
+        let deviceID = feed.deviceID
         isReconnecting = true
         defer { isReconnecting = false }
-        stream?.stop()
         do {
-            try await DeviceHub.shared.resetSession(for: deviceID)
-            guard currentDeviceID == deviceID else { return }
-            reconnectGeneration += 1
+            // Every client of the feed reconnects; the feed's events bring the new stream.
+            try await feed.reset()
         } catch {
             guard currentDeviceID == deviceID else { return }
-            streamError = String(describing: error)
             show(String(describing: error))
         }
     }
 
-    private func updateDisplay(_ session: DeviceSession) {
-        let frame = session.frameOrientation
-        if frameOrientation != frame { frameOrientation = frame }
-        let innerPanel = session.showsInnerPanel
-        if showsInnerPanel != innerPanel { showsInnerPanel = innerPanel }
-        let orientation = session.previewOrientation
-        if previewOrientation != orientation { previewOrientation = orientation }
-        let next = orientation.display(session.display)
+    private func apply(_ geometry: ScreenFeedGeometry) {
+        if frameOrientation != geometry.frameOrientation { frameOrientation = geometry.frameOrientation }
+        if showsInnerPanel != geometry.showsInnerPanel { showsInnerPanel = geometry.showsInnerPanel }
+        if screenCutouts != geometry.screenCutouts { screenCutouts = geometry.screenCutouts }
+        if previewOrientation != geometry.previewOrientation { previewOrientation = geometry.previewOrientation }
+        let next = geometry.display
         if display?.pixelWidth != next.pixelWidth || display?.pixelHeight != next.pixelHeight {
             display = next
             aspectRatio = next.pixelWidth / next.pixelHeight
@@ -452,58 +499,17 @@ public final class ScreenModel: ObservableObject {
         }
     }
 
+    /// Rotates or folds through the shared feed, which first ends this preview's touch and recording.
     func changeGeometry(_ change: SimulatorGeometryChange) async throws {
-        guard let session, !isChangingGeometry else { throw DeviceHubError.deviceNotReady("Device screen is busy.") }
-        let generation = runGeneration
-        releaseManualTouch()
-        isChangingGeometry = true
-        geometryChangeCount += 1
-        defer { if runGeneration == generation { isChangingGeometry = false } }
-        await finishRecording()?.value
-        guard runGeneration == generation else { throw DeviceHubError.connectionClosed }
-        switch change {
-        case .posture(let next):
-            let previous = posture ?? (showsInnerPanel ? .openFlat : .closed)
-            if canFold, previous != next, let stream {
-                foldTransition = DuoFoldTransition(from: previous, to: next, image: stream.copyFrame())
-            }
-            defer { if runGeneration == generation { foldTransition = nil } }
-            try await session.setPosture(next)
-            if runGeneration == generation {
-                posture = next
-                panelMirror = next == .partiallyOpen ? stream?.makePanelMirror() : nil
-            }
-        case .rotation(let direction):
-            try await session.rotate(direction)
-            if session.device.isAndroid {
-                guard isCurrentRequest(session.device.id, generation: generation) else {
-                    try await session.restorePreviewRotation()
-                    throw DeviceHubError.connectionClosed
-                }
-                stream?.stop()
-                let replacement = await makeScreenStream(for: session)
-                guard isCurrentRequest(session.device.id, generation: generation) else {
-                    replacement.stop()
-                    throw DeviceHubError.connectionClosed
-                }
-                attach(replacement)
-            }
-            if runGeneration == generation, let previous = frameOrientation,
-               let next = session.frameOrientation, next != previous {
-                // Keep a continuous angle across the landscape-left / portrait boundary.
-                rotationTurns += previous.quarterTurns(to: next, preferring: direction)
-            }
+        guard let feed = lease?.feed, stream != nil, !isChangingGeometry else {
+            throw DeviceHubError.deviceNotReady("Device screen is busy.")
         }
-        if runGeneration == generation { updateDisplay(session) }
+        try await feed.changeGeometry(change)
     }
 
     func sendKeystroke(_ key: DeviceKeystroke) {
         guard let session, requestedDeviceID == session.device.id, stream != nil,
               !isChangingGeometry, !isReconnecting, streamError == nil else { return }
-        guard session.device.isAndroid || session.device.isSimulator || session.device.osMajorVersion >= 27 else {
-            show("真机键盘输入需要 iOS 或 iPadOS 27 及以上版本")
-            return
-        }
         session.enqueueKeystroke(key)
     }
 

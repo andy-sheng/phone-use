@@ -10,8 +10,8 @@ enum IOSScreenStreamProvider {
         await DeviceHub.shared.closeSession(for: device.udid)
     }
 
-    static func makeStream(_ session: DeviceSession) async -> any ScreenStream {
-        if let video = await makeVideo(session) { return video }
+    static func makeStream(_ session: DeviceSession, captureFrames: Bool = false) async -> any ScreenStream {
+        if let video = await makeVideo(session, captureFrames: captureFrames) { return video }
         let fallback = ScreenshotScreenStream(session: session, recoveryPolicy: .retryVideo, stopOnError: false)
         try? await fallback.start()
         return fallback

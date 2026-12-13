@@ -11,13 +11,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = DeviceListModel()
     let mcp = MCPHost()
     let webInspector = WebInspectorWindow()
+    /// Paired iPhones show and control devices through this app; off unless turned on in Settings.
+    lazy var remote = RemoteAccessHost { [model] in try await model.launcher.start() }
+    private var mcpOccupants: [String: DeviceOccupant] = [:]
+    private var remoteOccupants: [String: DeviceOccupant] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Launched as a bare SwiftPM executable, so opt into a Dock icon and focus explicitly.
         NSApp.setActivationPolicy(.regular)
         if !MCPHost.launchedInBackground { NSApp.activate() }
-        mcp.onOccupantsChange = { [model] in model.setOccupants($0) }
-        model.releaseOccupant = { [mcp] in mcp.claims.release($0) }
+        mcp.onOccupantsChange = { [weak self] in
+            self?.mcpOccupants = $0
+            self?.publishOccupants()
+        }
+        remote.onOccupantsChange = { [weak self] in
+            self?.remoteOccupants = $0
+            self?.publishOccupants()
+        }
+        model.releaseOccupant = { [weak self] deviceID in
+            guard let self else { return }
+            if mcpOccupants[deviceID] != nil { mcp.claims.release(deviceID) } else { remote.closeDevice(deviceID) }
+        }
+        mcp.keepsRunning = { [weak self] in self?.remote.keepsAppRunning ?? false }
+        remote.startIfEnabled()
         mcp.start(workspace: MCPWorkspaceAccess(
             selectedDevice: { [model] in await model.selection },
             select: { [model] device in await model.selectDevice(device) },
@@ -28,6 +44,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )) { [model] in try await model.launcher.start() }
         // A hibernation or resumption that an earlier exit interrupted leaves files or a half-made simulator.
         Task.detached(priority: .utility) { await SimulatorSnapshots.recoverInterruptedOperations() }
+    }
+
+    /// An agent's claim wins over a remote viewer's when both use the same device.
+    private func publishOccupants() {
+        model.setOccupants(remoteOccupants.merging(mcpOccupants) { _, agent in agent })
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -42,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         Diagnostics.record("process.stop")
         mcp.stop()
+        remote.stop()
         model.stop()
     }
 
@@ -59,9 +81,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.performActionForItem(at: index)
     }
 
-    /// Closing the last window quits, unless an MCP client still uses the app.
+    /// Closing the last window quits, unless an MCP client still uses the app or iPhones may connect.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        guard mcp.connectionCount == 0 else {
+        guard mcp.connectionCount == 0, !remote.keepsAppRunning else {
             mcp.windowsClosed()
             return false
         }
@@ -109,6 +131,8 @@ struct PhoneUseMacApp: App {
                     .tabItem { Label("AI 助手", systemImage: "sparkles") }
                 SimulatorSnapshotSettingsView()
                     .tabItem { Label("模拟器快照", systemImage: "moon.zzz") }
+                RemoteAccessSettingsView(host: appDelegate.remote)
+                    .tabItem { Label("iPhone 远程", systemImage: "iphone.radiowaves.left.and.right") }
             }
         }
     }

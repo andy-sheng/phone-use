@@ -20,10 +20,12 @@
 
 | 路径 | 层 | 职责 |
 | --- | --- | --- |
-| `Sources/PhoneUseKit/` | framework | 设备会话、平台连接适配器、屏幕流、守护进程客户端、`PhoneUseConfiguration` |
+| `Sources/PhoneUseKit/` | framework | 设备会话、平台连接适配器、屏幕流与共享画面流 `ScreenFeedCenter`、远程网关、守护进程客户端、`PhoneUseConfiguration` |
+| `Sources/PhoneUseRemote/` | framework | macOS 与 iOS 共用的远程协议、TLS-PSK 传输、配对与客户端 / 服务端握手 |
 | `Sources/PhoneUseUI/` | framework | 共享设备界面：设备列表、预览、输入、配对、`DeviceWorkspace`、守护进程启动 |
 | `Daemon/devicehubd/` | framework | Python 设备发现、连接、worker 与 Android 视频生命周期 |
-| `Sources/PhoneUseApp/` | phone-use | 应用、设备设置面板、MCP 宿主与自动更新 |
+| `Sources/PhoneUseApp/` | phone-use | 应用、设备设置面板、MCP 宿主、iPhone 远程访问与自动更新 |
+| `Sources/PhoneUseMobile/` | phone-use | iOS 远程前端（`phone-use-ios`），只依赖 `PhoneUseRemote` |
 | `Sources/PhoneUseCLI/` | phone-use | `phone-use` CLI |
 | `Sources/PhoneUseMCP/`、`Sources/PhoneUseMCPServer/` | phone-use | MCP 工具与 `phone-use-mcp` 服务 |
 | `Tests/`、`Daemon/tests/` | 各层 | Swift / Python 回归测试与必要的测试素材 |

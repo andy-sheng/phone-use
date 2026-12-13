@@ -49,6 +49,8 @@ targets:
       - package: PhoneUsePackage
         product: PhoneUseKit
       - package: PhoneUsePackage
+        product: PhoneUseRemote
+      - package: PhoneUsePackage
         product: PhoneUseUI
       - package: PhoneUsePackage
         product: PhoneUseMCP
@@ -83,11 +85,12 @@ targets:
         SURequireSignedFeed: true
         SUAllowsAutomaticUpdates: false
         NSCameraUsageDescription: PhoneUse mirrors USB-connected iPhone screens through the system screen capture device.
-        NSLocalNetworkUsageDescription: PhoneUse discovers and pairs iPhone and iPad devices on your local network.
+        NSLocalNetworkUsageDescription: PhoneUse discovers and pairs iPhone and iPad devices on your local network, and serves the PhoneUse app on your paired iPhone.
         NSBonjourServices:
           - _remotepairing._tcp
           - _remotepairing-manual-pairing._tcp
           - _remotepairing-pairable-host._tcp
+          - _phoneuse._tcp
     entitlements:
       path: Support/DeviceHub.entitlements
       properties:
@@ -154,11 +157,65 @@ targets:
         INFOPLIST_FILE: Support/PhoneUseCLI-Info.plist
         CODE_SIGN_ENTITLEMENTS: Support/DeviceHub.entitlements
 
+  # The iPhone front end: pairs with a Mac running PhoneUse and shows its devices. It uses only
+  # the PhoneUseRemote protocol library; all device work stays on the Mac.
+  phone-use-ios:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: Sources/PhoneUseMobile
+    dependencies:
+      - package: PhoneUsePackage
+        product: PhoneUseRemote
+    info:
+      path: Support/PhoneUseMobile-Info.plist
+      properties:
+        CFBundleName: PhoneUse
+        CFBundleDisplayName: PhoneUse
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: PhoneUse finds and connects to Macs running PhoneUse to show and control their devices.
+        NSBonjourServices:
+          - _phoneuse._tcp
+        NSPhotoLibraryAddUsageDescription: PhoneUse saves device screenshots to your photo library.
+    settings:
+      base:
+        PRODUCT_NAME: PhoneUse
+        PRODUCT_MODULE_NAME: phone_use_ios
+        PRODUCT_BUNDLE_IDENTIFIER: cn.andysheng.phoneuse.mobile
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_HARDENED_RUNTIME: NO
+        # Simulator builds sign ad hoc; on an iPhone choose your team in Xcode.
+        "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+        "CODE_SIGN_IDENTITY[sdk=iphoneos*]": Apple Development
+
 schemes:
   phone-use:
     build:
       targets:
         phone-use-app: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+  phone-use-ios:
+    build:
+      targets:
+        phone-use-ios: all
     run:
       config: Debug
     archive:

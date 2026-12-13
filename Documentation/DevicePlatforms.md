@@ -28,9 +28,19 @@ an existing request so USB screen-capture re-enumeration can finish normally.
 The connection placeholder shows progress and Cancel while opening, and Retry
 after a failed attempt. Each view task has a generation so a late result from a
 cancelled or replaced attempt cannot overwrite the new selection's state.
-Preview cancellation stops its stream without closing shared daemon workers
-used by automation, CLI or MCP. Their explicit session-opening behavior stays
-independent of the preview's Connect button.
+Preview cancellation releases the preview's hold on the stream without closing shared
+daemon workers used by automation, CLI or MCP. Their explicit session-opening behavior
+stays independent of the preview's Connect button.
+
+Screen streams belong to the backend, not to a view. `ScreenFeedCenter.shared` in
+PhoneUseKit keeps one `ScreenFeed` per device: preparation, opening with retries, the
+stream, preview rotation, maintenance and geometry changes. The Mac preview and each
+iPhone remote client hold a `ScreenFeedLease` and receive the same events, so they can
+show the same device at once. Android allows only one video stream per device, and
+preparing a physical iOS device closes its session, so nothing else may create a second
+stream for a device in use. The stream stops, and the preview rotation is restored,
+when the last lease is released. Closing a device's session goes through
+`terminate(deviceID:)` first. See [iPhone remote access](RemoteAccess.md).
 
 `PhoneUseUITests` exercises selection without transport side effects, explicit
 retry, cancellation and late completion; it is included in `swift test`.
@@ -171,6 +181,14 @@ including 180-degree turns. A failed check rejects input and releases that owner
 contact; it never guesses an orientation or replays the gesture. Screenshots remain
 native-resolution operations for preview fallback and automation recognition.
 
+The preview's Android frame uses modest corners rather than the iPhone's. When a session
+opens, the worker reads the built-in panel's display cutouts once from `dumpsys display`
+(the physical display matching the input viewport's `local:` id, in its natural
+orientation) and reports them upright with the display info. The frame draws each punch hole
+or notch over the screen and turns it with the device. A panel with no cutout shows a
+front camera in the top bezel instead, so an upside-down phone looks different from an
+upright one. Reading the cutouts is best effort: failing to read them never blocks the session.
+
 ## iOS Simulator
 
 Custom, active or previously used available iOS and iPadOS simulators join the shared device list
@@ -240,9 +258,16 @@ operations to `ios_ui.py` through the existing daemon. A bounded, serialized AX 
 same DTX connection. Inspector cleanup runs on success, failure and cancellation independently of
 the persistent settings channel. Only development-signed foreground apps expose this hierarchy.
 Physical trees omit unavailable geometry and value, and enabled state may be unknown. Truncated
-trees cannot be used for selector actions. On iOS 27+, `ios_keyboard.py` supplies a temporary virtual
-HID keyboard authenticated by the worker's existing media stream; partial input is never replayed.
-Android still reports these capabilities as unavailable. The MCP contract and compatibility details are in [MCP.md](MCP.md).
+trees cannot be used for selector actions. Physical `typeText` with a `clipboard` parameter has
+`ios_keyboard.py` replace the general pasteboard through `com.apple.coredevice.pasteboardservice` on
+the worker's tunnel and read back its primary type, before any focus or key. It then presses
+Command-V and any trailing Return or Tab on a temporary virtual HID keyboard, so the active input
+method cannot recompose the text. iOS 27 accepts that keyboard only while the worker's media stream
+authenticates it; earlier systems accept it without one. A `pasteboardUnavailable` reply means
+nothing was sent, and the app then types US-keyboard text as HID keys. Partial input is never replayed.
+Android has no element targeting. Its `typeText` sends `SET_CLIPBOARD` and `GET_CLIPBOARD` on the
+worker's scrcpy control socket, pastes with `KEYCODE_PASTE` only after the clipboard reads back
+unchanged, then presses trailing Enter or Tab. The MCP contract and compatibility details are in [MCP.md](MCP.md).
 
 Release builds keep library validation; both frameworks are signed by Apple (`anchor apple`).
 Offline tests cover discovery parsing, supervisor routing and input mapping;

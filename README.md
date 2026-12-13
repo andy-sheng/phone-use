@@ -36,7 +36,7 @@ Android 设备需要启用 USB 调试并授权电脑；输入控制还可能需�
 
 在 PhoneUse 的设备预览中，支持方向控制的 iPhone、iPad、iOS 模拟器和 Android 设备会显示旋转按钮。点按可旋转 90°，右键可选择向左或向右旋转。精简窗口中从「设备操作」菜单切换。iOS 真机需要支持该设备方向控制的 Xcode。Android 通过 ADB 临时指定显示方向，退出预览后恢复原有的自动旋转或方向锁定设置。
 
-点击 PhoneUse 原生预览中的文本框后，可以用 Mac 键盘输入英文字母、数字和美式键盘标点。支持回车、Tab、退格和方向键，按住 Shift 配合方向键可以选择文本。输入中文时，请在设备端切换到拼音输入法。⌘ 快捷键仍由 Mac 处理。支持 Android、iOS 模拟器，以及 iOS / iPadOS 27 及以上真机。
+点击 PhoneUse 原生预览中的文本框后，可以用 Mac 键盘输入英文字母、数字和美式键盘标点。支持回车、Tab、退格和方向键，按住 Shift 配合方向键可以选择文本。输入中文时，请在设备端切换到拼音输入法。⌘ 快捷键仍由 Mac 处理。支持 Android、iOS 模拟器和各版本 iOS / iPadOS 真机。
 
 ### 本地 Web 视频预览
 
@@ -80,6 +80,16 @@ MCP 的 `connect_device` 会校验 Web 地址，并仅在连接结果中提示 a
 其他网页嵌入时仍受浏览器混合内容和本地网络访问策略约束。
 
 在侧栏选中设备后，点击屏幕中央的「连接」才会建立预览会话并加载画面。连接过程中可取消，失败后可点击「重试」；切换设备后需要重新点击连接。
+
+### iPhone 远程控制
+
+PhoneUse for iPhone（`Sources/PhoneUseMobile`，Xcode scheme `phone-use-ios`）在 iPhone 上查看并操作这台 Mac 连接的设备。设备工作仍全部在 Mac 上完成，iPhone 只显示画面、发送输入。
+
+1. 在 Mac 的「设置 › iPhone 远程」中开启远程访问，点「配对新的 iPhone…」，Mac 显示 4 位配对码（3 分钟内有效，只能使用一次）。
+2. iPhone 与 Mac 在同一局域网时，App 会列出附近的 Mac；点「配对」并输入配对码。找不到时（例如不在同一网段、通过 VPN 或路由器端口转发），点「输入 IP 地址配对…」，填写 Mac 设置页「连接地址」中的任一 `地址:端口` 和配对码。
+3. 配对后选择设备即可查看实时画面，跟手点按和拖动，使用 Home、锁屏、音量（Android 另有返回和多任务）、旋转、键盘和截图（存入照片）。
+
+配对后也可通过 Tailscale 等 VPN 连接配对时记录的地址。监听端口默认自动选择并沿用，也可以在同一设置页固定为 1024–65535 之间的端口，便于在防火墙或路由器上放行。改端口后，同一局域网内的 iPhone 会自动找到新端口；只通过 VPN 连接的 iPhone 需要先在局域网连接一次，或用新地址重新配对。远程访问开启期间，关闭最后一个窗口不会退出应用。iPhone 键盘相当于接在设备上的硬件键盘：字母以按键发送，中文由设备自己的输入法组字。协议、配对和视频细节见 [iPhone 远程访问](Documentation/RemoteAccess.md)。
 
 ## ADB 依赖下载
 
@@ -169,7 +179,7 @@ phone-use --device "$target" simulator-push com.example.shop notification.apns
 scripts/build-app.sh             # dist/PhoneUse.app
 ```
 
-`dist/PhoneUse.app` 包含 Python 运行时、CLI、MCP 服务和独立 ADB；使用者无需安装 Android Studio 或自行下载 ADB。Xcode 工程由 `project.yml` 生成，名称为 `phone-use.xcodeproj`，scheme 为 `phone-use`。
+`dist/PhoneUse.app` 包含 Python 运行时、CLI、MCP 服务和独立 ADB；使用者无需安装 Android Studio 或自行下载 ADB。Xcode 工程由 `project.yml` 生成，名称为 `phone-use.xcodeproj`，scheme 为 `phone-use`；iPhone 远程前端的 scheme 为 `phone-use-ios`，真机安装需要在 Xcode 中为该 target 选择开发团队。
 
 打包前先完成上述依赖准备。Release 构建会在编译前检查 Android 资源，打包阶段只校验、复制已准备的固定版本并签名，不自动联网下载 Android 资源。ADB、所需动态库及上游许可证位于 `Contents/Resources/android/platform-tools/`。如需打包自定义版本，可显式设置 `DEVICEHUB_ADB`；此时使用指定工具及其相邻的 `lib64/`、`NOTICE.txt`、`source.properties`，不应用固定版本校验。
 

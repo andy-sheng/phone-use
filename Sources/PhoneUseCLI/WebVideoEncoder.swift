@@ -25,15 +25,7 @@ enum WebVideoProfile: String, CaseIterable, Sendable {
     }
 }
 
-enum WebVideoFrame: @unchecked Sendable {
-    case pixels(CVPixelBuffer)
-    case image(CGImage)
-
-    @MainActor static func latest(from stream: any ScreenStream) -> WebVideoFrame? {
-        if let pixels = stream.copyPixelBuffer() { return .pixels(pixels) }
-        return stream.copyFrame().map { .image($0) }
-    }
-}
+typealias WebVideoFrame = VideoFrameSource
 
 struct WebEncodedFrame: Sendable {
     let jpeg: Data

@@ -100,5 +100,20 @@ final class MCPActivityTests: XCTestCase {
         XCTAssertLessThan(call.arguments.count, 8_100)
         XCTAssertTrue(call.result.contains("截断"))
         XCTAssertTrue(call.arguments.contains("截断"))
+        XCTAssertLessThanOrEqual(call.argumentSummary.count, 301)
+        XCTAssertFalse(call.argumentSummary.contains("\n"))
+    }
+
+    func testArgumentSummaryFitsOneLineWithoutDeviceOrSecrets() async {
+        let store = MCPActivityStore()
+        let output = reply("done")
+        _ = await store.handle(line: request(arguments: ["device": "phone", "y": 20, "x": 10, "animated": true,
+                                                         "label": "发送\n消息", "point": ["x": 1]])) { _ in output }
+        XCTAssertEqual(store.calls[0].argumentSummary, #"animated=true label=发送 消息 point={"x":1} x=10 y=20"#)
+        _ = await store.handle(line: request("unlock_device", arguments: ["device": "phone", "pin": "012345"])) { _ in output }
+        XCTAssertEqual(store.calls[0].argumentSummary, "")
+        _ = await store.handle(line: request("install_app", arguments: [
+            "url": "https://builds.example.com/app.ipa?token=SECRET"])) { _ in output }
+        XCTAssertEqual(store.calls[0].argumentSummary, "url=builds.example.com")
     }
 }

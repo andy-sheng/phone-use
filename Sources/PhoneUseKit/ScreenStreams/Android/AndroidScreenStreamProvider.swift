@@ -6,9 +6,10 @@ enum AndroidScreenStreamProvider {
         // Preserve the shared controller while automation or another preview is using it.
     }
 
-    static func makeStream(_ session: DeviceSession) async -> any ScreenStream {
+    static func makeStream(_ session: DeviceSession, captureFrames: Bool = false) async -> any ScreenStream {
         let video = AndroidScrcpyScreenStream(session: session)
         do {
+            if captureFrames { _ = video.copyFrame() }
             try await video.start()
             return video
         } catch {

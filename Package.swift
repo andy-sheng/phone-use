@@ -19,8 +19,9 @@ let modernAppearance: [LinkerSetting] = [
 
 let package = Package(
     name: "phone-use",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS(.v15), .iOS(.v18)],
     products: [
+        .library(name: "PhoneUseRemote", targets: ["PhoneUseRemote"]),
         .library(name: "PhoneUseKit", targets: ["PhoneUseKit"]),
         .library(name: "PhoneUseUI", targets: ["PhoneUseUI"]),
         .library(name: "PhoneUseMCP", targets: ["PhoneUseMCP"]),
@@ -33,8 +34,10 @@ let package = Package(
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1"),
     ],
     targets: [
-        // Framework
-        .target(name: "PhoneUseKit"),
+        // Framework. PhoneUseRemote is the network protocol shared with the iPhone client and
+        // builds for iOS; everything else is macOS only.
+        .target(name: "PhoneUseRemote"),
+        .target(name: "PhoneUseKit", dependencies: ["PhoneUseRemote"]),
         .target(name: "PhoneUseUI", dependencies: ["PhoneUseKit"], resources: [.process("Resources")]),
 
         // Shared application update support, outside the device framework.
@@ -47,14 +50,15 @@ let package = Package(
         .executableTarget(name: "PhoneUseMCPServer", dependencies: ["PhoneUseKit", "PhoneUseMCP"]),
         .executableTarget(
             name: "PhoneUseApp",
-            dependencies: ["PhoneUseKit", "PhoneUseUI", "PhoneUseMCP", "AppUpdates"],
+            dependencies: ["PhoneUseKit", "PhoneUseRemote", "PhoneUseUI", "PhoneUseMCP", "AppUpdates"],
             resources: [.process("Resources")],
             // A bare SwiftPM executable has no bundle, so the camera usage string USB capture
             // needs is embedded straight into the binary. Packaged builds get a real Info.plist.
             linkerSettings: infoPlist("PhoneUseApp-Info.plist") + modernAppearance
         ),
 
-        .testTarget(name: "PhoneUseKitTests", dependencies: ["PhoneUseKit"]),
+        .testTarget(name: "PhoneUseRemoteTests", dependencies: ["PhoneUseRemote"]),
+        .testTarget(name: "PhoneUseKitTests", dependencies: ["PhoneUseKit", "PhoneUseRemote"]),
         .testTarget(name: "PhoneUseCLITests", dependencies: ["PhoneUseCLI"]),
         .testTarget(name: "PhoneUseUITests", dependencies: ["PhoneUseUI", "PhoneUseKit"]),
         .testTarget(name: "PhoneUseMCPTests", dependencies: ["PhoneUseMCP", "PhoneUseKit"]),
