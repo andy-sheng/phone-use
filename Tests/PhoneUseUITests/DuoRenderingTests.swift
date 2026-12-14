@@ -26,6 +26,38 @@ final class DuoRenderingTests: XCTestCase {
         XCTAssertLessThan(cos(opening.right), 0, "Camera back should be visible")
     }
 
+    func testOpenLeavesMeetWithoutAHairlineOrRimsHangingOffTheEdges() throws {
+        let height: CGFloat = 697
+        let size = CGSize(width: height * DuoPose.flatAspect, height: height)
+        for pose in [DuoPose.halfOpen, DuoPose.pose(from: .partiallyOpen, to: .openFlat, progress: 0.5)] {
+            let renderer = ImageRenderer(content: DuoChassis(pose: pose, size: size, rotation: 0) { _, _ in
+                Color(white: 0.8)
+            })
+            renderer.scale = 2
+            let bitmap = Bitmap(try XCTUnwrap(renderer.cgImage))
+            let row = bitmap.height / 2
+            let a = height * pose.extent(pose.left), b = height * pose.extent(pose.right)
+            let center = (max(0, a, b) + min(0, a, b)) / 2
+            func column(_ x: CGFloat) -> Int {
+                Int(((size.width / 2 + (x - center) * pose.scale) * renderer.scale).rounded(.down))
+            }
+
+            // The shading runs straight through the hinge, with nothing showing between the leaves.
+            let hinge = column(0)
+            let left = bitmap.pixel(hinge - 6, row).red, right = bitmap.pixel(hinge + 6, row).red
+            for x in hinge - 3 ... hinge + 3 {
+                let pixel = bitmap.pixel(x, row)
+                XCTAssertEqual(pixel.alpha, 1, accuracy: 0.01, "\(pose) at \(x)")
+                XCTAssertLessThanOrEqual(pixel.red, max(left, right) + 0.02, "\(pose) at \(x)")
+                XCTAssertGreaterThanOrEqual(pixel.red, min(left, right) - 0.02, "\(pose) at \(x)")
+            }
+            XCTAssertEqual(bitmap.pixel(column(min(a, b)) - 4, row).alpha, 0, accuracy: 0.01, "\(pose)")
+            XCTAssertEqual(bitmap.pixel(column(max(a, b)) + 4, row).alpha, 0, accuracy: 0.01, "\(pose)")
+        }
+        // A leaf passing edge-on during a fold still shows its rim.
+        XCTAssertGreaterThan(DuoChassis<EmptyView>.rimWidth(angle: .pi / 2, height: height), 10)
+    }
+
     func testHalfOpenTouchMappingMatchesBothLiveLayersAfterEveryTurn() throws {
         _ = NSApplication.shared
         let size = CGSize(width: 979, height: 697)
@@ -67,5 +99,32 @@ final class DuoRenderingTests: XCTestCase {
                 }
             }
         }
+    }
+}
+
+/// An RGBA copy of a rendered image, addressed from its top-left pixel.
+private struct Bitmap {
+    let width: Int
+    let height: Int
+    private let bytes: [UInt8]
+
+    init(_ image: CGImage) {
+        width = image.width
+        height = image.height
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        bytes.withUnsafeMutableBytes { buffer in
+            let context = CGContext(data: buffer.baseAddress, width: image.width, height: image.height,
+                                    bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        self.bytes = bytes
+    }
+
+    /// The premultiplied red channel and the coverage of one pixel.
+    func pixel(_ x: Int, _ y: Int) -> (red: Double, alpha: Double) {
+        let index = (y * width + x) * 4
+        return (Double(bytes[index]) / 255, Double(bytes[index + 3]) / 255)
     }
 }

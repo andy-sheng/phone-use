@@ -117,11 +117,15 @@ struct DuoChassis<Display: View>: View {
     var body: some View {
         let x1 = extent(pose.left), x2 = extent(pose.right)
         let center = (max(0, x1, x2) + min(0, x1, x2)) / 2
+        let leftOnTop = sin(pose.left) > sin(pose.right) || pose.left == 0
+        // While both halves of the display face the viewer, the lower one reaches under the
+        // upper one so their edges never leave a hairline at the hinge.
+        let open = cos(pose.left) < 0 && cos(pose.right) >= 0
         // The outer edges come towards the viewer. Leave room for their magnification.
         ZStack {
-            leaf(left: true, angle: pose.left, center: center)
-                .zIndex(sin(pose.left) > sin(pose.right) || pose.left == 0 ? 1 : 0)
-            leaf(left: false, angle: pose.right, center: center)
+            leaf(left: true, angle: pose.left, center: center, tucked: open && !leftOnTop)
+                .zIndex(leftOnTop ? 1 : 0)
+            leaf(left: false, angle: pose.right, center: center, tucked: open && leftOnTop)
         }
         .frame(width: size.width, height: height)
         .scaleEffect(pose.scale)
@@ -130,10 +134,18 @@ struct DuoChassis<Display: View>: View {
         .allowsHitTesting(false)
     }
 
-    private func leaf(left: Bool, angle: Double, center: CGFloat) -> some View {
+    /// Width of the rim that stands in for a leaf's thickness. It only shows while the
+    /// leaf is within 30° of edge-on, never on a leaf at rest.
+    static func rimWidth(angle: Double, height: CGFloat) -> CGFloat {
+        height * 0.027 * max(0, 1 - 2 * abs(cos(angle)))
+    }
+
+    private func leaf(left: Bool, angle: Double, center: CGFloat, tucked: Bool) -> some View {
         let extendsRight = cos(angle) >= 0
         let inner = left != extendsRight
-        let edge = height * 0.027 * abs(sin(angle))
+        let edge = Self.rimWidth(angle: angle, height: height)
+        let reach: CGFloat = tucked ? 2 : 0
+        let outerSide: Alignment = left ? .leading : .trailing
         // Project both leaves with a common vanishing point and exactly the same
         // hinge endpoints. A local rotation3DEffect would separate them at the seam.
         var projection = CATransform3DIdentity
@@ -146,16 +158,33 @@ struct DuoChassis<Display: View>: View {
             let end = extent(angle) - center
             let depth = 1 - width * sin(angle) / focal
             // A machined rim remains visible when a panel passes edge-on.
-            RoundedRectangle(cornerRadius: edge / 2)
-                .fill(LinearGradient(colors: [.gray, .white, .gray, Color(white: 0.22), .gray, .white, .gray],
-                                     startPoint: .top, endPoint: .bottom))
-                .frame(width: edge, height: height * 0.91 / depth)
-                .offset(x: end)
+            if edge > 0 {
+                RoundedRectangle(cornerRadius: edge / 2)
+                    .fill(LinearGradient(colors: [.gray, .white, .gray, Color(white: 0.22), .gray, .white, .gray],
+                                         startPoint: .top, endPoint: .bottom))
+                    .frame(width: edge, height: height * 0.91 / depth)
+                    .offset(x: end)
+            }
             Group {
                 if inner {
+                    // The shading runs past the hinge so it ends on the same edge as the screen.
+                    // Flatten the leaf before trimming it. Under the perspective, Core Animation
+                    // otherwise trims the screen's own rounded clip and the shading's mask about a
+                    // pixel past the hinge, and that darkened sliver shows as a line.
+                    let strength = abs(sin(angle))
                     panel(cover: false, left: left)
-                        .frame(width: width, height: height, alignment: left ? .leading : .trailing)
+                        .frame(width: width + reach, height: height, alignment: outerSide)
+                        .overlay(alignment: outerSide) {
+                            LinearGradient(colors: [.black.opacity(strength * 0.48), .black.opacity(strength * 0.12),
+                                                    .white.opacity(strength * 0.06)],
+                                           startPoint: left ? .trailing : .leading,
+                                           endPoint: left ? .leading : .trailing)
+                                .mask(leafShape(left: left))
+                                .frame(width: width + reach + 2)
+                        }
+                        .compositingGroup()
                         .clipped()
+                        .frame(width: width, height: height, alignment: outerSide)
                 } else if left {
                     panel(cover: true, left: true)
                 } else {
@@ -163,15 +192,6 @@ struct DuoChassis<Display: View>: View {
                 }
             }
             .frame(width: width, height: height)
-            .overlay {
-                if inner {
-                    let strength = abs(sin(angle))
-                    LinearGradient(colors: [.black.opacity(strength * 0.48), .black.opacity(strength * 0.12),
-                                            .white.opacity(strength * 0.06)],
-                                   startPoint: left ? .trailing : .leading, endPoint: left ? .leading : .trailing)
-                        .mask(leafShape(left: left))
-                }
-            }
             .projectionEffect(ProjectionTransform(projection))
         }
         .frame(width: width, height: height)
