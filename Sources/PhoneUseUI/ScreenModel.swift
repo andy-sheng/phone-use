@@ -298,6 +298,7 @@ public final class ScreenModel: ObservableObject {
             case .idle: break
             case .preparing, .opening(attempt: 1): showConnecting("Connecting to \(feed.device.name)…")
             case .opening, .waiting: showConnecting("Waiting for \(feed.device.name)…")
+            case .waitingForUnlock: showConnecting("Unlock \(feed.device.name) to continue…")
             case .startingStream:
                 showConnecting("Starting screen…")
                 session = feed.session

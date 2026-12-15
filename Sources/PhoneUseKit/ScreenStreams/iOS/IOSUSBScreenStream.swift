@@ -53,6 +53,15 @@ final class USBScreenStream: ScreenStream {
     var sendsFramesContinuously: Bool { true }
     func copyFrame() -> CGImage? { recordingSink.frameCapture.copyFrame() }
     func copyPixelBuffer() -> CVPixelBuffer? { recordingSink.frameCapture.copyPixelBuffer() }
+    nonisolated func copyLatestFrameSource() -> VideoFrameSource? {
+        recordingSink.frameCapture.copyPixelBuffer().map { .pixels($0) }
+    }
+    nonisolated func addNewFrameObserver(_ handler: @escaping @Sendable () -> Void) -> UUID? {
+        recordingSink.frameCapture.addObserver(handler)
+    }
+    nonisolated func removeNewFrameObserver(_ token: UUID) {
+        recordingSink.frameCapture.removeObserver(token)
+    }
 
     func startRecording(to destination: URL) throws -> any ScreenRecordingSession {
         guard canRecord else { throw DeviceHubError.capabilityUnavailable("USB screen recording") }

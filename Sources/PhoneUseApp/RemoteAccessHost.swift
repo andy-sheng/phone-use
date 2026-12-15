@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import IOKit
 import PhoneUseKit
 import PhoneUseRemote
 import SystemConfiguration
@@ -97,6 +98,8 @@ final class RemoteAccessHost: ObservableObject {
     private var gateway: RemoteGateway?
     private var portObservation: AnyCancellable?
     private var since: [String: Date] = [:]
+    /// Agents operating devices, which paired iPhones see on their device lists.
+    private var agentOccupants: [String: DeviceOccupant] = [:]
 
     init(defaults: UserDefaults = .standard,
          store: @escaping () -> RemoteAccessStore = {
@@ -174,6 +177,12 @@ final class RemoteAccessHost: ObservableObject {
         gateway?.closeDevice(deviceID, reason: "Mac 上结束了这台设备的远程查看")
     }
 
+    /// Shows paired iPhones which agent operates each device, keyed by device ID.
+    func setAgentOccupants(_ occupants: [String: DeviceOccupant]) {
+        agentOccupants = occupants
+        gateway?.setOccupants(occupants)
+    }
+
     func owns(_ deviceID: String) -> Bool {
         activity.contains { $0.deviceID == deviceID }
     }
@@ -183,14 +192,17 @@ final class RemoteAccessHost: ObservableObject {
         let store = makeStore()
         let host = store.loadHost()
         fixedPort = host.fixedPort
-        let server = RemoteServer(hostID: host.hostID, hostName: Self.computerName(), clients: store.loadClients(),
-                                  preferredPort: host.port, fixedPort: host.fixedPort)
+        // iPhones attached by cable reach the server through usbmuxd as well as the network.
+        let server = RemoteServer(hostID: host.hostID, hostName: Self.computerName(), hostModel: Self.hardwareModel(),
+                                  clients: store.loadClients(), preferredPort: host.port, fixedPort: host.fixedPort,
+                                  usb: USBMuxDeviceSource())
         server.onClientsChange = { clients in
             do { try store.save(clients) }
             catch { Self.log.error("Saving paired iPhones failed: \(String(describing: error), privacy: .public)") }
         }
         let gateway = RemoteGateway(server: server, prepare: prepare)
         gateway.onActivityChange = { [weak self] in self?.activityChanged($0) }
+        gateway.setOccupants(agentOccupants)
         // Reusing the port lets a paired iPhone reconnect straight away, without Bonjour.
         portObservation = server.$port.sink { port in
             var host = store.loadHost()
@@ -219,13 +231,14 @@ final class RemoteAccessHost: ObservableObject {
         var occupants: [String: DeviceOccupant] = [:]
         var showing: Set<String> = []
         for client in activity {
-            guard let deviceID = client.deviceID, occupants[deviceID] == nil else { continue }
-            let key = "\(client.clientID)|\(deviceID)"
-            showing.insert(key)
-            let started = since[key] ?? now
-            since[key] = started
-            occupants[deviceID] = DeviceOccupant(holderID: "remote:\(client.clientID)", name: client.clientName,
-                                                 detail: "通过 iPhone 远程控制", since: started, lastActive: now)
+            for deviceID in client.deviceIDs where occupants[deviceID] == nil {
+                let key = "\(client.clientID)|\(deviceID)"
+                showing.insert(key)
+                let started = since[key] ?? now
+                since[key] = started
+                occupants[deviceID] = DeviceOccupant(holderID: "remote:\(client.clientID)", name: client.clientName,
+                                                     detail: "通过 iPhone 或 iPad 远程控制", since: started, lastActive: now)
+            }
         }
         since = since.filter { showing.contains($0.key) }
         onOccupantsChange?(occupants)
@@ -233,5 +246,25 @@ final class RemoteAccessHost: ObservableObject {
 
     private static func computerName() -> String {
         (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? Host.current().localizedName ?? "Mac"
+    }
+
+    /// The marketing name on Apple silicon ("MacBook Pro (14-inch, 2023)"), whose model
+    /// identifiers ("Mac15,3") no longer name the product line; the identifier on Intel Macs
+    /// ("MacBookPro16,1"). The iPhone shows the matching icon.
+    static func hardwareModel() -> String? {
+        let product = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/product")
+        if product != IO_OBJECT_NULL {
+            defer { IOObjectRelease(product) }
+            if let data = IORegistryEntryCreateCFProperty(product, "product-name" as CFString, kCFAllocatorDefault, 0)?
+                .takeRetainedValue() as? Data,
+               let name = RemoteMacKind.cleanModel(String(decoding: data.prefix { $0 != 0 }, as: UTF8.self)) {
+                return name
+            }
+        }
+        var size = 0
+        guard sysctlbyname("hw.model", nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: size)
+        guard sysctlbyname("hw.model", &bytes, &size, nil, 0) == 0 else { return nil }
+        return RemoteMacKind.cleanModel(String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self))
     }
 }

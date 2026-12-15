@@ -24,6 +24,8 @@ public struct RemoteClientRecord: Codable, Equatable, Identifiable, Sendable {
 public struct RemoteServerConnection: Sendable {
     public let client: RemoteClientRecord
     public let connection: RemoteMessageConnection
+    /// Whether the session came over a USB cable rather than the network.
+    public let overUSB: Bool
 }
 
 /// The Mac side of the transport: listener, Bonjour advertisement, the pre-shared key set,
@@ -41,18 +43,32 @@ public final class RemoteServer: ObservableObject {
     static let handshakeTimeout: Duration = .seconds(10)
 
     @Published public private(set) var clients: [RemoteClientRecord] = []
-    @Published public private(set) var pairing: PairingWindow?
+    @Published public private(set) var pairing: PairingWindow? {
+        didSet { usbRelay?.offer = usbOffer }
+    }
     /// The port the listener is on.
     @Published public private(set) var port: UInt16?
     /// The port the user chose; nil lets the system pick one, which is kept while it stays free.
     @Published public private(set) var fixedPort: UInt16?
     @Published public private(set) var isRunning = false
     @Published public private(set) var connectedClients: [String: Int] = [:]
+    /// The part of `connectedClients` that came over USB.
+    @Published public private(set) var usbConnectedClients: [String: Int] = [:]
+    /// USB-attached devices (usbmuxd serial numbers) whose PhoneUse app can reach this Mac now.
+    @Published public private(set) var usbDevices: Set<String> = []
+    /// macOS refused this app local network access, so Bonjour cannot advertise the Mac and
+    /// iPhones on the network do not find it. The server keeps listening without Bonjour; USB,
+    /// VPN and entered addresses are unaffected.
+    @Published public private(set) var localNetworkDenied = false
     /// The most recent completed pairing, for the UI to confirm.
     @Published public private(set) var lastPaired: RemoteClientRecord?
 
     public let hostID: String
     public let hostName: String
+    /// The Mac's model (see `RemoteMacKind`), sent so the iPhone shows a matching icon.
+    public let hostModel: String?
+    /// `RemoteFeature` values sent in `welcome`, set by whoever serves the sessions.
+    public var features: [String] = []
     /// Receives every authenticated connection on the main actor.
     public var onConnection: ((RemoteServerConnection) -> Void)?
     /// Called after the client list changes, with the clients to persist.
@@ -62,6 +78,17 @@ public final class RemoteServer: ObservableObject {
 
     private let advertise: Bool
     private let addresses: @MainActor () -> [String]
+    private let usbSource: (any RemoteUSBDeviceSource)?
+    private var usbRelay: RemoteUSBRelay?
+    /// Loopback-only listener the USB relay splices into. It does not advertise, so USB needs
+    /// neither local network access nor the network listener.
+    private var loopbackListener: NWListener?
+    private var loopbackGeneration = 0
+    private(set) var loopbackPort: UInt16?
+    /// Bonjour is skipped after macOS refused it, until the user tries again.
+    private var advertisingRefused = false
+    /// How often a USB-attached device without a listening app is tried again.
+    var usbRetryDelay: Duration = .seconds(2)
     private var listener: NWListener?
     private var listenerGeneration = 0
     private var pairingExpiry: Task<Void, Never>?
@@ -70,16 +97,20 @@ public final class RemoteServer: ObservableObject {
     public nonisolated static let portRange: ClosedRange<UInt16> = 1024...65535
 
     /// `preferredPort` is the port used last time, given up for another when it is busy.
-    /// `fixedPort` is one the user chose; when it is busy, starting fails.
-    public init(hostID: String, hostName: String, clients: [RemoteClientRecord], preferredPort: UInt16? = nil,
-                fixedPort: UInt16? = nil, advertise: Bool = true,
+    /// `fixedPort` is one the user chose; when it is busy, starting fails. With `usb`, iPhones
+    /// attached by cable reach the server too (see `RemoteUSB`).
+    public init(hostID: String, hostName: String, hostModel: String? = nil, clients: [RemoteClientRecord],
+                preferredPort: UInt16? = nil, fixedPort: UInt16? = nil, advertise: Bool = true,
+                usb: (any RemoteUSBDeviceSource)? = nil,
                 addresses: @escaping @MainActor () -> [String] = { RemoteServer.localAddresses() }) {
         self.hostID = hostID
         self.hostName = hostName
+        self.hostModel = RemoteMacKind.cleanModel(hostModel)
         self.clients = clients
         self.preferredPort = preferredPort
         self.fixedPort = fixedPort
         self.advertise = advertise
+        usbSource = usb
         self.addresses = addresses
     }
 
@@ -88,6 +119,7 @@ public final class RemoteServer: ObservableObject {
         isRunning = true
         do { try await restartListener() }
         catch { isRunning = false; throw error }
+        await startUSB()
     }
 
     public func stop() {
@@ -96,6 +128,30 @@ public final class RemoteServer: ObservableObject {
         listenerGeneration += 1
         listener?.cancel()
         listener = nil
+        usbRelay?.stop()
+        usbRelay = nil
+        usbDevices = []
+        loopbackGeneration += 1
+        loopbackListener?.cancel()
+        loopbackListener = nil
+        loopbackPort = nil
+    }
+
+    /// What USB-attached iPhones are told about this Mac.
+    var usbOffer: RemoteUSBOffer {
+        RemoteUSBOffer(hostID: hostID, hostName: hostName, hostModel: hostModel, pairing: pairing != nil)
+    }
+
+    private func startUSB() async {
+        guard let usbSource, usbRelay == nil else { return }
+        await restartLoopbackListener()
+        guard isRunning, usbRelay == nil else { return }
+        let relay = RemoteUSBRelay(source: usbSource, offer: usbOffer, retryDelay: usbRetryDelay) { [weak self] in self?.loopbackPort }
+        relay.onLinksChange = { [weak self] devices in
+            if self?.usbDevices != devices { self?.usbDevices = devices }
+        }
+        usbRelay = relay
+        relay.start()
     }
 
     /// Moves the listener to `newPort`, or with nil lets the system choose from now on (keeping
@@ -127,8 +183,18 @@ public final class RemoteServer: ObservableObject {
             guard !Task.isCancelled, let self, self.pairing?.code == code else { return }
             self.closePairingWindow()
         }
-        if isRunning { try await restartListener() }
+        // Opening a window is a good moment to try Bonjour again, for example after the user
+        // allowed local network access.
+        advertisingRefused = false
+        if isRunning { try await applyKeys() }
         return code
+    }
+
+    /// Advertises over Bonjour again after macOS refused it, for example once the user allowed
+    /// local network access.
+    public func retryLocalNetwork() async {
+        advertisingRefused = false
+        if isRunning { try? await restartListener() }
     }
 
     public func closePairingWindow() { closePairingWindow(restart: true) }
@@ -138,7 +204,7 @@ public final class RemoteServer: ObservableObject {
         pairingExpiry = nil
         guard pairing != nil else { return }
         pairing = nil
-        if restart && isRunning { Task { try? await restartListener() } }
+        if restart && isRunning { Task { try? await applyKeys() } }
     }
 
     public func removeClient(_ id: String) {
@@ -146,11 +212,14 @@ public final class RemoteServer: ObservableObject {
         clients.removeAll { $0.id == id }
         onClientsChange?(clients)
         onClientRemoved?(id)
-        if isRunning { Task { try? await restartListener() } }
+        if isRunning { Task { try? await applyKeys() } }
     }
 
     /// Clients report when their sessions end so the UI can show who is connected.
-    public func sessionEnded(clientID: String) {
+    public func sessionEnded(clientID: String, overUSB: Bool = false) {
+        if overUSB, let count = usbConnectedClients[clientID] {
+            usbConnectedClients[clientID] = count > 1 ? count - 1 : nil
+        }
         guard let count = connectedClients[clientID] else { return }
         connectedClients[clientID] = count > 1 ? count - 1 : nil
     }
@@ -164,6 +233,19 @@ public final class RemoteServer: ObservableObject {
             keys.append(RemotePreSharedKey(identity: RemotePairing.directIdentity, key: RemotePairing.key(code: pairing.code, hostID: nil)))
         }
         return keys
+    }
+
+    /// Tests: the network listener goes away for good, as when macOS refuses it.
+    func dropNetworkListenerForTesting() {
+        listenerGeneration += 1
+        listener?.cancel()
+        listener = nil
+    }
+
+    /// Rebuilds the listeners with the current key set.
+    private func applyKeys() async throws {
+        await restartLoopbackListener()
+        try await restartListener()
     }
 
     /// Network.framework fixes a listener's keys when it starts, so a changed key set replaces
@@ -190,10 +272,12 @@ public final class RemoteServer: ObservableObject {
             } else {
                 listener = try NWListener(using: parameters)
             }
-            if advertise {
+            let advertising = advertise && !advertisingRefused
+            if advertising {
                 var txt = NWTXTRecord()
                 txt[RemoteTransport.hostTXTKey] = hostID
                 txt[RemotePairing.txtKey] = pairing == nil ? "0" : "1"
+                if let hostModel { txt[RemoteTransport.modelTXTKey] = hostModel }
                 listener.service = NWListener.Service(name: hostName, type: RemoteTransport.serviceType, txtRecord: txt)
             }
             listener.newConnectionHandler = { [weak self] connection in
@@ -205,11 +289,16 @@ public final class RemoteServer: ObservableObject {
                 if moving { previous?.cancel() }
                 self.listener = listener
                 self.port = listener.port?.rawValue
-                listener.stateUpdateHandler = { [weak self, weak listener] state in
-                    guard case .failed = state else { return }
-                    Task { @MainActor in
-                        guard let self, let listener, listener === self.listener, self.isRunning else { return }
-                        try? await self.restartListener()
+                watchFailure(of: listener) { [weak self, weak listener] error in
+                    guard let self, let listener, listener === self.listener, self.isRunning else { return }
+                    self.listenerFailed(error, advertising: advertising)
+                }
+                if advertising, localNetworkDenied {
+                    // A refusal arrives within milliseconds; a listener still up a moment later was allowed.
+                    Task { [weak self, weak listener] in
+                        try? await Task.sleep(for: .seconds(1))
+                        guard let self, let listener, listener === self.listener, listener.state == .ready else { return }
+                        self.localNetworkDenied = false
                     }
                 }
                 return
@@ -232,6 +321,67 @@ public final class RemoteServer: ObservableObject {
                     continue
                 }
                 throw RemoteError.connectionFailed("无法开始监听：\(error)")
+            }
+        }
+    }
+
+    /// DNS-SD errors macOS returns when it refuses an app local network access: NoAuth and
+    /// PolicyDenied.
+    nonisolated static let localNetworkRefusals: Set<Int32> = [-65555, -65570]
+
+    /// A listener that failed after it was ready. When macOS refused Bonjour, the listener comes
+    /// back without it, so the Mac stays reachable by USB, VPN and entered addresses.
+    func listenerFailed(_ error: NWError, advertising: Bool) {
+        if advertising, case .dns(let code) = error, Self.localNetworkRefusals.contains(code) {
+            advertisingRefused = true
+            localNetworkDenied = true
+            Task { try? await restartListener() }
+        } else {
+            let generation = listenerGeneration
+            Task {
+                // Not at once: a cause that persists would otherwise spin.
+                try? await Task.sleep(for: .seconds(1))
+                guard generation == listenerGeneration, isRunning else { return }
+                try? await restartListener()
+            }
+        }
+    }
+
+    /// Calls `failed` on the main actor when `listener` fails. A failure between ready and this
+    /// call (macOS refusing Bonjour comes within milliseconds) went to the previous handler, so
+    /// the current state is checked as well.
+    private func watchFailure(of listener: NWListener, _ failed: @escaping @MainActor (NWError) -> Void) {
+        listener.stateUpdateHandler = { state in
+            guard case .failed(let error) = state else { return }
+            Task { @MainActor in failed(error) }
+        }
+        if case .failed(let error) = listener.state { failed(error) }
+    }
+
+    /// The loopback listener for USB tunnels, on a new port for each key set: the relay looks up
+    /// the port for every tunnel, and established tunnels are unaffected.
+    private func restartLoopbackListener() async {
+        guard usbSource != nil, isRunning else { return }
+        loopbackGeneration += 1
+        let generation = loopbackGeneration
+        let parameters = RemoteTransport.parameters(keys: preSharedKeys)
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        guard let listener = try? NWListener(using: parameters) else { return }
+        listener.newConnectionHandler = { [weak self] connection in
+            Task { @MainActor in self?.accept(connection) }
+        }
+        do { try await Self.waitUntilReady(listener) }
+        catch { listener.cancel(); return }
+        guard generation == loopbackGeneration, isRunning else { listener.cancel(); return }
+        loopbackListener?.cancel()
+        loopbackListener = listener
+        loopbackPort = listener.port?.rawValue
+        watchFailure(of: listener) { [weak self, weak listener] _ in
+            guard let self, let listener, listener === self.loopbackListener, self.isRunning else { return }
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                guard listener === self.loopbackListener else { return }
+                await self.restartLoopbackListener()
             }
         }
     }
@@ -291,14 +441,18 @@ public final class RemoteServer: ObservableObject {
         case let .hello(clientID, proof, clientName):
             guard let index = clients.firstIndex(where: { $0.id == clientID }),
                   RemoteProof.verify(proof, key: clients[index].key, nonce: nonce, clientID: clientID) else {
-                throw RemoteError.rejected("这台 iPhone 尚未配对或已被移除，请重新配对")
+                throw RemoteError.rejected("本机尚未配对或已被移除，请重新配对")
             }
             if !clientName.isEmpty { clients[index].name = String(clientName.prefix(100)) }
             clients[index].lastSeen = Date()
             onClientsChange?(clients)
-            try await connection.send(json: ServerMessage.welcome(hostName: hostName, port: port, addresses: addresses()))
+            try await connection.send(json: ServerMessage.welcome(hostName: hostName, port: port, addresses: addresses(),
+                                                                  features: features, hostModel: hostModel))
+            // The relay registers a tunnel before splicing it, so by the end of the TLS handshake it is known.
+            let overUSB = usbRelay?.isTunnel(connection.connection.endpoint) ?? false
             connectedClients[clientID, default: 0] += 1
-            onConnection?(RemoteServerConnection(client: clients[index], connection: connection))
+            if overUSB { usbConnectedClients[clientID, default: 0] += 1 }
+            onConnection?(RemoteServerConnection(client: clients[index], connection: connection, overUSB: overUSB))
         case let .pair(clientID, clientName, publicKey, proof):
             guard let window = pairing, window.expires > Date() else { throw RemoteError.rejected("Mac 上的配对已结束，请重新开始配对") }
             // A client that found this Mac over Bonjour binds the code to its ID; one that entered
@@ -308,7 +462,7 @@ public final class RemoteServer: ObservableObject {
                 countPairingFailure()
                 throw RemoteError.rejected("配对码不正确")
             }
-            guard RemotePairing.isIdentifier(clientID) else { throw RemoteError.protocolViolation("iPhone 标识无效") }
+            guard RemotePairing.isIdentifier(clientID) else { throw RemoteError.protocolViolation("客户端标识无效") }
             let exchange = Curve25519.KeyAgreement.PrivateKey()
             let key = try RemotePairing.clientKey(privateKey: exchange, peerPublicKey: publicKey, nonce: nonce, clientID: clientID)
             let record = RemoteClientRecord(id: clientID, name: String(clientName.prefix(100)), key: key)
@@ -318,10 +472,10 @@ public final class RemoteServer: ObservableObject {
             // One pairing per window. The new client key joins the listener before the iPhone hears
             // that it paired, so it can connect at once; this connection outlives the restart.
             closePairingWindow(restart: false)
-            if isRunning { try? await restartListener() }
+            if isRunning { try? await applyKeys() }
             try await connection.send(json: ServerMessage.paired(hostID: hostID, hostName: hostName,
                                                                  publicKey: exchange.publicKey.rawRepresentation,
-                                                                 port: port ?? 0, addresses: addresses()))
+                                                                 port: port ?? 0, addresses: addresses(), hostModel: hostModel))
             lastPaired = record
             connection.cancel()
         default:

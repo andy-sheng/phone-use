@@ -81,38 +81,143 @@ public struct EncodedH264Frame: Sendable {
 
 /// Serial hardware encoder; no B frames, no software fallback, one frame in flight.
 public actor H264FrameEncoder {
+    /// Bitrate, resolution and keyframe policy for a stream.
+    public struct Configuration: Sendable {
+        public let maximumDimension: Int
+        public let expectedFrameRate: Int
+        public let keyFrameIntervalSeconds: Int
+        public let minBitRate: Int
+        public let maxBitRate: Int
+        public let bitsPerPixelPerSecond: Int
+        public let prioritizeSpeed: Bool
+
+        public init(maximumDimension: Int = 4096, expectedFrameRate: Int = 60, keyFrameIntervalSeconds: Int = 5,
+                    minBitRate: Int = 4_000_000, maxBitRate: Int = 16_000_000, bitsPerPixelPerSecond: Int = 4,
+                    prioritizeSpeed: Bool = true) {
+            self.maximumDimension = maximumDimension
+            self.expectedFrameRate = expectedFrameRate
+            self.keyFrameIntervalSeconds = keyFrameIntervalSeconds
+            self.minBitRate = minBitRate
+            self.maxBitRate = maxBitRate
+            self.bitsPerPixelPerSecond = bitsPerPixelPerSecond
+            self.prioritizeSpeed = prioritizeSpeed
+        }
+
+        /// Balanced low-latency settings for iPhone remote sessions over USB or network.
+        /// Several devices shown at once each fill a fraction of the iPhone and share its link, so
+        /// the more there are, the smaller and less frequent each one's frames.
+        public static func remote(overUSB: Bool, panes: Int) -> Configuration {
+            guard panes > 1 else { return remote(overUSB: overUSB) }
+            let share = overUSB ? 2 : 3
+            let dimension = switch panes {
+            case 2: 1280
+            case 3...4: 1024
+            case 5...9: 768
+            default: 640
+            }
+            let minBitRate = panes <= 4 ? 1_000_000 : 500_000
+            return Configuration(maximumDimension: dimension, expectedFrameRate: panes <= 4 ? 60 : 30,
+                                 keyFrameIntervalSeconds: 6, minBitRate: minBitRate,
+                                 maxBitRate: max(minBitRate, (overUSB ? 16_000_000 : 12_000_000) * share / (panes * 2)),
+                                 bitsPerPixelPerSecond: 4, prioritizeSpeed: true)
+        }
+
+        /// A device the iPhone draws as a small floating window beside the one it controls: a
+        /// third of a phone's height at most, at a modest rate, so a few of them cost the device
+        /// in front little of the link.
+        public static func remoteThumbnail(overUSB: Bool) -> Configuration {
+            Configuration(maximumDimension: 720, expectedFrameRate: 30, keyFrameIntervalSeconds: 6,
+                          minBitRate: 300_000, maxBitRate: overUSB ? 1_500_000 : 1_000_000,
+                          bitsPerPixelPerSecond: 4, prioritizeSpeed: true)
+        }
+
+        public static func remote(overUSB: Bool) -> Configuration {
+            if overUSB {
+                Configuration(maximumDimension: 2048, expectedFrameRate: 60, keyFrameIntervalSeconds: 6,
+                              minBitRate: 4_000_000, maxBitRate: 16_000_000, bitsPerPixelPerSecond: 5,
+                              prioritizeSpeed: true)
+            } else {
+                Configuration(maximumDimension: 1920, expectedFrameRate: 60, keyFrameIntervalSeconds: 6,
+                              minBitRate: 2_000_000, maxBitRate: 12_000_000, bitsPerPixelPerSecond: 4,
+                              prioritizeSpeed: true)
+            }
+        }
+    }
+
     private var session: VTCompressionSession?
     private var width = 0, height = 0
-    private let context = CIContext(options: [.cacheIntermediates: false])
+    private var baseBitRate = 0
+    private var bitRateScale = 1.0
+    private var appliedBitRate = 0
+    private let context = CIContext(options: [.cacheIntermediates: false, .priorityRequestLow: false])
     private var pool: CVPixelBufferPool?
-    private let maximumDimension: CGFloat
+    private let configuration: Configuration
+    private var maximumDimension: CGFloat { CGFloat(configuration.maximumDimension) }
+    /// The least a slow link may scale the bit rate to; lower for many small devices shown at once.
+    private var bitRateFloor: Int { min(1_500_000, configuration.minBitRate) }
 
     public init(maximumDimension: Int = 4096) {
-        self.maximumDimension = CGFloat(maximumDimension)
+        configuration = Configuration(maximumDimension: maximumDimension)
+    }
+
+    public init(configuration: Configuration) {
+        self.configuration = configuration
     }
 
     deinit { if let session { VTCompressionSessionInvalidate(session) } }
 
+    /// Dynamically scales the encoder's target bitrate (`0.2...1.0`) without restarting the session,
+    /// keeping 60 fps fluid when link bandwidth tightens.
+    public func setBitRateScale(_ scale: Double) {
+        let clamped = min(1.0, max(0.2, scale))
+        bitRateScale = clamped
+        guard let session, baseBitRate > 0 else { return }
+        let target = max(bitRateFloor, Int(Double(baseBitRate) * clamped))
+        guard abs(target - appliedBitRate) >= max(300_000, appliedBitRate / 10) else { return }
+        applyBitRate(target, to: session)
+    }
+
     /// Encodes `frame` turned by `rotation`, the turn that makes a native portrait frame upright.
     public func encode(_ frame: VideoFrameSource, rotation: DeviceOrientation = .portrait, forceKey: Bool = false) async throws -> EncodedH264Frame? {
-        var image: CIImage
+        let sourceWidth: CGFloat
+        let sourceHeight: CGFloat
         var direct: CVPixelBuffer?
         switch frame {
-        case .pixels(let pixels): image = CIImage(cvPixelBuffer: pixels); direct = pixels
-        case .image(let cgImage): image = CIImage(cgImage: cgImage)
+        case .pixels(let pixels):
+            let pw = CGFloat(CVPixelBufferGetWidth(pixels)), ph = CGFloat(CVPixelBufferGetHeight(pixels))
+            if rotation.isLandscape {
+                sourceWidth = ph; sourceHeight = pw
+            } else {
+                sourceWidth = pw; sourceHeight = ph
+            }
+            if rotation == .portrait { direct = pixels }
+        case .image(let cgImage):
+            let iw = CGFloat(cgImage.width), ih = CGFloat(cgImage.height)
+            if rotation.isLandscape {
+                sourceWidth = ih; sourceHeight = iw
+            } else {
+                sourceWidth = iw; sourceHeight = ih
+            }
         }
-        if rotation != .portrait {
-            image = image.oriented(rotation.imageOrientation)
-            image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
-            direct = nil
-        }
-        let scale = min(1, maximumDimension / max(image.extent.width, image.extent.height))
-        let w = max(2, Int(image.extent.width * scale) / 2 * 2), h = max(2, Int(image.extent.height * scale) / 2 * 2)
+        let scale = min(1, maximumDimension / max(sourceWidth, sourceHeight))
+        let w = max(2, Int(sourceWidth * scale) / 2 * 2), h = max(2, Int(sourceHeight * scale) / 2 * 2)
         if session == nil || w != width || h != height { try setup(width: w, height: h) }
         guard let session else { return nil }
         let pixels: CVPixelBuffer
-        if let direct, CVPixelBufferGetWidth(direct) == w, CVPixelBufferGetHeight(direct) == h { pixels = direct }
-        else {
+        if let direct {
+            // VTCompressionSession scales and color-converts CVPixelBuffers in hardware when
+            // upright, avoiding a Core Image Metal render pass and intermediate BGRA copy.
+            pixels = direct
+        } else {
+            var image: CIImage
+            switch frame {
+            case .pixels(let buffer): image = CIImage(cvPixelBuffer: buffer)
+            case .image(let cgImage): image = CIImage(cgImage: cgImage)
+            }
+            if rotation != .portrait {
+                image = image.oriented(rotation.imageOrientation)
+                image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
+            }
             var rendered: CVPixelBuffer?
             guard let pool, CVPixelBufferPoolCreatePixelBuffer(nil, pool, &rendered) == kCVReturnSuccess, let rendered else {
                 throw DeviceHubError.serviceFailed("Cannot allocate video frame")
@@ -125,7 +230,8 @@ public actor H264FrameEncoder {
         return try await withCheckedThrowingContinuation { continuation in
             let result = EncodingResult(continuation)
             let status = VTCompressionSessionEncodeFrame(session, imageBuffer: pixels, presentationTimeStamp: timestamp,
-                duration: CMTime(value: 1, timescale: 60), frameProperties: forceKey ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil,
+                duration: CMTime(value: 1, timescale: CMTimeScale(configuration.expectedFrameRate)),
+                frameProperties: forceKey ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil,
                 infoFlagsOut: nil) { status, _, sample in
                     if status != noErr { result.finish(.failure(DeviceHubError.serviceFailed("H.264 encode failed: \(status)"))) }
                     else { result.finish(.success(sample.flatMap(EncodedH264Frame.copy))) }
@@ -141,18 +247,28 @@ public actor H264FrameEncoder {
             encoderSpecification: [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true] as CFDictionary,
             imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &session)
         guard status == noErr, let session else { throw DeviceHubError.serviceFailed("Hardware H.264 unavailable: \(status)") }
+        let fps = max(1, configuration.expectedFrameRate)
+        let keySeconds = max(1, configuration.keyFrameIntervalSeconds)
+        baseBitRate = min(configuration.maxBitRate, max(configuration.minBitRate, width * height * configuration.bitsPerPixelPerSecond))
+        let targetBitRate = max(bitRateFloor, Int(Double(baseBitRate) * bitRateScale))
         let properties: [CFString: Any] = [
             kVTCompressionPropertyKey_RealTime: true,
             kVTCompressionPropertyKey_AllowFrameReordering: false,
             kVTCompressionPropertyKey_MaxFrameDelayCount: 0,
             kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_High_AutoLevel,
-            kVTCompressionPropertyKey_ExpectedFrameRate: 60,
-            kVTCompressionPropertyKey_MaxKeyFrameInterval: 60,
-            kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: 1,
-            kVTCompressionPropertyKey_AverageBitRate: min(60_000_000, max(12_000_000, width * height * 8)),
+            kVTCompressionPropertyKey_ExpectedFrameRate: fps,
+            kVTCompressionPropertyKey_MaxKeyFrameInterval: fps * keySeconds,
+            kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: keySeconds,
+            kVTCompressionPropertyKey_AverageBitRate: targetBitRate,
         ]
         let configured = VTSessionSetProperties(session, propertyDictionary: properties as CFDictionary)
         guard configured == noErr else { VTCompressionSessionInvalidate(session); self.session = nil; throw DeviceHubError.serviceFailed("H.264 configuration failed: \(configured)") }
+        // Optional low-latency hints: ignore if an encoder version does not support them.
+        if configuration.prioritizeSpeed {
+            VTSessionSetProperty(session, key: kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, value: kCFBooleanTrue)
+        }
+        applyBitRate(targetBitRate, to: session)
+        VTCompressionSessionPrepareToEncodeFrames(session)
         var newPool: CVPixelBufferPool?
         let attributes: [CFString: Any] = [kCVPixelBufferWidthKey: width, kCVPixelBufferHeightKey: height,
             kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA, kCVPixelBufferIOSurfacePropertiesKey: [:]]
@@ -161,6 +277,15 @@ public actor H264FrameEncoder {
             throw DeviceHubError.serviceFailed("Cannot create video buffer pool")
         }
         pool = newPool; self.width = width; self.height = height
+    }
+
+    private func applyBitRate(_ bitRate: Int, to session: VTCompressionSession) {
+        appliedBitRate = bitRate
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: bitRate as CFNumber)
+        // Bound burst size (1.5× average over 1 s) so keyframes never choke USB or Wi-Fi links.
+        let bytesPerSecond = max(250_000, Int(Double(bitRate) * 1.5 / 8.0))
+        let limits: [NSNumber] = [NSNumber(value: bytesPerSecond), NSNumber(value: 1)]
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_DataRateLimits, value: limits as CFArray)
     }
 }
 

@@ -265,6 +265,8 @@ final class IOSDeviceConnection: DeviceConnection, Sendable {
 
     func activate(_ selector: UISelector) async throws { try await channels.uiAction(selector: selector) }
 
+    func clipboardText() async throws -> String { try await channels.pasteboardText() }
+
     func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery {
         let channels = channels
         return try await Self.deliver(text,
@@ -381,6 +383,8 @@ actor ServiceChannels {
     func uiAction(selector: UISelector?, text: String? = nil, clipboard: String? = nil) async throws {
         try await daemon.iosUIAction(udid, selector: selector, text: text, clipboard: clipboard)
     }
+
+    func pasteboardText() async throws -> String { try await daemon.iosPasteboardText(udid) }
 
     func sendKeystrokes(_ keys: [DeviceKeystroke]) async throws {
         try await daemon.iosKeystrokes(udid, keys: keys)

@@ -278,6 +278,11 @@ public final class DeviceSession: @unchecked Sendable {
         try await connection.typeText(text, target: target)
     }
 
+    /// The device clipboard's text, empty when it holds none. Reading it changes nothing on the device.
+    public func clipboardText() async throws -> String {
+        try await connection.clipboardText()
+    }
+
     /// The simulator's framebuffer, shared by its preview stream and screenshots.
     var simulatorDisplay: SimulatorDisplay? {
         (connection as? SimulatorDeviceConnection)?.display
@@ -300,6 +305,17 @@ public final class DeviceSession: @unchecked Sendable {
     public func stopAndroidVideo(token: String) async {
         guard device.isAndroid else { return }
         try? await daemon.stopAndroidVideo(device.udid, token: token)
+    }
+
+    /// The device's sound as AAC, until the returned stream is stopped. Android 11 or later;
+    /// the device stops playing sound itself while it is captured.
+    public func androidAudio() async throws -> DeviceAudioStream {
+        guard device.isAndroid else { throw DeviceHubError.capabilityUnavailable("Android audio on iOS") }
+        let udid = device.udid, daemon = daemon
+        let endpoint = try await daemon.startAndroidAudio(udid)
+        return AndroidAudioRelay.stream(endpoint: endpoint) {
+            try? await daemon.stopAndroidAudio(udid, token: endpoint.token)
+        }
     }
 
     public func close() async {

@@ -139,6 +139,11 @@ public enum TextDelivery: String, Sendable {
     case paste
 }
 
+/// The daemon's reply to a clipboard read on Android or a physical iOS device.
+struct ClipboardReply: Decodable {
+    let text: String
+}
+
 /// Text for a physical device's clipboard paste. The body arrives in one paste, so the active
 /// input method cannot recompose it; trailing newlines and tabs are then pressed as Return and
 /// Tab, which submit a field or move focus as typing them would.

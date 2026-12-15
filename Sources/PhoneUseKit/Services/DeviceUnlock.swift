@@ -63,10 +63,20 @@ extension DeviceSession {
     public static let didUnlockNotification = Notification.Name("PhoneUseKit.deviceDidUnlock")
 
     public func unlock(takePIN: @Sendable (String) async throws -> String?) async throws -> DeviceUnlockResult {
-        let result: DeviceUnlockResult
-        if device.isAndroid { result = try await unlockAndroid(takePIN: takePIN) }
-        else if device.isSimulator { result = try await unlockSimulator { try await takePIN(self.device.id) } }
-        else { result = try await unlockPhone { try await takePIN(self.device.id) } }
+        let fields = ["device": Diagnostics.deviceID(device.udid), "platform": device.platform.rawValue,
+                      "connection": device.connection, "os": device.productVersion ?? "",
+                      "model": device.productType ?? ""]
+        // Reading an iOS passcode keypad needs Vision's text models. Load them while the lock
+        // state and the Keychain are read.
+        if !device.isAndroid { PasscodeKeypad.prepareTextModels() }
+        let result = try await Diagnostics.operation("device.unlock", fields) {
+            let result: DeviceUnlockResult
+            if device.isAndroid { result = try await unlockAndroid(takePIN: takePIN) }
+            else if device.isSimulator { result = try await unlockSimulator { try await takePIN(self.device.id) } }
+            else { result = try await unlockPhone { try await takePIN(self.device.id) } }
+            Diagnostics.record("device.unlock.result", fields.merging(["result": result.rawValue]) { $1 })
+            return result
+        }
         if result == .unlocked || result == .alreadyUnlocked {
             await MainActor.run {
                 NotificationCenter.default.post(name: Self.didUnlockNotification, object: self.device.id)
@@ -87,7 +97,10 @@ extension DeviceSession {
             try await Task.sleep(for: .milliseconds(250))
             if try await !isLocked() { return .unlocked }
         }
-        return try await PasscodeKeypad.unlock(isLocked: isLocked, locate: waitForKeypad, takePIN: takePIN, tap: tapPasscodeKey)
+        // The swipe above is the first request; wait for its prompt before trying again.
+        return try await PasscodeKeypad.unlock(isLocked: isLocked, locate: {
+            try await self.presentKeypad(requests: [.swipe, .home], initialQuiet: .seconds(2), isLocked: isLocked)
+        }, takePIN: takePIN, tap: tapPasscodeKey)
     }
 
     private func unlockPhone(takePIN: @Sendable () async throws -> String?) async throws -> DeviceUnlockResult {
@@ -108,19 +121,9 @@ extension DeviceSession {
             if try await state().requiresPIN { return true }
             return try await physicalScreenLock() ?? false
         }
+        let requests = PasscodePrompt.requests(productType: device.productType)
         func presentKeypad() async throws -> PasscodeKeypad? {
-            // Load Vision before waking, then use separate Home presses for wake and unlock.
-            if let pad = try? await visibleKeypad() { return pad }
-            for delay in [Duration.milliseconds(950), .seconds(1)] {
-                guard try await isLocked() else { return nil }
-                try await press(.home)
-                try await Task.sleep(for: delay)
-                if let pad = try await visibleKeypad() { return pad }
-            }
-            guard try await isLocked() else { return nil }
-            try await swipe(fromX: 0.5, fromY: 0.96, toX: 0.5, toY: 0.22, duration: .milliseconds(220))
-            try await Task.sleep(for: .milliseconds(650))
-            return try await waitForKeypad()
+            try await self.presentKeypad(requests: requests, isLocked: isLocked)
         }
         if !initial.requiresPIN {
             _ = try await presentKeypad()
@@ -131,24 +134,42 @@ extension DeviceSession {
             locate: presentKeypad, takePIN: takePIN, tap: tapPasscodeKey)
     }
 
-    private func visibleKeypad() async throws -> PasscodeKeypad? {
+    private func presentKeypad(requests: [PasscodePrompt.Request], initialQuiet: Duration = .zero,
+                               isLocked: @escaping () async throws -> Bool) async throws -> PasscodeKeypad? {
+        let clock = ContinuousClock()
+        // A model compile takes longer than the prompt's whole time limit. Finish it before
+        // the first frame is read so it cannot use up that time.
+        let modelWait = await clock.measure { await PasscodeKeypad.prepareTextModels().value }
+        try Task.checkCancellation()
+        let start = clock.now
+        let prompt = PasscodePrompt(requests: requests, initialQuiet: initialQuiet,
+            observe: { try await self.passcodeScreen() }, isLocked: isLocked,
+            send: { request in
+                switch request {
+                case .home: try await self.press(.home)
+                case .swipe:
+                    let fromY = self.device.isSimulator ? 0.99 : 0.96
+                    try await self.swipe(fromX: 0.5, fromY: fromY, toX: 0.5, toY: 0.22, duration: .milliseconds(220))
+                }
+            },
+            now: { clock.now - start }, sleep: { try await Task.sleep(for: $0) })
+        let outcome = try await prompt.present()
+        Diagnostics.record("device.unlock.keypad", ["device": Diagnostics.deviceID(device.udid),
+            "found": String(outcome.keypad != nil), "requests": outcome.sent.joined(separator: ","),
+            "elapsed_ms": String(Int((clock.now - start).timeInterval * 1000)),
+            "model_wait_ms": String(Int(modelWait.timeInterval * 1000))])
+        return outcome.keypad
+    }
+
+    private func passcodeScreen() async throws -> PasscodeScreen {
         let image = try await screenshot(replyTimeout: .seconds(3))
-        // Physical HID uses native portrait coordinates. Stop if a rotated capture has a
+        // Physical HID uses native portrait coordinates. Ignore a rotated capture with a
         // different aspect; the simulator adapter already maps its displayed orientation.
         if !device.isSimulator {
             let aspect = Double(image.width) / Double(image.height)
-            guard abs(aspect - display.pixelWidth / display.pixelHeight) < 0.01 else { return nil }
+            guard abs(aspect - display.pixelWidth / display.pixelHeight) < 0.01 else { return .other }
         }
-        return try PasscodeKeypad.read(image)
-    }
-
-    private func waitForKeypad() async throws -> PasscodeKeypad? {
-        let deadline = ContinuousClock.now + .seconds(3)
-        repeat {
-            if let pad = try await visibleKeypad() { return pad }
-            try await Task.sleep(for: .milliseconds(200))
-        } while ContinuousClock.now < deadline
-        return nil
+        return try PasscodeScreen.read(image)
     }
 
     public static func validUnlockPIN(_ pin: String) -> Bool {

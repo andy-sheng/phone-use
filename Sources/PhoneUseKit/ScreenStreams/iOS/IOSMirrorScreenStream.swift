@@ -15,6 +15,7 @@ final class MirrorScreenStream: ScreenStream {
     private let session: DeviceSession
     private let displayLayer = AVSampleBufferDisplayLayer()
     private var readTask: Task<Void, Never>?
+    private var chunkStream: MirrorChunkStream?
     private var streamURL: URL?
     private let recordingSink = ScreenRecordingSink()
     var canRecord: Bool { true }
@@ -22,6 +23,15 @@ final class MirrorScreenStream: ScreenStream {
     func copyPixelBuffer() -> CVPixelBuffer? { recordingSink.frameCapture.copyPixelBuffer() }
     func copyLatestFrame() -> (pixels: CVPixelBuffer, uptime: TimeInterval)? {
         recordingSink.frameCapture.copyLatestFrame()
+    }
+    nonisolated func copyLatestFrameSource() -> VideoFrameSource? {
+        recordingSink.frameCapture.copyPixelBuffer().map { .pixels($0) }
+    }
+    nonisolated func addNewFrameObserver(_ handler: @escaping @Sendable () -> Void) -> UUID? {
+        recordingSink.frameCapture.addObserver(handler)
+    }
+    nonisolated func removeNewFrameObserver(_ token: UUID) {
+        recordingSink.frameCapture.removeObserver(token)
     }
 
     /// Asks the daemon for a fresh keyframe (an RTCP PLI; the server rate-limits it). A static
@@ -48,23 +58,26 @@ final class MirrorScreenStream: ScreenStream {
     func start() async throws {
         let url = try await session.mirrorURL()
         streamURL = url
-        let (bytes, response) = try await URLSession.shared.bytes(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+        let chunkStream = MirrorChunkStream()
+        let response = try await chunkStream.start(url: url)
+        guard response.statusCode == 200 else {
+            chunkStream.cancel()
             throw DeviceHubError.serviceFailed("The mirror stream is not available")
         }
+        self.chunkStream = chunkStream
         let renderer = displayLayer.sampleBufferRenderer
         let owner = WeakBox(self)
         let recordingSink = recordingSink
-        readTask = Task.detached {
+        readTask = Task.detached(priority: .high) {
             var decoder = HEVCSampleBuilder()
             var meter = FrameMeter()
+            var reader = ChunkedByteReader(chunkStream.chunks)
             do {
-                var iterator = bytes.makeAsyncIterator()
                 while !Task.isCancelled {
-                    let header = try await Self.read(4, from: &iterator)
+                    let header = try await reader.read(4)
                     let length = header.reduce(0) { $0 << 8 | Int($1) }
                     guard length > 0 else { continue }
-                    let frame = try await Self.read(length, from: &iterator)
+                    let frame = try await reader.read(length)
                     let frameKind = frame[frame.startIndex]
                     if frameKind == 2 {
                         recordingSink.frameCapture.reset()
@@ -90,22 +103,138 @@ final class MirrorScreenStream: ScreenStream {
                 }
                 FileHandle.standardError.write(Data("mirror stream ended: \(error)\n".utf8))
             }
+            chunkStream.cancel()
         }
     }
 
     func stop() {
         recordingSink.frameCapture.reset()
+        chunkStream?.cancel()
+        chunkStream = nil
         readTask?.cancel()
         readTask = nil
     }
+}
 
-    private nonisolated static func read(_ count: Int, from iterator: inout URLSession.AsyncBytes.AsyncIterator) async throws -> Data {
-        var data = Data(capacity: count)
-        while data.count < count {
-            guard let byte = try await iterator.next() else { throw DeviceHubError.connectionClosed }
-            data.append(byte)
+/// Streams HTTP response chunks from `/stream.bin` in large blocks instead of reading
+/// `URLSession.AsyncBytes` one byte at a time.
+private final class MirrorChunkStream: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var responseContinuation: CheckedContinuation<HTTPURLResponse, Error>?
+    private let streamContinuation: AsyncThrowingStream<Data, Error>.Continuation
+    private var session: URLSession?
+    private var task: URLSessionDataTask?
+    let chunks: AsyncThrowingStream<Data, Error>
+
+    override init() {
+        var continuation: AsyncThrowingStream<Data, Error>.Continuation!
+        chunks = AsyncThrowingStream { continuation = $0 }
+        streamContinuation = continuation
+        super.init()
+    }
+
+    func start(url: URL) async throws -> HTTPURLResponse {
+        let config = URLSessionConfiguration.ephemeral
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        let task = session.dataTask(with: url)
+        lock.withLock {
+            self.session = session
+            self.task = task
         }
-        return data
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                lock.withLock { responseContinuation = continuation }
+                task.resume()
+            }
+        } onCancel: {
+            self.cancel()
+        }
+    }
+
+    func cancel() {
+        let (task, session, pending) = lock.withLock {
+            let t = self.task; self.task = nil
+            let s = self.session; self.session = nil
+            let r = self.responseContinuation; self.responseContinuation = nil
+            return (t, s, r)
+        }
+        task?.cancel()
+        session?.invalidateAndCancel()
+        pending?.resume(throwing: CancellationError())
+        streamContinuation.finish()
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        let pending = lock.withLock { () -> CheckedContinuation<HTTPURLResponse, Error>? in
+            defer { responseContinuation = nil }
+            return responseContinuation
+        }
+        if let http = response as? HTTPURLResponse {
+            completionHandler(.allow)
+            pending?.resume(returning: http)
+        } else {
+            completionHandler(.cancel)
+            let error = DeviceHubError.serviceFailed("The mirror stream is not available")
+            pending?.resume(throwing: error)
+            streamContinuation.finish(throwing: error)
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        if !data.isEmpty { streamContinuation.yield(data) }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let pending = lock.withLock { () -> CheckedContinuation<HTTPURLResponse, Error>? in
+            self.task = nil
+            self.session = nil
+            defer { responseContinuation = nil }
+            return responseContinuation
+        }
+        if let error {
+            pending?.resume(throwing: error)
+            streamContinuation.finish(throwing: error)
+        } else {
+            pending?.resume(throwing: DeviceHubError.connectionClosed)
+            streamContinuation.finish()
+        }
+        session.finishTasksAndInvalidate()
+    }
+}
+
+private struct ChunkedByteReader {
+    private var iterator: AsyncThrowingStream<Data, Error>.AsyncIterator
+    private var buffer = Data()
+    private var offset = 0
+
+    init(_ stream: AsyncThrowingStream<Data, Error>) {
+        iterator = stream.makeAsyncIterator()
+    }
+
+    mutating func read(_ count: Int) async throws -> Data {
+        while buffer.count - offset < count {
+            if offset > 0 {
+                if offset == buffer.count {
+                    buffer.removeAll(keepingCapacity: buffer.count <= 256 << 10)
+                    offset = 0
+                } else if offset >= 65536 {
+                    buffer.removeSubrange(..<offset)
+                    offset = 0
+                }
+            }
+            guard let chunk = try await iterator.next() else { throw DeviceHubError.connectionClosed }
+            buffer.append(chunk)
+        }
+        let start = buffer.startIndex + offset
+        offset += count
+        let slice = Data(buffer[start ..< start + count])
+        if offset == buffer.count {
+            buffer.removeAll(keepingCapacity: buffer.count <= 256 << 10)
+            offset = 0
+        }
+        return slice
     }
 }
 

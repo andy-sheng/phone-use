@@ -148,7 +148,9 @@ struct ScreenSurface: NSViewRepresentable {
 
         override var isFlipped: Bool { true }
         override var acceptsFirstResponder: Bool { acceptsInput }
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { acceptsInput }
+        /// A click on an inactive window only activates it, as in other Mac apps, and never
+        /// reaches the device; clicks once the window is active do.
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }
 
         override func layout() {
             super.layout()

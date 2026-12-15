@@ -16,6 +16,8 @@ protocol DeviceConnection: Sendable {
     func activate(_ selector: UISelector) async throws
     func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery
     func sendKeystrokes(_ keys: [DeviceKeystroke]) async throws
+    /// The device clipboard's text, empty when it holds none.
+    func clipboardText() async throws -> String
     func close() async
 }
 
@@ -23,6 +25,7 @@ extension DeviceConnection {
     func uiTree() async throws -> UITree { throw DeviceHubError.capabilityUnavailable("UI tree on this device. Use screenshot") }
     func activate(_ selector: UISelector) async throws { throw DeviceHubError.capabilityUnavailable("Element targeting on this device; supported on iOS (physical UI trees require development signing). Use screenshot and coordinate tap") }
     func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery { throw DeviceHubError.capabilityUnavailable("Direct text input on this device. Use the on-screen keyboard") }
+    func clipboardText() async throws -> String { throw DeviceHubError.capabilityUnavailable("Reading the clipboard on this device") }
 }
 
 /// How `DeviceSession` delivers the interactive preview's queued touches to one adapter.

@@ -133,4 +133,36 @@ final class RemoteTransportTests: XCTestCase {
         let echoed = try await client.receive()
         XCTAssertEqual(echoed, .binary(payload))
     }
+
+    func testOutboxCoalescesPendingTouchMovesWithoutReorderingBoundaries() async throws {
+        let key = RemotePreSharedKey(identity: "client-a", key: RemoteTransport.randomKey())
+        let client = try await connect(port: try await echoListener(keys: [key]), key: key)
+        defer { client.cancel() }
+        let outbox = RemoteOutbox(connection: client)
+        // Queue a large frame ahead of a burst of touch moves so the moves queue up and coalesce.
+        outbox.post(.binary(Data(repeating: 0xAA, count: 512_000)))
+        outbox.post(json: ClientMessage.touch(.began, x: 0.1, y: 0.1))
+        for step in 1...40 {
+            outbox.post(json: ClientMessage.touch(.moved, x: Double(step) / 40.0, y: 0.5), coalesceKey: "touch.moved")
+        }
+        outbox.post(json: ClientMessage.touch(.ended, x: 1.0, y: 0.5))
+        try await outbox.send(json: ClientMessage.close)
+
+        var decoded: [ClientMessage] = []
+        while true {
+            let message = try await client.receive(timeout: .seconds(5))
+            guard case .json(let data) = message else { continue }
+            let item = try RemoteCoding.decode(ClientMessage.self, from: data)
+            decoded.append(item)
+            if item == .close { break }
+        }
+        XCTAssertEqual(decoded.first, .touch(.began, x: 0.1, y: 0.1))
+        XCTAssertEqual(decoded.dropLast().last, .touch(.ended, x: 1.0, y: 0.5))
+        let moves = decoded.compactMap { msg -> Double? in
+            if case .touch(.moved, let x, _) = msg { return x } else { return nil }
+        }
+        XCTAssertFalse(moves.isEmpty)
+        XCTAssertEqual(moves.last, 1.0, "the latest move position is never lost")
+        XCTAssertLessThan(moves.count, 40, "burst moves coalesce while earlier traffic is sending")
+    }
 }

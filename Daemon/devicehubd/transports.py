@@ -20,13 +20,14 @@ import json
 import logging
 import os
 import plistlib
+import struct
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional, Protocol
 
 from pymobiledevice3.bonjour import REMOTEPAIRING_SERVICE_NAME
-from pymobiledevice3.exceptions import ConnectionTerminatedError, InvalidServiceError
+from pymobiledevice3.exceptions import ConnectionTerminatedError, InvalidServiceError, PyMobileDevice3Exception
 from pymobiledevice3.lockdown import UsbmuxLockdownClient, create_using_usbmux
 from pymobiledevice3.pair_records import (
     PAIRING_RECORD_EXT,
@@ -46,6 +47,7 @@ from pymobiledevice3.remote.tunnel_service import (
     _match_remote_pair_record,
 )
 from pymobiledevice3.remote.userspace_tunnel import UserspaceRsdTunnel
+from pymobiledevice3.remote.xpc_message import XpcUInt64Type
 from pymobiledevice3.usbmux import list_devices
 
 from devicehubd import identity, system_bonjour
@@ -63,6 +65,11 @@ WIRELESS_REJECTED = "wirelessPairingRejected"
 REJECTED_AT_KEY = "devicehubRejectedAt"
 # The pairing TLV error a device answers pair-verify with when it does not know the host's key.
 AUTHENTICATION_ERROR = b"\x02"
+# The RPC error code for a device that must be unlocked before it opens a tunnel.
+DEVICE_LOCKED = "deviceLocked"
+# RemotePairing refuses a tunnel over Wi-Fi with this error while the device has stayed locked
+# for a while. Its localized description follows the device's language, so match the code.
+NOT_UNLOCKED_RECENTLY = ("com.apple.dt.RemotePairingError", 1016)
 
 BROWSE_WINDOW = 3.0
 BROWSE_PAUSE = 2.0
@@ -361,7 +368,9 @@ class PairingRejected(Exception):
 class _CheckedRemotePairing(RemotePairingTunnelService):
     """RemotePairing over Wi-Fi that tells a refused record from a lost connection.
 
-    Upstream raises the same bare `ConnectionTerminatedError` for both.
+    Upstream raises the same bare `ConnectionTerminatedError` for both. It also keeps only the
+    description of an error the device answers a request with, presented as a pymobiledevice3
+    bug to report; the error's domain and code say what the device refused.
     """
 
     def __init__(self, remote_identifier: str, hostname: str, port: int) -> None:
@@ -388,6 +397,42 @@ class _CheckedRemotePairing(RemotePairingTunnelService):
         if self.pairing_error == AUTHENTICATION_ERROR:
             raise PairingRejected()
         return False
+
+    async def _send_receive_encrypted_request(self, request: dict[str, Any]) -> dict[str, Any]:
+        # Upstream's exchange, up to the error.
+        nonce = struct.pack("<Q", self._encrypted_sequence_number) + b"\x00" * 4
+        encrypted_data = self.client_cip.encrypt(nonce, json.dumps(request).encode(), b"")
+        response = await self.send_receive_request({
+            "message": {"streamEncrypted": {"_0": encrypted_data}},
+            "originatedBy": "host",
+            "sequenceNumber": XpcUInt64Type(self._sequence_number),
+        })
+        self._encrypted_sequence_number += 1
+        encrypted_data = self._decode_bytes_if_needed(response["message"]["streamEncrypted"]["_0"])
+        plaintext = self.server_cip.decrypt(nonce, encrypted_data, None)
+        response = json.loads(plaintext)["response"]["_1"]
+        if "errorExtended" in response:
+            raise DeviceRefused(response["errorExtended"].get("_0") or {})
+        return response
+
+
+class DeviceRefused(PyMobileDevice3Exception):
+    """The device answered a RemotePairing request with an error.
+
+    Still a `PyMobileDevice3Exception`, which upstream catches where a refusal is expected.
+    """
+
+    def __init__(self, error: dict[str, Any]) -> None:
+        self.domain = error.get("domain")
+        self.code = error.get("code")
+        description = (error.get("userInfo") or {}).get("NSLocalizedDescription")
+        description = str(description).rstrip(".") if description else "The device refused the request"
+        super().__init__(f"{description} ({self.domain} {self.code}).")
+
+    def rpc_error(self) -> RpcError:
+        if (self.domain, self.code) == NOT_UNLOCKED_RECENTLY:
+            return RpcError(DEVICE_LOCKED, "The device has not been unlocked recently. Unlock it, then connect again.")
+        return RpcError("tunnelFailed", str(self))
 
 
 async def _open_remote_pairing(udid: Optional[str], host: str, port: int) -> RemotePairingTunnelService:
@@ -496,7 +541,11 @@ class NetworkTunnel:
         self._tunnel = UserspaceRsdTunnel(serial=udid, autopair=False)
 
     async def open(self) -> RemoteServiceDiscoveryService:
-        return await self._tunnel.aopen()
+        try:
+            return await self._tunnel.aopen()
+        except DeviceRefused as error:
+            logger.warning("RemotePairing tunnel refused domain=%s code=%s", error.domain, error.code)
+            raise error.rpc_error() from error
 
     @property
     def rsd(self) -> Optional[RemoteServiceDiscoveryService]:

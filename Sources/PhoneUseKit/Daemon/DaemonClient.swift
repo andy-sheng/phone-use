@@ -281,6 +281,11 @@ public actor DaemonClient {
         try await call("describeUI", ["udid": udid], as: UITree.self)
     }
 
+    /// The general pasteboard's text, read over the device tunnel.
+    func iosPasteboardText(_ udid: String) async throws -> String {
+        try await call("readPasteboard", ["udid": udid], as: ClipboardReply.self).text
+    }
+
     func iosKeystrokes(_ udid: String, keys: [DeviceKeystroke]) async throws {
         let payload = String(decoding: try JSONEncoder().encode(keys), as: UTF8.self)
         try await callIgnoringResult("keyboardInput", ["udid": udid, "keys": payload])
@@ -347,17 +352,30 @@ public actor DaemonClient {
     private static let videoTokenBytes = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".utf8)
 
     public func startAndroidVideo(_ udid: String) async throws -> AndroidVideoEndpoint {
-        let endpoint = try await call("startAndroidVideo", ["udid": udid], as: AndroidVideoEndpoint.self)
+        try await startAndroidRelay("startAndroidVideo", udid: udid)
+    }
+
+    public func stopAndroidVideo(_ udid: String, token: String) async throws {
+        try await callIgnoringResult("stopAndroidVideo", ["udid": udid, "token": token])
+    }
+
+    /// An AAC relay of the device's sound (Android 11+), on the same terms as video.
+    public func startAndroidAudio(_ udid: String) async throws -> AndroidVideoEndpoint {
+        try await startAndroidRelay("startAndroidAudio", udid: udid)
+    }
+
+    public func stopAndroidAudio(_ udid: String, token: String) async throws {
+        try await callIgnoringResult("stopAndroidAudio", ["udid": udid, "token": token])
+    }
+
+    private func startAndroidRelay(_ method: String, udid: String) async throws -> AndroidVideoEndpoint {
+        let endpoint = try await call(method, ["udid": udid], as: AndroidVideoEndpoint.self)
         let token = endpoint.token.utf8
         guard endpoint.port != 0, (16...128).contains(token.count),
               token.allSatisfy(Self.videoTokenBytes.contains) else {
             throw DeviceHubError.serviceFailed("Android video returned an invalid endpoint")
         }
         return endpoint
-    }
-
-    public func stopAndroidVideo(_ udid: String, token: String) async throws {
-        try await callIgnoringResult("stopAndroidVideo", ["udid": udid, "token": token])
     }
 
     // MARK: Transport

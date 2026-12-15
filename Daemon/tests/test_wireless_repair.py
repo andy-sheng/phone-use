@@ -1,11 +1,15 @@
 import asyncio
+import base64
+import json
 import plistlib
+import struct
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from pymobiledevice3.remote.tunnel_service import (
     PairingDataComponentTLV8,
     PairingDataComponentTLVBuf,
@@ -17,7 +21,10 @@ from devicehubd import protocol, transports
 from devicehubd.protocol import RpcError
 from devicehubd.supervisor import DeviceRecord, Supervisor, WorkerHandle
 from devicehubd.transports import (
+    DEVICE_LOCKED,
     WIRELESS_REJECTED,
+    DeviceRefused,
+    NetworkTunnel,
     PairingRejected,
     _CheckedRemotePairing,
     _remote_pairing_service,
@@ -143,6 +150,64 @@ class VerifyAnswerTests(unittest.IsolatedAsyncioTestCase):
         service = _CheckedRemotePairing("udid", "192.0.2.1", 49152)
         with patch.object(RemotePairingTunnelService, "_validate_pairing", new=AsyncMock(return_value=True)):
             self.assertTrue(await service._validate_pairing())
+
+
+def refusal(domain: str, code: int, description: str) -> dict:
+    return {"errorExtended": {"_0": {"domain": domain, "code": code,
+                                     "userInfo": {"NSLocalizedDescription": description}}}}
+
+
+NOT_UNLOCKED = refusal("com.apple.dt.RemotePairingError", 1016, "Das Gerät wurde in letzter Zeit nicht entsperrt")
+
+
+class DeviceAnswerTests(unittest.IsolatedAsyncioTestCase):
+    """What a verified device answers an encrypted request with."""
+
+    def answering(self, answer: dict) -> _CheckedRemotePairing:
+        service = _CheckedRemotePairing("udid", "192.0.2.1", 49152)
+        service.encryption_key = ChaCha20Poly1305.generate_key()
+        service.client_cip = service.server_cip = ChaCha20Poly1305(service.encryption_key)
+
+        async def exchange(message: dict) -> dict:
+            nonce = struct.pack("<Q", 0) + b"\x00" * 4
+            plaintext = json.dumps({"response": {"_1": answer}}).encode()
+            sealed = base64.b64encode(service.server_cip.encrypt(nonce, plaintext, b""))
+            return {"message": {"streamEncrypted": {"_0": sealed}}}
+
+        service.send_receive_request = exchange
+        return service
+
+    async def test_a_listener_is_returned(self):
+        service = self.answering({"createListener": {"port": 1234}})
+        self.assertEqual(await service.create_tcp_listener(), {"port": 1234})
+
+    async def test_a_device_locked_too_long_asks_for_an_unlock_in_any_language(self):
+        with self.assertRaises(DeviceRefused) as raised:
+            await self.answering(NOT_UNLOCKED).create_tcp_listener()
+        error = raised.exception.rpc_error()
+        self.assertEqual(error.code, DEVICE_LOCKED)
+        self.assertIn("Unlock", error.message)
+
+    async def test_other_refusals_name_the_device_error_without_a_bug_report(self):
+        with self.assertRaises(DeviceRefused) as raised:
+            await self.answering(refusal("com.apple.dt.RemotePairingError", 9999, "Busy.")).create_tcp_listener()
+        error = raised.exception.rpc_error()
+        self.assertEqual(error.code, "tunnelFailed")
+        self.assertEqual(error.message, "Busy (com.apple.dt.RemotePairingError 9999).")
+        self.assertNotIn("report", str(raised.exception))
+
+    async def test_a_refused_remote_unlock_key_still_means_none(self):
+        # Upstream tells devices without remote unlock apart by catching PyMobileDevice3Exception.
+        service = self.answering(refusal("com.apple.dt.RemotePairingError", 1, "Unsupported"))
+        await service._create_remote_unlock()
+        self.assertEqual(service.remote_unlock_host_key, "")
+
+    async def test_the_network_tunnel_reports_a_locked_device(self):
+        tunnel = NetworkTunnel.__new__(NetworkTunnel)
+        tunnel._tunnel = SimpleNamespace(aopen=AsyncMock(side_effect=DeviceRefused(NOT_UNLOCKED["errorExtended"]["_0"])))
+        with self.assertRaises(RpcError) as raised:
+            await tunnel.open()
+        self.assertEqual(raised.exception.code, DEVICE_LOCKED)
 
 
 class RefusedOverWifiTests(unittest.IsolatedAsyncioTestCase):

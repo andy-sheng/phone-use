@@ -8,6 +8,8 @@ public enum ScreenFeedPhase: Equatable, Sendable {
     case opening(attempt: Int)
     /// A connection attempt failed and the next one follows after a delay.
     case waiting(attempt: Int)
+    /// The last attempt found the device locked; attempts continue while someone unlocks it.
+    case waitingForUnlock(attempt: Int)
     case startingStream
     case live
     case failed(String)
@@ -399,10 +401,11 @@ public final class ScreenFeed {
         guard isCurrent(generation) else { return }
         var opened: (any ScreenFeedSession)?
         var lastError: String?
+        var locked = false
         let attempts = max(environment.connectionAttempts, 1)
         for attempt in 1...attempts {
             guard isCurrent(generation) else { return }
-            setPhase(.opening(attempt: attempt))
+            setPhase(locked ? .waitingForUnlock(attempt: attempt) : .opening(attempt: attempt))
             do {
                 opened = try await environment.open(device)
                 break
@@ -414,8 +417,10 @@ public final class ScreenFeed {
                 lastError = String(describing: error)
                 // The device answered and refused the pairing; asking again gets the same answer.
                 if code == "wirelessPairingRejected" { break }
+                // A locked device opens once it is unlocked, so the next attempts can succeed.
+                locked = code == "deviceLocked"
                 if attempt < attempts {
-                    setPhase(.waiting(attempt: attempt))
+                    setPhase(locked ? .waitingForUnlock(attempt: attempt) : .waiting(attempt: attempt))
                     do { try await Task.sleep(for: environment.retryDelay) }
                     catch { return }
                 }

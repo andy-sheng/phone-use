@@ -13,36 +13,56 @@ final class ScreenFrameCapture: @unchecked Sendable {
     private var pixelsUptime: TimeInterval = 0
     private var decoder: VTDecompressionSession?
     private var format: CMFormatDescription?
+    private var observers: [UUID: @Sendable () -> Void] = [:]
+
+    func addObserver(_ handler: @escaping @Sendable () -> Void) -> UUID {
+        let token = UUID()
+        lock.withLock {
+            enabled = true
+            observers[token] = handler
+        }
+        return token
+    }
+
+    func removeObserver(_ token: UUID) {
+        lock.withLock { _ = observers.removeValue(forKey: token) }
+    }
 
     func append(_ sample: CMSampleBuffer) {
-        lock.withLock {
-            guard enabled else { return }
+        let handlers: [@Sendable () -> Void] = lock.withLock {
+            guard enabled else { return [] }
             if let image = CMSampleBufferGetImageBuffer(sample) {
                 setPixels(image)
-                return
+                return Array(observers.values)
             }
-            guard let description = CMSampleBufferGetFormatDescription(sample) else { return }
+            guard let description = CMSampleBufferGetFormatDescription(sample) else { return [] }
             if format.map({ !CMFormatDescriptionEqual($0, otherFormatDescription: description) }) ?? true {
                 resetDecoder()
             }
             if decoder == nil {
                 let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]]
-                guard attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool != true else { return }
+                guard attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool != true else { return [] }
                 guard VTDecompressionSessionCreate(allocator: kCFAllocatorDefault, formatDescription: description,
                     decoderSpecification: nil, imageBufferAttributes: nil, outputCallback: nil,
-                    decompressionSessionOut: &decoder) == noErr else { return }
+                    decompressionSessionOut: &decoder) == noErr else { return [] }
                 format = description
             }
-            guard let decoder else { return }
+            guard let decoder else { return [] }
             let output = DecodedPixels()
             // Synchronous decoding: the output handler completes before this call returns.
             let status = VTDecompressionSessionDecodeFrame(decoder, sampleBuffer: sample, flags: [], infoFlagsOut: nil) {
                 status, _, image, _, _ in
                 if status == noErr { output.set(image) }
             }
-            if status == noErr, let image = output.get() { setPixels(image) }
-            else { resetDecoder() }
+            if status == noErr, let image = output.get() {
+                setPixels(image)
+                return Array(observers.values)
+            } else {
+                resetDecoder()
+                return []
+            }
         }
+        for handler in handlers { handler() }
     }
 
     /// Latest decoded pixels and the system uptime at which they arrived. Opts in like `copyFrame`.

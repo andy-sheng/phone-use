@@ -19,9 +19,14 @@ private final class FakeRemoteScreen: RemoteScreen {
     var touches: [String] = []
     var keystrokes: [DeviceKeystroke] = []
     var typed: [String] = []
+    var clipboard = "复制的文字"
     var presses: [HardwareButton] = []
     var rotations: [DeviceRotationDirection] = []
     var closed = false
+    /// The sound a listener hears, and whether that listener went away.
+    var sound: AsyncThrowingStream<DeviceAudioPacket, Error>.Continuation?
+    var soundListeners = 0
+    var soundEnded = 0
 
     init(device: DeviceSummary, frame: VideoFrameSource?) {
         self.device = device
@@ -32,12 +37,20 @@ private final class FakeRemoteScreen: RemoteScreen {
     func touch(_ phase: TouchPhase, x: Double, y: Double) { touches.append("\(phase) \(x),\(y)") }
     func enqueueKeystroke(_ key: DeviceKeystroke) { keystrokes.append(key) }
     func typeText(_ text: String) async throws { typed.append(text) }
+    func clipboardText() async throws -> String { clipboard }
     func press(_ button: HardwareButton) async throws { presses.append(button) }
     func rotate(_ direction: DeviceRotationDirection) async throws { rotations.append(direction) }
     func screenshot() async throws -> CGImage {
         let context = CGContext(data: nil, width: 4, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
         return context.makeImage()!
+    }
+    func audio() -> AsyncThrowingStream<DeviceAudioPacket, Error> {
+        let (stream, continuation) = AsyncThrowingStream<DeviceAudioPacket, Error>.makeStream()
+        continuation.onTermination = { [weak self] _ in Task { @MainActor in self?.soundEnded += 1 } }
+        sound = continuation
+        soundListeners += 1
+        return stream
     }
     func close() { closed = true }
 }
@@ -48,6 +61,9 @@ private final class FakeBackend: RemoteDeviceBackend {
     var screens: [FakeRemoteScreen] = []
     var frame: VideoFrameSource?
     var opens: [String] = []
+    var starts: [String] = []
+    /// What discovery reports once a start finishes, and the identifier the device then runs under.
+    var started: (list: [DeviceSummary], readyID: String)?
 
     func deviceUpdates() async throws -> AsyncStream<[DeviceSummary]> {
         let (stream, continuation) = AsyncStream<[DeviceSummary]>.makeStream()
@@ -61,6 +77,13 @@ private final class FakeBackend: RemoteDeviceBackend {
         screens.append(screen)
         return screen
     }
+
+    func start(_ device: DeviceSummary) async throws -> String {
+        starts.append(device.id)
+        guard let started else { throw DeviceHubError.serviceFailed("boot failed") }
+        push?.yield(started.list)
+        return started.readyID
+    }
 }
 
 @MainActor
@@ -69,6 +92,13 @@ private final class Received {
     var messages: [ServerMessage] { events.compactMap { if case .message(let m) = $0 { m } else { nil } } }
     var videos: [RemoteVideoPacket] { events.compactMap { if case .video(let v) = $0 { v } else { nil } } }
     var screenshots: [RemoteScreenshot] { events.compactMap { if case .screenshot(let s) = $0 { s } else { nil } } }
+    var sounds: [RemoteAudioPacket] { events.compactMap { if case .audio(let a) = $0 { a } else { nil } } }
+    /// Streams of opened devices, by device.
+    var streams: [String: Int?] {
+        var streams: [String: Int?] = [:]
+        for case let .opened(deviceID, _, _, _, stream) in messages { streams[deviceID] = stream }
+        return streams
+    }
 }
 
 @MainActor
@@ -83,12 +113,13 @@ final class RemoteGatewayTests: XCTestCase {
     }
 
     private func device(_ id: String, platform: String = "android", state: String = "ready",
-                        connection: String = "usb") throws -> DeviceSummary {
-        let data = try JSONSerialization.data(withJSONObject: [
+                        connection: String = "usb", simulatorState: String? = nil) throws -> DeviceSummary {
+        var fields: [String: Any] = [
             "udid": id, "platform": platform, "connection": connection, "name": "Device \(id)",
             "productVersion": "15", "state": state, "session": "closed",
-        ])
-        return try JSONDecoder().decode(DeviceSummary.self, from: data)
+        ]
+        if let simulatorState { fields["simulatorState"] = simulatorState }
+        return try JSONDecoder().decode(DeviceSummary.self, from: JSONSerialization.data(withJSONObject: fields))
     }
 
     private func pixels(width: Int, height: Int) throws -> CVPixelBuffer {
@@ -145,7 +176,8 @@ final class RemoteGatewayTests: XCTestCase {
         backend.push?.yield([android, snapshot])
         try await waitUntil("device list") { !received.messages.isEmpty }
         guard case .devices(let listed) = received.messages.first else { return XCTFail("expected devices") }
-        XCTAssertEqual(listed.map(\.id), ["android-1"], "hibernated simulators are left out")
+        XCTAssertEqual(listed.map(\.id), ["android-1", "snap-1"])
+        XCTAssertEqual(listed.map(\.canStart), [false, true], "a hibernated simulator can be resumed remotely")
         XCTAssertEqual(listed.first?.platform, .android)
 
         try await session.send(.open(deviceID: "android-1"))
@@ -181,7 +213,16 @@ final class RemoteGatewayTests: XCTestCase {
         try await session.send(.key(.enter))
         try await session.send(.rotate(.right))
         try await session.send(.screenshot)
-        try await waitUntil("input") { !screen.rotations.isEmpty && !received.screenshots.isEmpty }
+        try await session.send(.ping(sentAt: 42_000))
+        try await waitUntil("input") {
+            !screen.rotations.isEmpty && !received.screenshots.isEmpty
+                && received.messages.contains { if case .pong(42_000, _) = $0 { true } else { false } }
+        }
+        if case .pong(_, let encodeMs) = received.messages.first(where: { if case .pong(42_000, _) = $0 { true } else { false } }) {
+            XCTAssertNotNil(encodeMs)
+        } else {
+            XCTFail("expected pong")
+        }
         XCTAssertEqual(screen.presses, [.home])
         XCTAssertTrue(received.messages.contains(.notice("不支持的按键：siri")))
         XCTAssertEqual(screen.keystrokes, [DeviceKeystroke(character: "h"), DeviceKeystroke(character: "i"),
@@ -198,6 +239,134 @@ final class RemoteGatewayTests: XCTestCase {
             received.messages.contains { if case .closed("android-1", _) = $0 { true } else { false } }
         }
         XCTAssertEqual(gateway.activity.map(\.deviceID), [nil])
+    }
+
+    func testClientStartsSimulatorsAndWaitsUntilTheyAreReady() async throws {
+        let backend = FakeBackend()
+        let (gateway, session, received) = try await connect(backend: backend)
+        gateway.readyTimeout = .milliseconds(300)
+        let shutDown = try device("simulator:A", platform: "ios", state: "disconnected", connection: "simulator",
+                                  simulatorState: "Shutdown")
+        let snapshot = try device("snapshot:S", platform: "ios", state: "disconnected", connection: "snapshot")
+        let unplugged = try device("android-2", state: "disconnected")
+        let android = try device("android-1")
+
+        try await session.send(.subscribeDevices)
+        try await waitUntil("discovery") { backend.push != nil }
+        backend.push?.yield([android, shutDown, snapshot, unplugged])
+        try await waitUntil("device list") { !received.messages.isEmpty }
+        guard case .devices(let listed) = received.messages.first else { return XCTFail("expected devices") }
+        XCTAssertEqual(listed.filter(\.canStart).map(\.id), ["simulator:A", "snapshot:S"])
+
+        // An Android emulator that is not running starts under its adb serial.
+        let avd = DeviceSummary(avd: "Pixel_8_API_35")
+        XCTAssertEqual(RemoteDevice(avd).canStart, true)
+        XCTAssertEqual(RemoteDevice(avd).name, "Pixel 8 API 35")
+        XCTAssertTrue(RemoteDevice(avd).isVirtual)
+
+        // A booted simulator is reported only once discovery lists it as ready.
+        backend.started = ([android, try device("simulator:A", platform: "ios", connection: "simulator",
+                                                simulatorState: "Booted"), snapshot, unplugged], "simulator:A")
+        try await session.send(.start(deviceID: "simulator:A"))
+        try await waitUntil("started") { received.messages.contains(.started(deviceID: "simulator:A", readyID: "simulator:A")) }
+
+        // A resumed snapshot runs as a new simulator.
+        let resumed = try device("simulator:B", platform: "ios", connection: "simulator", simulatorState: "Booted")
+        backend.started = ([android, resumed, unplugged], "simulator:B")
+        try await session.send(.start(deviceID: "snapshot:S"))
+        try await waitUntil("resumed") { received.messages.contains(.started(deviceID: "snapshot:S", readyID: "simulator:B")) }
+        XCTAssertEqual(backend.starts, ["simulator:A", "snapshot:S"])
+
+        // A ready device needs no boot; hardware and failed boots are refused.
+        try await session.send(.start(deviceID: "android-1"))
+        try await session.send(.start(deviceID: "android-2"))
+        try await waitUntil("answers") {
+            received.messages.contains(.started(deviceID: "android-1", readyID: "android-1"))
+                && received.messages.contains { if case .startFailed("android-2", _) = $0 { true } else { false } }
+        }
+        backend.push?.yield([android, shutDown, unplugged])
+        backend.started = nil
+        try await waitUntil("list") { gateway.listedDevices?.count == 3 }
+        try await session.send(.start(deviceID: "simulator:A"))
+        try await waitUntil("failure") {
+            received.messages.contains { if case .startFailed("simulator:A", let reason) = $0 { reason.contains("boot failed") } else { false } }
+        }
+        // A boot that never shows up as ready times out instead of leaving the client waiting.
+        backend.started = ([android, shutDown, unplugged], "simulator:A")
+        try await session.send(.start(deviceID: "simulator:A"))
+        try await waitUntil("timeout") {
+            received.messages.contains { if case .startFailed("simulator:A", let reason) = $0 { reason.contains("尚未识别") } else { false } }
+        }
+        XCTAssertEqual(backend.starts, ["simulator:A", "snapshot:S", "simulator:A", "simulator:A"])
+    }
+
+    func testClientPastesIntoAndCopiesFromTheOpenDevice() async throws {
+        let backend = FakeBackend()
+        let (_, session, received) = try await connect(backend: backend)
+        try await session.send(.readClipboard)
+        try await session.send(.open(deviceID: "android-1"))
+        try await waitUntil("discovery") { backend.push != nil }
+        backend.push?.yield([try device("android-1")])
+        try await waitUntil("opened") { backend.screens.count == 1 }
+        let screen = backend.screens[0]
+
+        try await session.send(.paste("第一行\nsecond line"))
+        try await session.send(.readClipboard)
+        try await waitUntil("clipboard") { received.messages.contains { if case .clipboard = $0 { true } else { false } } }
+        XCTAssertEqual(screen.typed, ["第一行\nsecond line"], "pasted text goes through the device clipboard as one paste")
+        XCTAssertEqual(received.messages.filter { if case .clipboard = $0 { true } else { false } },
+                       [.clipboard(deviceID: "android-1", text: "复制的文字")], "nothing is read before a device is open")
+
+        screen.clipboard = String(repeating: "长", count: remoteClipboardLimit + 50)
+        try await session.send(.readClipboard)
+        try await waitUntil("long clipboard") {
+            received.messages.contains { if case .clipboard(_, let text) = $0 { text.count == remoteClipboardLimit } else { false } }
+        }
+    }
+
+    func testClientsSeeWhichAgentOperatesEachDevice() async throws {
+        let backend = FakeBackend()
+        let (gateway, session, received) = try await connect(backend: backend)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let claude = DeviceOccupant(holderID: "agent-1", name: "Claude Code", detail: "phone-use", since: start,
+                                    lastActive: start, brand: .init(background: 0xC15F3C, mark: .claude))
+        // Set before any client subscribes, as the app does when remote access turns on.
+        gateway.setOccupants(["android-1": claude])
+
+        try await session.send(.subscribeDevices)
+        try await waitUntil("discovery") { backend.push != nil }
+        backend.push?.yield([try device("android-1"), try device("android-2")])
+        try await waitUntil("device list") { !received.messages.isEmpty }
+        guard case .devices(let listed) = received.messages.last else { return XCTFail("expected devices") }
+        XCTAssertEqual(listed.map(\.occupant?.name), ["Claude Code", nil])
+        let occupant = try XCTUnwrap(listed[0].occupant)
+        XCTAssertTrue(occupant.isOperating, "a running call has no expiry")
+        XCTAssertEqual(occupant.detail, "phone-use")
+        XCTAssertEqual(occupant.brand?.mark, "claude")
+        XCTAssertEqual(occupant.brand?.background, 0xC15F3C)
+        XCTAssertEqual(occupant.brand?.darkForeground, 0xFFFFFF)
+
+        // The call finishes: the list goes out again with the idle claim.
+        let finished = start.addingTimeInterval(4)
+        gateway.setOccupants(["android-1": DeviceOccupant(
+            holderID: "agent-1", name: "Claude Code", detail: "phone-use", since: start, lastActive: finished,
+            expires: finished.addingTimeInterval(300), brand: claude.brand)])
+        try await waitUntil("idle agent") { received.messages.count == 2 }
+        guard case .devices(let idle) = received.messages.last else { return XCTFail("expected devices") }
+        XCTAssertEqual(idle[0].occupant?.isOperating, false)
+        XCTAssertEqual(idle[0].occupant?.lastActive, finished)
+        XCTAssertEqual(idle[0].occupant?.expires, finished.addingTimeInterval(300))
+
+        // Unchanged claims send nothing; a released one clears the device.
+        gateway.setOccupants(["android-1": DeviceOccupant(
+            holderID: "agent-1", name: "Claude Code", detail: "phone-use", since: start, lastActive: finished,
+            expires: finished.addingTimeInterval(300), brand: claude.brand)])
+        gateway.setOccupants([:])
+        try await waitUntil("released agent") { received.messages.count >= 3 }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(received.messages.count, 3)
+        guard case .devices(let released) = received.messages.last else { return XCTFail("expected devices") }
+        XCTAssertEqual(released.map(\.occupant), [nil, nil])
     }
 
     func testDisconnectingReleasesTheDeviceAndRemovalEndsTheSession() async throws {
@@ -217,5 +386,176 @@ final class RemoteGatewayTests: XCTestCase {
         try await waitUntil("fatal error") {
             received.messages.contains { if case .error(_, fatal: true) = $0 { true } else { false } }
         }
+    }
+
+    func testClientShowsDevicesTogetherAndControlsTheFocusedOne() async throws {
+        let backend = FakeBackend()
+        backend.frame = .pixels(try pixels(width: 64, height: 128))
+        let (gateway, session, received) = try await connect(backend: backend)
+        XCTAssertEqual(session.features, [RemoteFeature.multiview, RemoteFeature.audio, RemoteFeature.thumbnails])
+        try await session.send(.subscribeDevices)
+        try await waitUntil("discovery") { backend.push != nil }
+        backend.push?.yield([try device("a"), try device("b"), try device("c")])
+
+        try await session.send(.show(deviceIDs: ["a", "b"]))
+        try await waitUntil("both opened") { received.streams.count == 2 }
+        let streams = received.streams.compactMapValues { $0 }
+        XCTAssertEqual(Set(streams.keys), ["a", "b"], "devices shown together carry a stream each")
+        XCTAssertNotEqual(streams["a"], streams["b"])
+        XCTAssertEqual(gateway.activity.map(\.deviceIDs), [["a", "b"]])
+        try await waitUntil("video of both") {
+            Set(received.videos.compactMap(\.stream).map(Int.init)) == Set(streams.values)
+        }
+        XCTAssertTrue(received.videos.allSatisfy { $0.stream != nil }, "no untagged video while showing several")
+        XCTAssertEqual(received.videos.first.map { [$0.width, $0.height] }, [64, 128])
+
+        // Input goes to the first device until the client focuses another, which lifts a held finger.
+        let a = try XCTUnwrap(backend.screens.first { $0.device.id == "a" })
+        let b = try XCTUnwrap(backend.screens.first { $0.device.id == "b" })
+        try await session.send(.touch(.began, x: 0.5, y: 0.5))
+        try await session.send(.focus(deviceID: "b"))
+        try await session.send(.touch(.moved, x: 0.25, y: 0.25))
+        try await session.send(.press(button: "home"))
+        try await waitUntil("press") { b.presses == [.home] }
+        XCTAssertEqual(a.touches, ["began 0.5,0.5", "ended 0.5,0.5"])
+        XCTAssertTrue(b.touches.isEmpty, "a finger that went down on one device does not move on another")
+        XCTAssertTrue(a.presses.isEmpty)
+
+        // A new set keeps the device still shown, closes the one left out and opens the new one.
+        try await session.send(.show(deviceIDs: ["b", "c"]))
+        try await waitUntil("c opened") { received.streams["c"] != nil }
+        XCTAssertTrue(a.closed)
+        XCTAssertFalse(b.closed)
+        XCTAssertEqual(backend.opens.sorted(), ["a", "b", "c"])
+        XCTAssertFalse(received.messages.contains { if case .closed("a", _) = $0 { true } else { false } },
+                       "the client left it out itself")
+        XCTAssertEqual(gateway.activity.map(\.deviceIDs), [["b", "c"]])
+        try await session.send(.press(button: "back"))
+        try await waitUntil("focus kept") { b.presses == [.home, .back] }
+
+        // The Mac taking one device back closes only that one.
+        gateway.closeDevice("c", reason: "Mac 正在使用")
+        try await waitUntil("c closed") { received.messages.contains(.closed(deviceID: "c", reason: "Mac 正在使用")) }
+        XCTAssertEqual(gateway.activity.map(\.deviceIDs), [["b"]])
+
+        try await session.send(.close)
+        try await waitUntil("all closed") { b.closed && backend.screens.allSatisfy(\.closed) }
+        XCTAssertEqual(gateway.activity.map(\.deviceIDs), [[]])
+    }
+
+    func testDevicesDrawnSmallSendSmallVideoAndLeaveTheLinkToTheLargeOne() async throws {
+        let backend = FakeBackend()
+        backend.frame = .pixels(try pixels(width: 1440, height: 2880))
+        let (_, session, received) = try await connect(backend: backend)
+        try await session.send(.show(deviceIDs: ["a", "b"]))
+        try await waitUntil("discovery") { backend.push != nil }
+        backend.push?.yield([try device("a"), try device("b")])
+        try await waitUntil("both opened") { received.streams.count == 2 }
+        let a = try XCTUnwrap(received.streams["a"] ?? nil), b = try XCTUnwrap(received.streams["b"] ?? nil)
+        func size(_ stream: Int) -> [Int]? {
+            received.videos.last { $0.stream.map(Int.init) == stream }.map { [$0.width, $0.height] }
+        }
+        try await waitUntil("two sharing the screen") { size(a) == [640, 1280] && size(b) == [640, 1280] }
+
+        try await session.send(.thumbnails(deviceIDs: ["b"]))
+        try await waitUntil("b small, a as if alone") { size(b) == [360, 720] && size(a) == [960, 1920] }
+
+        try await session.send(.thumbnails(deviceIDs: []))
+        try await waitUntil("both large again") { size(a) == [640, 1280] && size(b) == [640, 1280] }
+    }
+
+    /// The stage with previews: one device large, any number small, and the large one swapped
+    /// without opening any device again.
+    func testOneLargeDeviceAmongPreviewsKeepsTheLinkAndSwapsWithoutReopening() async throws {
+        let backend = FakeBackend()
+        backend.frame = .pixels(try pixels(width: 1440, height: 2880))
+        let (_, session, received) = try await connect(backend: backend)
+        // Announced first, the previews start small.
+        try await session.send(.thumbnails(deviceIDs: ["b", "c"]))
+        try await session.send(.show(deviceIDs: ["a", "b", "c"]))
+        try await waitUntil("discovery") { backend.push != nil }
+        backend.push?.yield([try device("a"), try device("b"), try device("c")])
+        try await waitUntil("all opened") { received.streams.count == 3 }
+        let a = try XCTUnwrap(received.streams["a"] ?? nil), b = try XCTUnwrap(received.streams["b"] ?? nil)
+        let c = try XCTUnwrap(received.streams["c"] ?? nil)
+        func size(_ stream: Int) -> [Int]? {
+            received.videos.last { $0.stream.map(Int.init) == stream }.map { [$0.width, $0.height] }
+        }
+        try await waitUntil("a large, b and c small") {
+            size(a) == [960, 1920] && size(b) == [360, 720] && size(c) == [360, 720]
+        }
+
+        try await session.send(.focus(deviceID: "c"))
+        try await session.send(.thumbnails(deviceIDs: ["a", "b"]))
+        try await waitUntil("c large, a and b small") {
+            size(c) == [960, 1920] && size(a) == [360, 720] && size(b) == [360, 720]
+        }
+        XCTAssertEqual(backend.screens.count, 3, "Swapping the large device opens none again")
+        XCTAssertFalse(backend.screens.contains(where: \.closed))
+    }
+
+    func testOpeningOneDeviceReplacesThoseShownTogether() async throws {
+        let backend = FakeBackend()
+        backend.frame = .pixels(try pixels(width: 64, height: 128))
+        let (gateway, session, received) = try await connect(backend: backend)
+        try await session.send(.show(deviceIDs: ["a", "b"]))
+        try await waitUntil("discovery") { backend.push != nil }
+        backend.push?.yield([try device("a"), try device("b")])
+        try await waitUntil("both opened") { received.streams.count == 2 }
+
+        try await session.send(.open(deviceID: "a"))
+        try await waitUntil("a reopened alone") { backend.screens.count == 3 && backend.screens[0...1].allSatisfy(\.closed) }
+        try await waitUntil("untagged video") { received.videos.last?.stream == nil }
+        XCTAssertEqual(gateway.activity.map(\.deviceIDs), [["a"]])
+        XCTAssertEqual(received.streams["a"], .some(nil), "a device opened alone carries no stream")
+    }
+
+    func testClientHearsOneShownDevice() async throws {
+        let backend = FakeBackend()
+        let (_, session, received) = try await connect(backend: backend)
+        try await session.send(.show(deviceIDs: ["a"]))
+        try await waitUntil("discovery") { backend.push != nil }
+        backend.push?.yield([try device("a")])
+        try await waitUntil("opened") { received.streams["a"] != nil }
+        let stream = try XCTUnwrap(received.streams["a"] ?? nil)
+        let screen = backend.screens[0]
+        screen.capabilities = RemoteDeviceCapabilities(buttons: [], canRotate: false, keyboard: true,
+                                                       keyboardUnavailableReason: nil, audio: true)
+
+        try await session.send(.audio(deviceID: "elsewhere"))
+        try await waitUntil("refused") {
+            received.messages.contains { if case .audio("elsewhere", false, .some) = $0 { true } else { false } }
+        }
+
+        try await session.send(.audio(deviceID: "a"))
+        try await waitUntil("listening") { screen.sound != nil }
+        let config = DeviceAudioPacket(isConfiguration: true, presentationTime: 0, data: Data([0x11, 0x90]))
+        screen.sound?.yield(config)
+        screen.sound?.yield(DeviceAudioPacket(isConfiguration: false, presentationTime: 1_000, data: Data([1, 2, 3])))
+        screen.sound?.yield(DeviceAudioPacket(isConfiguration: false, presentationTime: 22_333, data: Data([4])))
+        try await waitUntil("sound") { received.sounds.count == 3 }
+        XCTAssertTrue(received.messages.contains(.audio(deviceID: "a", playing: true, reason: nil)))
+        XCTAssertEqual(received.sounds.map(\.stream), Array(repeating: UInt8(stream), count: 3))
+        XCTAssertEqual(received.sounds.map(\.config), [true, false, false])
+        XCTAssertEqual(received.sounds.map(\.payload), [Data([0x11, 0x90]), Data([1, 2, 3]), Data([4])])
+        XCTAssertEqual(received.sounds[2].timestamp - received.sounds[1].timestamp, 21_333,
+                       "device timing carries over onto the video clock")
+
+        try await session.send(.audio(deviceID: nil))
+        try await waitUntil("stopped listening") { screen.soundEnded == 1 }
+
+        // Capture that fails says why.
+        try await session.send(.audio(deviceID: "a"))
+        try await waitUntil("listening again") { screen.soundListeners == 2 }
+        screen.sound?.finish(throwing: DeviceHubError.daemon(code: "androidAudioUnsupported", message: "Android 10"))
+        try await waitUntil("failure") {
+            received.messages.contains(.audio(deviceID: "a", playing: false, reason: "转发声音需要 Android 11 或更高版本"))
+        }
+
+        // Closing the device stops its sound.
+        try await session.send(.audio(deviceID: "a"))
+        try await waitUntil("listening a third time") { screen.soundListeners == 3 }
+        try await session.send(.show(deviceIDs: []))
+        try await waitUntil("closed with its sound") { screen.closed && screen.soundEnded == 3 }
     }
 }

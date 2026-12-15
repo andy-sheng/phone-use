@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !MCPHost.launchedInBackground { NSApp.activate() }
         mcp.onOccupantsChange = { [weak self] in
             self?.mcpOccupants = $0
+            self?.remote.setAgentOccupants($0)
             self?.publishOccupants()
         }
         remote.onOccupantsChange = { [weak self] in
@@ -106,7 +107,7 @@ struct PhoneUseMacApp: App {
 
     var body: some Scene {
         Window(Self.mainWindowTitle, id: Self.mainWindowID) {
-            PhoneUseWindow(webInspector: appDelegate.webInspector)
+            PhoneUseWindow(webInspector: appDelegate.webInspector, remote: appDelegate.remote)
                 .environmentObject(appDelegate.model)
                 .environmentObject(appDelegate.mcp.activity)
         }
@@ -126,14 +127,33 @@ struct PhoneUseMacApp: App {
         }
 
         Settings {
-            TabView {
-                MCPSettingsView()
-                    .tabItem { Label("AI 助手", systemImage: "sparkles") }
-                SimulatorSnapshotSettingsView()
-                    .tabItem { Label("模拟器快照", systemImage: "moon.zzz") }
-                RemoteAccessSettingsView(host: appDelegate.remote)
-                    .tabItem { Label("iPhone 远程", systemImage: "iphone.radiowaves.left.and.right") }
-            }
+            PhoneUseSettings(remote: appDelegate.remote)
+        }
+    }
+}
+
+/// The Settings window, reopening on the tab used last.
+struct PhoneUseSettings: View {
+    static let tabKey = "settings.tab"
+
+    enum Tab: String {
+        case assistant, snapshots, remote
+    }
+
+    let remote: RemoteAccessHost
+    @AppStorage(Self.tabKey) private var tab = Tab.assistant
+
+    var body: some View {
+        TabView(selection: $tab) {
+            MCPSettingsView()
+                .tabItem { Label("AI 助手", systemImage: "sparkles") }
+                .tag(Tab.assistant)
+            SimulatorSnapshotSettingsView()
+                .tabItem { Label("模拟器快照", systemImage: "moon.zzz") }
+                .tag(Tab.snapshots)
+            RemoteAccessSettingsView(host: remote)
+                .tabItem { Label("iPhone 与 iPad", systemImage: "iphone.radiowaves.left.and.right") }
+                .tag(Tab.remote)
         }
     }
 }

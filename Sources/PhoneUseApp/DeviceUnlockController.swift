@@ -29,7 +29,18 @@ struct UnlockCredential {
     }
 
     private static func check(_ status: OSStatus) throws {
-        guard status == errSecSuccess else {
+        switch status {
+        case errSecSuccess:
+            return
+        case errSecAuthFailed:
+            // The login keychain only trusts the code signature that saved the item. A rebuilt
+            // ad-hoc development app has a new one; it can neither read the item nor delete it.
+            throw DeviceHubError.serviceFailed("钥匙串拒绝了 PhoneUse 访问设备密码（\(status)）："
+                + "可能在授权提示中选择了拒绝，或当前 PhoneUse 的签名与保存密码时不同（例如重新构建了开发版）。"
+                + "请在「钥匙串访问」中删除「PhoneUse 设备解锁」条目，再重新保存密码。")
+        case errSecUserCanceled:
+            throw DeviceHubError.serviceFailed("已取消访问钥匙串中的设备密码。")
+        default:
             throw DeviceHubError.serviceFailed("无法访问本机钥匙串（\(status)）。")
         }
     }

@@ -295,6 +295,20 @@ class ControlChannelTests(unittest.TestCase):
             finally:
                 driver.close()
 
+    def test_driver_reads_the_clipboard_without_pressing_a_key(self):
+        self.respond = lambda connection: self.scrcpy_clipboard(connection, clipboard="设备上的文字")
+        driver = control.AdbDriver("/adb", "serial", control_factory=lambda *_: channel)
+        channel = control.AndroidControl("/adb", "serial", server=lambda: "/assets/scrcpy-server", popen=FakeShell)
+        with self.assertRaisesRegex(RpcError, "not running"):
+            driver.read_clipboard()
+        with patch.object(channel, "_adb", side_effect=self.adb):
+            driver.start_input()
+            try:
+                self.assertEqual(driver.read_clipboard(), "设备上的文字")
+                self.assertEqual(self.keys, [])
+            finally:
+                driver.close()
+
     def test_missing_server_asset_reports_input_unavailable(self):
         def missing():
             raise RpcError("androidVideoUnavailable", "scrcpy-server is unavailable")

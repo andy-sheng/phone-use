@@ -1,8 +1,10 @@
-"""Private scrcpy 3.3.4 H.264 relay, independent of the input channel.
+"""Private scrcpy 3.3.4 H.264 and AAC relays, independent of the input channel.
 
-The local wire format is a token line followed by scrcpy's 12-byte codec header
-and unchanged (12-byte frame header, Annex-B payload) packets. A stream belongs
-to exactly one consumer; reconnecting creates a new server and token.
+The local wire format is a token line followed by scrcpy's codec header (12 bytes
+for video, the 4-byte codec ID for audio) and unchanged (12-byte frame header,
+payload) packets. A stream belongs to exactly one consumer; reconnecting creates
+a new server and token. Audio needs Android 11 and stops playback on the device
+while it is captured.
 """
 
 import asyncio
@@ -39,6 +41,17 @@ SERVER_OPTIONS = (
     "max_fps=60", "video_bit_rate=8000000", "power_on=false",
     "clipboard_autosync=false", "cleanup=false", "log_level=warn",
 )
+AUDIO_SERVER_OPTIONS = (
+    "video=false", "audio=true", "audio_codec=aac", "audio_source=output",
+    "audio_bit_rate=128000", "control=false",
+    "tunnel_forward=true", "send_device_meta=false", "send_dummy_byte=true",
+    "send_codec_meta=true", "send_frame_meta=true", "power_on=false",
+    "clipboard_autosync=false", "cleanup=false", "log_level=warn",
+)
+# scrcpy's codec ID for AAC, and the IDs it sends instead when audio is off or failed.
+AUDIO_CODEC_AAC = b"\0aac"
+AUDIO_DISABLED = b"\0\0\0\0"
+AUDIO_FAILED = b"\0\0\0\1"
 
 
 def server_path() -> Path:
@@ -69,6 +82,17 @@ def validate_metadata(data: bytes) -> tuple[int, int]:
     return width, height
 
 
+def validate_audio_metadata(data: bytes) -> None:
+    if len(data) != 4:
+        raise RpcError("androidVideoProtocol", "Incomplete scrcpy audio codec metadata")
+    if data == AUDIO_DISABLED:
+        raise RpcError("androidAudioUnsupported", "Forwarding sound needs Android 11 or later")
+    if data == AUDIO_FAILED:
+        raise RpcError("androidAudioUnavailable", "The device could not capture its sound; unlock it and try again")
+    if data != AUDIO_CODEC_AAC:
+        raise RpcError("androidVideoProtocol", "scrcpy did not negotiate AAC audio")
+
+
 def packet_size(header: bytes) -> int:
     if len(header) != 12:
         raise RpcError("androidVideoProtocol", "Incomplete scrcpy frame metadata")
@@ -79,8 +103,10 @@ def packet_size(header: bytes) -> int:
 
 
 class AndroidVideoSession:
-    def __init__(self, adb_path: str, serial: str) -> None:
-        self.adb_path, self.serial = adb_path, serial
+    def __init__(self, adb_path: str, serial: str, media: str = "video") -> None:
+        if media not in {"video", "audio"}:
+            raise ValueError(f"Unknown Android media: {media}")
+        self.adb_path, self.serial, self.media = adb_path, serial, media
         self.token = secrets.token_urlsafe(32)
         self.scid = f"{secrets.randbelow(0x7fffffff) + 1:08x}"
         self.remote = f"/data/local/tmp/devicehub-scrcpy-{self.scid}-{secrets.token_hex(8)}.jar"
@@ -144,7 +170,7 @@ class AndroidVideoSession:
             if isinstance(error, RpcError):
                 raise
             detail = self._logs.decode("utf-8", errors="replace")[-1000:].strip()
-            raise RpcError("androidVideoFailed", f"Android video startup failed: {error or type(error).__name__}" +
+            raise RpcError("androidVideoFailed", f"Android {self.media} startup failed: {error or type(error).__name__}" +
                            (f" ({detail})" if detail else "")) from error
 
     async def _start(self) -> dict:
@@ -161,7 +187,7 @@ class AndroidVideoSession:
         script = (f"echo {self.marker}:$$; "
                   f"CLASSPATH={self.remote} DEVICEHUB_VIDEO_OWNER={self.marker} "
                   f"exec app_process / com.genymobile.scrcpy.Server {SERVER_VERSION} "
-                  f"scid={self.scid} " + " ".join(SERVER_OPTIONS))
+                  f"scid={self.scid} " + " ".join(AUDIO_SERVER_OPTIONS if self.media == "audio" else SERVER_OPTIONS))
         self.process = await asyncio.create_subprocess_exec(
             self.adb_path, "-s", self.serial, "shell", script,
             stdin=asyncio.subprocess.DEVNULL,
@@ -220,10 +246,15 @@ class AndroidVideoSession:
             self.upstream_reader, self.upstream_writer = reader, writer
             if dummy != b"\0":
                 raise RpcError("androidVideoProtocol", "Invalid scrcpy connection acknowledgement")
-            self.metadata = await asyncio.wait_for(reader.readexactly(12), 5)
-            validate_metadata(self.metadata)
+            if self.media == "audio":
+                # Capture failures are only reported here, after the encoder tried to start.
+                self.metadata = await asyncio.wait_for(reader.readexactly(4), 8)
+                validate_audio_metadata(self.metadata)
+            else:
+                self.metadata = await asyncio.wait_for(reader.readexactly(12), 5)
+                validate_metadata(self.metadata)
             return
-        raise RpcError("androidVideoFailed", "Timed out connecting to the scrcpy video socket")
+        raise RpcError("androidVideoFailed", f"Timed out connecting to the scrcpy {self.media} socket")
 
     def _accept(self, reader, writer) -> None:
         if self.closed or self.claimed or self._auth_count >= 2:
@@ -279,7 +310,7 @@ class AndroidVideoSession:
             header = await self.upstream_reader.readexactly(12)
             size = packet_size(header)
             payload = await asyncio.wait_for(self.upstream_reader.readexactly(size), FRAME_TIMEOUT)
-            if not payload.startswith((b"\0\0\0\1", b"\0\0\1")):
+            if self.media == "video" and not payload.startswith((b"\0\0\0\1", b"\0\0\1")):
                 raise RpcError("androidVideoProtocol", "Expected an Annex-B H.264 packet")
             writer.write(header)
             writer.write(payload)
@@ -343,8 +374,10 @@ class AndroidVideoSession:
 
 
 class AndroidVideoManager:
-    def __init__(self, adb_path: str, serial: str, *, session_factory=AndroidVideoSession) -> None:
-        self.adb_path, self.serial, self._factory = adb_path, serial, session_factory
+    """At most one stream of one medium per device; starting another replaces it."""
+
+    def __init__(self, adb_path: str, serial: str, *, session_factory=AndroidVideoSession, media: str = "video") -> None:
+        self.adb_path, self.serial, self._factory, self.media = adb_path, serial, session_factory, media
         self.session = None
         self._lock = asyncio.Lock()
         self.closed = False
@@ -355,7 +388,8 @@ class AndroidVideoManager:
                 raise RpcError("disconnected", "The Android video manager is closing")
             if self.session is not None:
                 await self.session.close()
-            session = self._factory(self.adb_path, self.serial)
+            session = (self._factory(self.adb_path, self.serial) if self.media == "video"
+                       else self._factory(self.adb_path, self.serial, self.media))
             self.session = session
             return await session.start()
 

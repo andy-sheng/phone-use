@@ -44,6 +44,9 @@ TEXT_LIMIT = 10_000
 # Android 7 (API 24) is the first release whose text views handle KEYCODE_PASTE.
 PASTE_MIN_SDK = 24
 TAP_HOLD = 0.05
+# Reads of the PIN bouncer, re-showing it between reads, and 0.25 s checks for the unlock afterwards.
+UNLOCK_KEYPAD_ATTEMPTS = 3
+UNLOCK_VERIFY_POLLS = 16
 SWIPE_STEP = 0.01
 INPUT_START_WAIT = 20
 
@@ -304,7 +307,8 @@ class AndroidDevice:
             "submitUnlockPIN": self._submit_unlock_pin,
             "screenshot": self._screenshot, "touch": self._touch, "tap": self._tap,
             "swipe": self._swipe, "press": self._press, "keyboardInput": self._keyboard_input, "launch": self._launch,
-            "typeText": self._type_text, "rotate": self._rotate, "restoreRotation": self._restore_rotation,
+            "typeText": self._type_text, "readClipboard": self._read_clipboard,
+            "rotate": self._rotate, "restoreRotation": self._restore_rotation,
         }.get(action)
         if handler is None:
             raise RpcError("unknownMethod", f"Unknown Android action: {action}")
@@ -346,10 +350,10 @@ class AndroidDevice:
         adb, serial = self.adb_path, self.serial
         if params.get("identity") != android_unlock.identity(adb, serial):
             return {"status": "needs_user_unlock"}
-        tracks_prompt = android_unlock.pin_prompt_visible(adb, serial)
-        keys = android_unlock.read_pin_keys(adb, serial)
+        keys, status = self._unlock_keypad(adb, serial)
         if not keys or any(x >= self.width or y >= self.height for x, y in keys.values()):
-            return {"status": "needs_user_unlock"}
+            return {"status": status or "needs_user_unlock"}
+        tracks_prompt = android_unlock.pin_prompt_visible(adb, serial)
 
         for index, digit in enumerate(pin):
             if index:
@@ -375,11 +379,28 @@ class AndroidDevice:
             self.driver.key(KEY_DOWN, 66)
             self.driver.key(KEY_UP, 66)
             self.held_keys.discard(66)
-        for _ in range(6):
+        # Some devices take a few seconds to verify a PIN after boot or a long sleep.
+        for _ in range(UNLOCK_VERIFY_POLLS):
             self._pause(0.25)
             if not android_unlock.locked(adb, serial):
                 return {"status": "unlocked"}
         return {"status": "unlock_unconfirmed"}
+
+    def _unlock_keypad(self, adb, serial):
+        """Reads the bouncer, showing it again if it is still animating in or the display slept
+        while the PIN was fetched. Only an empty keypad is returned, so nothing is ever typed twice.
+        Returns the keys, or None and the status to report instead."""
+        for attempt in range(UNLOCK_KEYPAD_ATTEMPTS):
+            if attempt:
+                if not android_unlock.locked(adb, serial):
+                    return None, "already_unlocked"
+                android_unlock.shell(adb, serial, "input", "keyevent", "KEYCODE_WAKEUP")
+                android_unlock.shell(adb, serial, "wm", "dismiss-keyguard")
+                self._pause(0.6)
+            keys = android_unlock.read_pin_keys(adb, serial)
+            if keys:
+                return keys, None
+        return None, "needs_user_unlock"
 
     def _screenshot(self, params: dict[str, str], owner: str) -> dict[str, Any]:
         image = self._capture()
@@ -485,6 +506,10 @@ class AndroidDevice:
             raise RpcError("textInputUncertain", "Text input may be partial. Inspect the field before retrying; "
                            f"input was not replayed ({error.message})") from error
 
+    def _read_clipboard(self, params, owner):
+        self._check_input()
+        return {"text": self.driver.read_clipboard()}
+
     def _launch(self, params: dict[str, str], owner: str) -> None:
         bundle = params.get("bundleID", "")
         if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.]*(?:/[A-Za-z0-9_.]+)?", bundle):
@@ -504,11 +529,16 @@ class AndroidDevice:
                 driver.close()
 
 
+MEDIA_METHODS = {"startAndroidVideo", "stopAndroidVideo", "startAndroidAudio", "stopAndroidAudio"}
+
+
 async def run(adb_path: str, serial: str, out: Any) -> int:
     stopped = threading.Event()
     device = AndroidDevice(adb_path, serial, stopped=stopped)
     video = AndroidVideoManager(adb_path, serial)
-    video_operation = None
+    audio = AndroidVideoManager(adb_path, serial, media="audio")
+    media = {"Video": video, "Audio": audio}
+    media_operations: set[asyncio.Task] = set()
     video_closing = None
     messages: asyncio.Queue = asyncio.Queue()
     loop = asyncio.get_running_loop()
@@ -519,12 +549,12 @@ async def run(adb_path: str, serial: str, out: Any) -> int:
         nonlocal video_closing
         stopped.set()
         messages.put_nowait(None)
-        if video_operation is not None:
-            video_operation.cancel()
+        for operation in media_operations:
+            operation.cancel()
         if video_closing is None:
-            # Start video teardown immediately, even if an ADB input call is
-            # still returning in its thread. Video owns no input state.
-            video_closing = asyncio.create_task(video.close())
+            # Start video and audio teardown immediately, even if an ADB input call
+            # is still returning in its thread. Neither owns input state.
+            video_closing = asyncio.gather(video.close(), audio.close())
 
     async def read() -> None:
         try:
@@ -555,13 +585,15 @@ async def run(adb_path: str, serial: str, out: Any) -> int:
                 params = message.get("params") or {}
                 if method == "androidCommand":
                     result = await asyncio.to_thread(device.command, params)
-                elif method in {"startAndroidVideo", "stopAndroidVideo"}:
-                    operation = video.start() if method == "startAndroidVideo" else video.stop(params.get("token"))
-                    video_operation = asyncio.create_task(operation)
+                elif method in MEDIA_METHODS:
+                    manager = media[method.removeprefix("startAndroid").removeprefix("stopAndroid")]
+                    operation = asyncio.create_task(manager.start() if method.startswith("start")
+                                                    else manager.stop(params.get("token")))
+                    media_operations.add(operation)
                     try:
-                        result = await video_operation
+                        result = await operation
                     finally:
-                        video_operation = None
+                        media_operations.discard(operation)
                 else:
                     raise RpcError("unknownMethod", f"Unknown Android worker method: {method}")
                 emit({"id": message.get("id"), "result": result})
@@ -585,6 +617,7 @@ async def run(adb_path: str, serial: str, out: Any) -> int:
         stopped.set()
         reading.cancel()
         await video.close()
+        await audio.close()
         if video_closing is not None:
             await video_closing
         await asyncio.to_thread(device.close)

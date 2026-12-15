@@ -83,7 +83,7 @@ WORKER_STOP_GRACE = 5.0
 WORKER_TERMINATE_GRACE = 1.0
 WORKER_KILL_GRACE = 2.0
 # Device settings the worker serves over its tunnel, used when Xcode's devicectl is not available.
-WORKER_UI_METHODS = {"describeUI", "activateUI", "typeText", "keyboardInput"}
+WORKER_UI_METHODS = {"describeUI", "activateUI", "typeText", "keyboardInput", "readPasteboard"}
 WORKER_SETTINGS_METHODS = {"accessibilitySettings", "setAccessibilitySetting", "simulateLocation", "clearLocation",
                            "networkCondition", "enableNetworkCondition", "disableNetworkCondition",
                            "trafficCapture"}
@@ -899,10 +899,11 @@ class Supervisor:
                 raise RpcError("timeout", "Android command timed out; the session was closed without replaying it") from error
 
     async def android_video(self, method: str, params: dict[str, Any]) -> Any:
+        """Starts or stops an Android video or audio relay in the device's worker."""
         if any(not isinstance(value, str) for value in params.values()):
             raise RpcError("invalidParams", "Android video parameters must be strings")
         udid = params.get("udid")
-        if method == "stopAndroidVideo":
+        if method in {"stopAndroidVideo", "stopAndroidAudio"}:
             if not isinstance(udid, str) or not udid.startswith("android:") or not params.get("token"):
                 raise RpcError("invalidParams", "Missing Android device or video token")
             # A delayed stop must never open a replacement device worker. The
@@ -1041,7 +1042,7 @@ class Supervisor:
             return await self.open_device(udid)
         if method == "androidCommand":
             return await self.android_command(params)
-        if method in {"startAndroidVideo", "stopAndroidVideo"}:
+        if method in {"startAndroidVideo", "stopAndroidVideo", "startAndroidAudio", "stopAndroidAudio"}:
             return await self.android_video(method, params)
         if method == "openService":
             self._ios_record(udid)

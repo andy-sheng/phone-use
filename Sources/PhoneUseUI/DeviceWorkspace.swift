@@ -43,6 +43,15 @@ public struct CompactPanelDismissAction {
 
 extension EnvironmentValues {
     @Entry public var dismissCompactPanel = CompactPanelDismissAction(action: {})
+    @Entry var deviceSidebarFooter: AnyView? = nil
+}
+
+extension View {
+    /// Pins `content` beneath the workspace's device list, for status the app adds such as its
+    /// remote connections. Content that draws nothing takes no room.
+    public func deviceSidebarFooter(@ViewBuilder _ content: () -> some View) -> some View {
+        environment(\.deviceSidebarFooter, AnyView(content()))
+    }
 }
 
 public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
@@ -70,6 +79,7 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
     /// Shows only the device screen in a window fitted to it.
     @StateObject private var compactWindow = CompactWindowController()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.deviceSidebarFooter) private var sidebarFooter
     private var isCompact: Bool { compactWindow.isCompact }
 
     private let showPanelWindow: () -> Void
@@ -307,6 +317,9 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
             }
         }
         .searchable(text: $search, placement: .sidebar, prompt: "Search")
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let sidebarFooter { sidebarFooter }
+        }
         .toolbar {
             ToolbarItemGroup {
                 Menu {

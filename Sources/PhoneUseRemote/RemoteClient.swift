@@ -16,7 +16,7 @@ public struct RemoteClientIdentity: Equatable, Sendable {
 /// Connecting and pairing from the client side.
 public enum RemoteClient {
     static let handshakeTimeout: Duration = .seconds(8)
-    public static let forgottenMessage = "这台 Mac 已不再接受这台 iPhone，请移除后重新配对"
+    public static let forgottenMessage = "这台 Mac 已不再接受本机，请移除后重新配对"
 
     /// Direct endpoints for the addresses a host advertised, after any Bonjour endpoint and the
     /// address the user entered.
@@ -56,13 +56,14 @@ public enum RemoteClient {
             clientID: identity.clientID, clientName: identity.clientName, publicKey: exchange.publicKey.rawRepresentation,
             proof: RemoteProof.make(key: pairingKey, nonce: nonce, clientID: identity.clientID)))
         switch try await serverMessage(on: connection) {
-        case let .paired(pairedHost, hostName, publicKey, port, addresses):
+        case let .paired(pairedHost, hostName, publicKey, port, addresses, hostModel):
             guard pairedHost == hostID, RemotePairing.isIdentifier(hostID), port > 0, addresses.count <= 16,
                   addresses.allSatisfy(RemotePairing.isAddress) else {
                 throw RemoteError.protocolViolation("配对结果无效")
             }
             let key = try RemotePairing.clientKey(privateKey: exchange, peerPublicKey: publicKey, nonce: nonce, clientID: identity.clientID)
-            return (RemoteHost(hostID: hostID, hostName: hostName, port: port, addresses: addresses), key)
+            return (RemoteHost(hostID: hostID, hostName: hostName, hostModel: RemoteMacKind.cleanModel(hostModel),
+                               port: port, addresses: addresses), key)
         case .error(let message, _): throw RemoteError.rejected(message)
         default: throw RemoteError.protocolViolation("配对时收到意外消息")
         }
@@ -84,9 +85,10 @@ public enum RemoteClient {
                 clientID: identity.clientID, proof: RemoteProof.make(key: key, nonce: nonce, clientID: identity.clientID),
                 clientName: identity.clientName))
             switch try await serverMessage(on: connection) {
-            case let .welcome(name, port, addresses):
+            case let .welcome(name, port, addresses, features, hostModel):
                 return RemoteSession(connection: connection, host: host.updated(
-                    hostName: name.isEmpty ? hostName : name, port: port, addresses: addresses))
+                    hostName: name.isEmpty ? hostName : name, port: port, addresses: addresses, model: hostModel),
+                    features: Set(features))
             case .error(let message, _): throw RemoteError.rejected(message)
             default: throw RemoteError.protocolViolation("连接时收到意外消息")
             }
@@ -104,7 +106,7 @@ public enum RemoteClient {
         }
         guard hostID == nil || actualHost == hostID else { throw RemoteError.rejected("连接到了另一台 Mac，请重新配对") }
         guard version == remoteProtocolVersion else {
-            throw RemoteError.rejected(version > remoteProtocolVersion ? "Mac 上的 PhoneUse 较新，请更新 iPhone App" : "请更新 Mac 上的 PhoneUse")
+            throw RemoteError.rejected(version > remoteProtocolVersion ? "Mac 上的 PhoneUse 较新，请更新本机的 PhoneUse" : "请更新 Mac 上的 PhoneUse")
         }
         guard nonce.count >= 16 else { throw RemoteError.protocolViolation("握手信息无效") }
         return (nonce, hostName, actualHost)
@@ -168,7 +170,7 @@ extension RemoteClient {
     /// pairing code would look like a timeout. Other endpoints pass through unchanged.
     static func resolve(_ endpoint: NWEndpoint, timeout: Duration) async throws -> NWEndpoint {
         guard case .service = endpoint else { return endpoint }
-        let connection = NWConnection(to: endpoint, using: .tcp)
+        let connection = NWConnection(to: endpoint, using: RemoteSocket.tcpParameters())
         let queue = DispatchQueue(label: "cn.andysheng.phoneuse.remote.resolve")
         let once = Once()
         return try await withTaskCancellationHandler {
@@ -208,6 +210,7 @@ public final class RemoteSession: @unchecked Sendable {
     public enum Event: Sendable {
         case message(ServerMessage)
         case video(RemoteVideoPacket)
+        case audio(RemoteAudioPacket)
         case screenshot(RemoteScreenshot)
     }
 
@@ -215,19 +218,25 @@ public final class RemoteSession: @unchecked Sendable {
     /// renamed or its port or addresses changed; callers save it for the next connection.
     public let host: RemoteHost
     public var hostName: String { host.hostName }
+    /// `RemoteFeature` values the Mac takes; empty for Macs from before features were listed.
+    public let features: Set<String>
     /// Server messages until the connection ends; finishes with an error when it fails.
     public let events: AsyncThrowingStream<Event, Error>
     private let connection: RemoteMessageConnection
     private let outbox: RemoteOutbox
-    private let reader: Task<Void, Never>
+    private let videoLock = NSLock()
+    private var videoHandler: (@Sendable (RemoteVideoPacket) -> Void)?
+    private var audioHandler: (@Sendable (RemoteAudioPacket) -> Void)?
+    private var reader: Task<Void, Never>?
 
-    init(connection: RemoteMessageConnection, host: RemoteHost) {
+    init(connection: RemoteMessageConnection, host: RemoteHost, features: Set<String> = []) {
         self.connection = connection
         outbox = RemoteOutbox(connection: connection)
         self.host = host
+        self.features = features
         let (events, continuation) = AsyncThrowingStream<Event, Error>.makeStream()
         self.events = events
-        reader = Task {
+        reader = Task(priority: .high) { [weak self] in
             do {
                 while !Task.isCancelled {
                     switch try await connection.receive() {
@@ -237,7 +246,20 @@ public final class RemoteSession: @unchecked Sendable {
                         if case .error(_, true) = message { throw RemoteError.closed }
                     case .binary(let data):
                         switch data.first {
-                        case RemoteVideoPacket.kind: continuation.yield(.video(try RemoteVideoPacket.decode(data)))
+                        case RemoteVideoPacket.kind, RemoteVideoPacket.taggedKind:
+                            let packet = try RemoteVideoPacket.decode(data)
+                            if let handler = self?.videoLock.withLock({ self?.videoHandler }) {
+                                handler(packet)
+                            } else {
+                                continuation.yield(.video(packet))
+                            }
+                        case RemoteAudioPacket.kind:
+                            let packet = try RemoteAudioPacket.decode(data)
+                            if let handler = self?.videoLock.withLock({ self?.audioHandler }) {
+                                handler(packet)
+                            } else {
+                                continuation.yield(.audio(packet))
+                            }
                         case RemoteScreenshot.kind: continuation.yield(.screenshot(try RemoteScreenshot.decode(data)))
                         default: break
                         }
@@ -253,18 +275,32 @@ public final class RemoteSession: @unchecked Sendable {
 
     deinit { close() }
 
+    /// Delivers decoded video packets straight from the network reader, bypassing `events` and
+    /// any main-actor hop. Pass `nil` to resume delivering video on `events`.
+    public func setVideoHandler(_ handler: (@Sendable (RemoteVideoPacket) -> Void)?) {
+        videoLock.withLock { videoHandler = handler }
+    }
+
+    /// Delivers audio packets straight from the network reader, like `setVideoHandler`.
+    public func setAudioHandler(_ handler: (@Sendable (RemoteAudioPacket) -> Void)?) {
+        videoLock.withLock { audioHandler = handler }
+    }
+
     /// Sends `message` after every message sent or posted before it.
     public func send(_ message: ClientMessage) async throws {
         try await outbox.send(json: message)
     }
 
     /// Queues `message` without waiting, keeping the order of posted messages, such as touches.
+    /// Consecutive pending touch-move updates coalesce so dragging never lags behind.
     public func post(_ message: ClientMessage) {
-        outbox.post(json: message)
+        let coalesceKey: String? = if case .touch(.moved, _, _) = message { "touch.moved" } else { nil }
+        outbox.post(json: message, coalesceKey: coalesceKey)
     }
 
     public func close() {
-        reader.cancel()
+        videoLock.withLock { videoHandler = nil; audioHandler = nil }
+        reader?.cancel()
         outbox.finish()
         connection.cancel()
     }

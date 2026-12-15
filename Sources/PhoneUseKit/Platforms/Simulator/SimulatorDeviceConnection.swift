@@ -303,7 +303,8 @@ actor SimulatorDeviceConnection: DeviceConnection {
         throw DeviceHubError.serviceFailed("No unique Paste action appeared. Focus an editable field and inspect its edit menu")
     }
 
-    private func stagePasteboard(_ text: String) async throws {
+    /// The simulator pasteboard commands: CoreDevice's where Xcode offers them, `simctl` otherwise.
+    private func pasteboardCommands() async throws -> (environment: [String: String], copy: [String], read: [String]) {
         let environment = ["DEVELOPER_DIR": bridge.developerDirectory]
         let coreDevice = ["devicectl", "device", "pasteboard"]
         let device = ["--device", identifier, "--quiet", "--timeout", "5"]
@@ -313,6 +314,17 @@ actor SimulatorDeviceConnection: DeviceConnection {
         let copy = supportsCoreDevice ? coreDevice + ["copy"] + device : ["simctl", "pbcopy", identifier]
         let read = supportsCoreDevice ? coreDevice + ["paste", "--type", "public.utf8-plain-text"] + device
                                       : ["simctl", "pbpaste", identifier]
+        return (environment, copy, read)
+    }
+
+    func clipboardText() async throws -> String {
+        let (environment, _, read) = try await pasteboardCommands()
+        let data = try await HostCommand.run("/usr/bin/xcrun", read, environment: environment)
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private func stagePasteboard(_ text: String) async throws {
+        let (environment, copy, read) = try await pasteboardCommands()
         // Anonymous stdin keeps text out of process arguments and has no pipe buffer limit.
         guard let file = tmpfile() else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
         defer { fclose(file) }

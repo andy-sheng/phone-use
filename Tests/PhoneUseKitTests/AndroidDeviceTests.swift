@@ -202,6 +202,22 @@ final class AndroidDeviceTests: XCTestCase {
         XCTAssertEqual(calls.first?.params["owner"], "preview")
     }
 
+    func testClipboardIsReadThroughTheWorkerUntilTheSessionCloses() async throws {
+        let backend = FakeAndroidBackend(response: Data(#"{"text":"设备上的文字"}"#.utf8))
+        let connection = try makeConnection(backend)
+        let text = try await connection.clipboardText()
+        XCTAssertEqual(text, "设备上的文字")
+        await connection.close()
+        do {
+            _ = try await connection.clipboardText()
+            XCTFail("a closed session must not read the clipboard")
+        } catch {}
+        let calls = await backend.calls
+        XCTAssertEqual(calls.first?.action, "readClipboard")
+        XCTAssertEqual(calls.first?.params["owner"], "preview")
+        XCTAssertEqual(calls.filter { $0.action == "readClipboard" }.count, 1)
+    }
+
     func testGestureIsNotRetriedAfterFailure() async throws {
         let backend = FakeAndroidBackend(fail: true)
         let connection = try makeConnection(backend)

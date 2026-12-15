@@ -135,6 +135,13 @@ actor AndroidDeviceConnection: DeviceConnection {
         _ = try await request("keyboardInput", ["keys": payload, "owner": owner])
     }
 
+    /// Read through the input channel; Android reports nothing when another app's privacy
+    /// settings refuse the read.
+    func clipboardText() async throws -> String {
+        try requireOpen()
+        return try JSONDecoder().decode(ClipboardReply.self, from: await request("readClipboard", ["owner": owner])).text
+    }
+
     func uiTree() async throws -> UITree {
         try requireOpen()
         let data = try await request("describeUI", [:])

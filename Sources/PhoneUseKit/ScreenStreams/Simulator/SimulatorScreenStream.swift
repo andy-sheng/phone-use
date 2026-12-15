@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreVideo
 import Foundation
 import QuartzCore
 
@@ -39,17 +40,51 @@ final class SimulatorScreenStream: ScreenStream {
     private let snapshot: Snapshot
     private let record: ((URL) throws -> ScreenRecording)?
     var canRecord: Bool { record != nil }
+    private let frameLock = NSLock()
+    private nonisolated(unsafe) var initialImage: CGImage?
+    private nonisolated(unsafe) var damage = 0
+    private nonisolated(unsafe) var cachedFrame: (image: CGImage, damage: Int)?
+    private nonisolated(unsafe) var cachedPixels: (pixels: CVPixelBuffer, damage: Int)?
+    private nonisolated(unsafe) var frameObservers: [UUID: @Sendable () -> Void] = [:]
+
     /// The framebuffer as an image. Copying the surface is costly, so the copy is reused until the
     /// simulator reports a change; the same object also tells callers that nothing changed.
     func copyFrame() -> CGImage? {
-        if let cachedFrame, cachedFrame.damage == damage { return cachedFrame.image }
-        guard let image = display.liveImage() else { return initialImage }
-        cachedFrame = (image, damage)
+        let (cached, currentDamage, fallback) = frameLock.withLock { (cachedFrame, damage, initialImage) }
+        if let cached, cached.damage == currentDamage { return cached.image }
+        guard let image = display.liveImage() else { return fallback }
+        frameLock.withLock { cachedFrame = (image, currentDamage) }
         return image
     }
-    private var initialImage: CGImage?
-    private var damage = 0
-    private var cachedFrame: (image: CGImage, damage: Int)?
+
+    /// Zero-copy GPU pixel buffer backed by the simulator's IOSurface; reused until the next
+    /// damage report so unchanged screens encode nothing.
+    func copyPixelBuffer() -> CVPixelBuffer? {
+        latestPixelBuffer()
+    }
+
+    nonisolated func copyLatestFrameSource() -> VideoFrameSource? {
+        if let pixels = latestPixelBuffer() { return .pixels(pixels) }
+        return frameLock.withLock { initialImage }.map { .image($0) }
+    }
+
+    nonisolated func addNewFrameObserver(_ handler: @escaping @Sendable () -> Void) -> UUID? {
+        let token = UUID()
+        frameLock.withLock { frameObservers[token] = handler }
+        return token
+    }
+
+    nonisolated func removeNewFrameObserver(_ token: UUID) {
+        frameLock.withLock { _ = frameObservers.removeValue(forKey: token) }
+    }
+
+    private nonisolated func latestPixelBuffer() -> CVPixelBuffer? {
+        let (cached, currentDamage) = frameLock.withLock { (cachedPixels, damage) }
+        if let cached, cached.damage == currentDamage { return cached.pixels }
+        guard let pixels = display.livePixelBuffer() else { return nil }
+        frameLock.withLock { cachedPixels = (pixels, currentDamage) }
+        return pixels
+    }
 
     func startRecording(to destination: URL) throws -> any ScreenRecordingSession {
         guard let record else { throw DeviceHubError.capabilityUnavailable("Simulator recording") }
@@ -91,8 +126,11 @@ final class SimulatorScreenStream: ScreenStream {
     }
 
     func stop() {
-        initialImage = nil
-        cachedFrame = nil
+        frameLock.withLock {
+            initialImage = nil
+            cachedFrame = nil
+            cachedPixels = nil
+        }
         if let observer { display.removeObserver(observer) }
         observer = nil
         snapshotTask?.cancel()
@@ -104,9 +142,13 @@ final class SimulatorScreenStream: ScreenStream {
     private func refresh() {
         gate.reset()
         guard observer != nil, let surface = display.currentSurface else { return }
-        damage &+= 1
+        let handlers = frameLock.withLock { () -> [@Sendable () -> Void] in
+            damage &+= 1
+            return Array(frameObservers.values)
+        }
         snapshotTask?.cancel()
         show(surface)
+        for handler in handlers { handler() }
         let now = Date()
         if let lastFrame {
             let current = 1 / max(now.timeIntervalSince(lastFrame), 0.001)
@@ -117,7 +159,7 @@ final class SimulatorScreenStream: ScreenStream {
     }
 
     private func show(_ surface: IOSurface) {
-        initialImage = nil
+        frameLock.withLock { initialImage = nil }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let orientation = display.framebufferOrientation
@@ -143,7 +185,10 @@ final class SimulatorScreenStream: ScreenStream {
     }
 
     private func setContents(_ image: CGImage) {
-        initialImage = image
+        let handlers = frameLock.withLock { () -> [@Sendable () -> Void] in
+            initialImage = image
+            return Array(frameObservers.values)
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         // Session screenshots already include the orientation correction.
@@ -152,6 +197,7 @@ final class SimulatorScreenStream: ScreenStream {
         mirror?.orientation = .portrait
         mirror?.surfaceLayer.contents = image
         CATransaction.commit()
+        for handler in handlers { handler() }
     }
 
     private static let contentsChanged = NSSelectorFromString("setContentsChanged")

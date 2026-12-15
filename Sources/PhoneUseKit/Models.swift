@@ -165,6 +165,27 @@ extension DeviceSummary {
         session = "closed"
         error = nil
     }
+
+    /// The row of an installed AVD that is not running.
+    init(avd name: String) {
+        udid = AndroidEmulators.idPrefix + name
+        platform = .android
+        connection = "emulator"
+        simulatorState = nil
+        self.name = name.replacingOccurrences(of: "_", with: " ")
+        productType = nil
+        productVersion = nil
+        buildVersion = nil
+        state = .disconnected
+        paired = nil
+        developerMode = nil
+        developerImage = nil
+        wireless = nil
+        systemWifi = nil
+        remoteAddress = nil
+        session = "closed"
+        error = nil
+    }
 }
 
 public struct DisplayInfo: Codable, Equatable, Sendable {

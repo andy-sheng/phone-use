@@ -54,4 +54,58 @@ final class H264FrameEncoderTests: XCTestCase {
             XCTAssertTrue(frame.key)
         }
     }
+
+    func testManyDevicesShownAtOnceEachSendSmallerAndFewerFrames() {
+        for overUSB in [false, true] {
+            var previous = H264FrameEncoder.Configuration.remote(overUSB: overUSB)
+            for panes in 2...24 {
+                let configuration = H264FrameEncoder.Configuration.remote(overUSB: overUSB, panes: panes)
+                XCTAssertLessThanOrEqual(configuration.maximumDimension, previous.maximumDimension, "\(panes) devices")
+                XCTAssertLessThanOrEqual(configuration.expectedFrameRate, previous.expectedFrameRate, "\(panes) devices")
+                XCTAssertLessThanOrEqual(configuration.maxBitRate, previous.maxBitRate, "\(panes) devices")
+                XCTAssertLessThanOrEqual(configuration.minBitRate, configuration.maxBitRate, "\(panes) devices")
+                previous = configuration
+            }
+            XCTAssertEqual(H264FrameEncoder.Configuration.remote(overUSB: overUSB, panes: 4).expectedFrameRate, 60)
+            XCTAssertEqual(H264FrameEncoder.Configuration.remote(overUSB: overUSB, panes: 5).expectedFrameRate, 30)
+        }
+    }
+
+    func testDevicesInSmallWindowsSendSmallerAndFewerFramesThanAnyDrawnLarge() {
+        for overUSB in [false, true] {
+            let thumbnail = H264FrameEncoder.Configuration.remoteThumbnail(overUSB: overUSB)
+            for panes in 1...4 {
+                let large = H264FrameEncoder.Configuration.remote(overUSB: overUSB, panes: panes)
+                XCTAssertLessThan(thumbnail.maximumDimension, large.maximumDimension, "\(panes) large devices")
+                XCTAssertLessThan(thumbnail.expectedFrameRate, large.expectedFrameRate, "\(panes) large devices")
+                XCTAssertLessThan(thumbnail.maxBitRate, large.maxBitRate, "\(panes) large devices")
+            }
+            XCTAssertLessThanOrEqual(thumbnail.minBitRate, thumbnail.maxBitRate)
+        }
+    }
+
+    func testRemoteConfigurationScalesCapsResolutionAndAdaptsBitRate() async throws {
+        let encoder = H264FrameEncoder(configuration: .remote(overUSB: true))
+        let source = VideoFrameSource.pixels(try pixels(width: 1290, height: 2796))
+        let started = ContinuousClock.now
+        let keyEncoded = try await encoder.encode(source, forceKey: true)
+        let key = try XCTUnwrap(keyEncoded)
+        XCTAssertTrue(key.key)
+        XCTAssertLessThanOrEqual(max(key.width, key.height), 2048)
+
+        await encoder.setBitRateScale(0.35)
+        var totalBytes = key.avcc.count
+        for _ in 0..<29 {
+            let deltaEncoded = try await encoder.encode(source)
+            let delta = try XCTUnwrap(deltaEncoded)
+            XCTAssertFalse(delta.key)
+            totalBytes += delta.avcc.count
+        }
+        let elapsed = ContinuousClock.now - started
+        let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+        let avgMs = (seconds / 30.0) * 1000.0
+        print(String(format: "[Bench] H264FrameEncoder 1290x2796->%dx%d: 30 frames in %.3fs (%.2f ms/frame, %.1f fps, %d B total)",
+                     key.width, key.height, seconds, avgMs, 30.0 / max(seconds, 0.0001), totalBytes))
+        XCTAssertLessThan(avgMs, 16.0, "Hardware encoder should keep pace with 60 fps")
+    }
 }

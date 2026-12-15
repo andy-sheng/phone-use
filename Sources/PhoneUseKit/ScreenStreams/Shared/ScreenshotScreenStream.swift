@@ -22,7 +22,9 @@ final class ScreenshotScreenStream: ScreenStream {
     private let stopOnError: Bool
     private let screenshot: Screenshot
     private var pollTask: Task<Void, Never>?
-    private var latest: CGImage?
+    private let frameLock = NSLock()
+    private nonisolated(unsafe) var latest: CGImage?
+    private nonisolated(unsafe) var frameObservers: [UUID: @Sendable () -> Void] = [:]
 
     convenience init(session: DeviceSession, recoveryPolicy: ScreenStreamRecoveryPolicy,
                      statusMessage: String? = nil, stopOnError: Bool) {
@@ -62,12 +64,16 @@ final class ScreenshotScreenStream: ScreenStream {
                     continue
                 }
                 guard let self, !Task.isCancelled else { return }
-                self.latest = image
+                let handlers = self.frameLock.withLock { () -> [@Sendable () -> Void] in
+                    self.latest = image
+                    return Array(self.frameObservers.values)
+                }
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 self.layer.contents = image
                 self.mirror?.contents = image
                 CATransaction.commit()
+                for handler in handlers { handler() }
                 let current = 1 / max(Date().timeIntervalSince(start), 0.001)
                 fps = fps == 0 ? current : fps * 0.8 + current * 0.2
                 self.onFrame?(fps)
@@ -76,7 +82,16 @@ final class ScreenshotScreenStream: ScreenStream {
     }
 
     /// The most recent screenshot, so encoders sharing this stream have something to send.
-    func copyFrame() -> CGImage? { latest }
+    func copyFrame() -> CGImage? { frameLock.withLock { latest } }
+    nonisolated func copyLatestFrameSource() -> VideoFrameSource? { frameLock.withLock { latest }.map { .image($0) } }
+    nonisolated func addNewFrameObserver(_ handler: @escaping @Sendable () -> Void) -> UUID? {
+        let token = UUID()
+        frameLock.withLock { frameObservers[token] = handler }
+        return token
+    }
+    nonisolated func removeNewFrameObserver(_ token: UUID) {
+        frameLock.withLock { _ = frameObservers.removeValue(forKey: token) }
+    }
 
     func stop() {
         pollTask?.cancel()

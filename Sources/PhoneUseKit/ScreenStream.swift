@@ -42,6 +42,11 @@ public protocol ScreenStream: AnyObject {
     /// sending them, as an iPhone does once its display turns off. Streams that send frames only
     /// on change return false.
     var sendsFramesContinuously: Bool { get }
+    /// Thread-safe latest frame reader for off-main-actor encoders, when supported by the stream.
+    nonisolated func copyLatestFrameSource() -> VideoFrameSource?
+    /// Registers a callback invoked on the stream's delivery queue whenever a new frame arrives.
+    nonisolated func addNewFrameObserver(_ handler: @escaping @Sendable () -> Void) -> UUID?
+    nonisolated func removeNewFrameObserver(_ token: UUID)
 }
 
 public extension ScreenStream {
@@ -52,6 +57,9 @@ public extension ScreenStream {
     var canRecord: Bool { false }
     var presentsInterfaceOrientation: Bool { false }
     var sendsFramesContinuously: Bool { false }
+    nonisolated func copyLatestFrameSource() -> VideoFrameSource? { nil }
+    nonisolated func addNewFrameObserver(_ handler: @escaping @Sendable () -> Void) -> UUID? { nil }
+    nonisolated func removeNewFrameObserver(_ token: UUID) {}
     func startRecording(to destination: URL) throws -> any ScreenRecordingSession {
         throw DeviceHubError.capabilityUnavailable("Recording this screen stream")
     }

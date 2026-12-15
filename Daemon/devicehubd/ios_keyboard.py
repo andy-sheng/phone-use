@@ -61,6 +61,24 @@ async def stage_pasteboard(rsd, text):
         raise RpcError("pasteboardUnavailable", "Device pasteboard verification failed. No input was sent")
 
 
+async def read_pasteboard(rsd):
+    """The general pasteboard's text, or an empty string when it holds none.
+
+    Loads only the primary type, for the same reason as ``stage_pasteboard``.
+    """
+    pasteboard = PasteboardService(rsd)
+    try:
+        async with asyncio.timeout(PASTEBOARD_TIMEOUT):
+            await pasteboard.connect()
+            text = snapshot_text(await pasteboard.get(data_policy=POLICY_PROMISE_SECONDARY))
+    except Exception as error:
+        raise RpcError("pasteboardUnavailable", f"Cannot read the device pasteboard ({error or type(error).__name__})") from error
+    finally:
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(pasteboard.close(), 1)
+    return text or ""
+
+
 async def type_keys(rsd, keys, *, paste=False):
     """Presses Command-V first when ``paste`` is set, then each ``(usage, shifted)`` key."""
     keyboard = UniversalHIDServiceService(rsd)

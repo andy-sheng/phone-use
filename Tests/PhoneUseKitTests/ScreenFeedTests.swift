@@ -234,6 +234,27 @@ final class ScreenFeedTests: XCTestCase {
         XCTAssertEqual(log, ["prepare", "open"])
     }
 
+    func testALockedDeviceKeepsAskingForAnUnlockUntilItOpens() async throws {
+        var refusals = 2
+        let feeds = center(attempts: 4, open: { _ in
+            guard refusals > 0 else { return }
+            refusals -= 1
+            throw DeviceHubError.daemon(code: "deviceLocked", message: "Unlock it, then connect again.")
+        })
+        let lease = feeds.acquire(try device(platform: "ios", connection: "network"))
+        var phases: [ScreenFeedPhase] = []
+        lease.observe { if case .phase(let phase) = $0 { phases.append(phase) } }
+        try await lease.connect()
+        XCTAssertEqual(log.filter { $0 == "open" }.count, 3)
+        // After the first refusal, every wait and retry asks for the unlock instead of "Waiting for".
+        let attempts = phases.filter {
+            switch $0 { case .opening, .waiting, .waitingForUnlock: true; default: false }
+        }
+        XCTAssertEqual(attempts, [.opening(attempt: 1), .waitingForUnlock(attempt: 1), .waitingForUnlock(attempt: 2),
+                                  .waitingForUnlock(attempt: 3)])
+        XCTAssertEqual(lease.feed.phase, .live)
+    }
+
     func testScreenshotFallbackUpgradesToVideoForEveryClient() async throws {
         let recorder = recorder
         let feeds = center(interval: .milliseconds(5)) { session in

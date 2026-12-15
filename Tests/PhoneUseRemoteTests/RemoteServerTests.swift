@@ -13,8 +13,8 @@ final class RemoteServerTests: XCTestCase {
         try await super.tearDown()
     }
 
-    private func makeServer(clients: [RemoteClientRecord] = []) async throws -> RemoteServer {
-        let server = RemoteServer(hostID: "host-1", hostName: "Test Mac", clients: clients, advertise: false,
+    private func makeServer(clients: [RemoteClientRecord] = [], hostModel: String? = nil) async throws -> RemoteServer {
+        let server = RemoteServer(hostID: "host-1", hostName: "Test Mac", hostModel: hostModel, clients: clients, advertise: false,
                                   addresses: { ["127.0.0.1", "100.64.0.5"] })
         servers.append(server)
         try await server.start()
@@ -85,6 +85,22 @@ final class RemoteServerTests: XCTestCase {
 
         let session = try await RemoteClient.connect(to: host, key: key, identity: identity, endpoints: [entered])
         XCTAssertEqual(session.host.hostID, "host-1")
+        session.close()
+    }
+
+    func testPairingAndConnectingTellTheIPhoneWhichMacItIs() async throws {
+        let server = try await makeServer(hostModel: "Mac Studio (2025)")
+        let code = try await server.openPairingWindow()
+        let (host, key) = try await RemoteClient.pair(code: code, hostID: "host-1", identity: identity, endpoints: endpoints(server))
+        XCTAssertEqual(host.hostModel, "Mac Studio (2025)")
+        XCTAssertEqual(host.macKind, .macStudio)
+        XCTAssertEqual(server.usbOffer.hostModel, "Mac Studio (2025)")
+
+        // A host paired with an older Mac learns the model on its next connection.
+        var saved = host
+        saved.hostModel = nil
+        let session = try await RemoteClient.connect(to: saved, key: key, identity: identity, endpoints: endpoints(server))
+        XCTAssertEqual(session.host.hostModel, "Mac Studio (2025)")
         session.close()
     }
 

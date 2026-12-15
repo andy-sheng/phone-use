@@ -430,6 +430,13 @@ class AdbDriver:
         if control.clipboard() != text:
             raise RpcError("androidClipboardFailed", "Android clipboard verification failed. No paste was sent")
 
+    def read_clipboard(self) -> str:
+        """The device clipboard's text; empty when it holds none or Android refuses the read."""
+        control = self._control
+        if control is None:
+            raise RpcError("androidInputUnavailable", "The Android input channel is not running")
+        return control.clipboard()
+
     def sdk_version(self) -> int:
         if self._sdk is None:
             try:

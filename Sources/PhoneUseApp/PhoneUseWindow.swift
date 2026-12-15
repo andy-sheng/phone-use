@@ -5,6 +5,7 @@ import SwiftUI
 /// phone-use's main window: the shared device workspace with developer panels.
 struct PhoneUseWindow: View {
     @ObservedObject var webInspector: WebInspectorWindow
+    let remote: RemoteAccessHost
     @Environment(\.openWindow) private var openWindow
     @EnvironmentObject private var activity: MCPActivityStore
     @EnvironmentObject private var model: DeviceListModel
@@ -97,6 +98,7 @@ struct PhoneUseWindow: View {
         } compactPanel: { _ in
             CompactMCPActivityPanel(activity: activity)
         }
+        .deviceSidebarFooter { RemoteClientsStatus(host: remote) }
         .onChange(of: model.devices.map { "\($0.id)|\($0.state.rawValue)" }, initial: true) {
             credentialRevision += 1
         }

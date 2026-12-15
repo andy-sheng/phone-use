@@ -21,6 +21,13 @@ final class RemoteAccessTests: XCTestCase {
         try XCTUnwrap(FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int)
     }
 
+    func testTheMacReportsAModelForItsIcon() throws {
+        // Real Macs report their marketing name or model identifier; virtual ones an identifier only.
+        let model = try XCTUnwrap(RemoteAccessHost.hardwareModel())
+        XCTAssertFalse(model.isEmpty)
+        XCTAssertLessThanOrEqual(model.count, 100)
+    }
+
     func testHostIdentityAndClientKeysPersistPrivately() throws {
         let store = RemoteAccessStore(directory: directory)
         let host = store.loadHost()
@@ -130,6 +137,25 @@ final class RemoteAccessTests: XCTestCase {
         let started = await iterator.next()
         XCTAssertEqual(started, true)
         return (listener, try XCTUnwrap(listener.port?.rawValue))
+    }
+
+    func testTheSidebarListsOnlyConnectedIPhonesWithWhatTheyShowAndHowTheyConnect() {
+        let clients = [
+            RemoteClientRecord(id: "offline", name: "Old iPhone", key: RemoteTransport.randomKey()),
+            RemoteClientRecord(id: "usb", name: "Andy's iPhone", key: RemoteTransport.randomKey()),
+            RemoteClientRecord(id: "wifi", name: "", key: RemoteTransport.randomKey()),
+        ]
+        let activity = [RemoteClientActivity(clientID: "usb", clientName: "Andy's iPhone", deviceIDs: ["pixel", "gone"])]
+        let connections = RemoteConnection.current(clients: clients, connected: ["usb": 2, "wifi": 1], overUSB: ["usb": 1],
+                                                   activity: activity) { $0 == "pixel" ? "Pixel 8" : nil }
+
+        XCTAssertEqual(connections, [
+            RemoteConnection(id: "usb", name: "Andy's iPhone", overUSB: true, deviceNames: ["Pixel 8", "gone"]),
+            RemoteConnection(id: "wifi", name: "iPhone", overUSB: false, deviceNames: []),
+        ])
+        XCTAssertEqual(connections.map(\.detail), ["正在查看 Pixel 8、gone · USB", "已连接 · 网络"])
+        let many = RemoteConnection(id: "usb", name: "iPhone", overUSB: false, deviceNames: (1...12).map { "Pixel \($0)" })
+        XCTAssertEqual(many.detail, "正在查看 Pixel 1、Pixel 2 等 12 台设备 · 网络", "Any number of shown devices keeps one short line")
     }
 
     private func freePort() async throws -> UInt16 {

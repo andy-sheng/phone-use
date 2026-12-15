@@ -136,6 +136,7 @@ class FakeDriver:
         self.inputs_started = 0
         self.closed = False
         self.sdk = 35
+        self.clipboard_text = ""
 
     def _maybe_fail(self, name):
         if self.fail == name:
@@ -169,6 +170,11 @@ class FakeDriver:
     def stage_clipboard(self, text):
         self.calls.append(("clipboard", text))
         self._maybe_fail("clipboard")
+
+    def read_clipboard(self):
+        self.calls.append(("read_clipboard",))
+        self._maybe_fail("read_clipboard")
+        return self.clipboard_text
 
     def sdk_version(self):
         return self.sdk
@@ -417,6 +423,12 @@ class DeviceTests(unittest.TestCase):
         self.assertEqual(self.driver.calls[:2], [("clipboard", "hi"), ("key_down", 279, 0)])
         self.assertNotIn(("key_down", 66, 0), self.driver.calls)
         self.assertFalse(self.device.held_keys)
+
+    def test_clipboard_is_read_without_sending_input(self):
+        self.driver.clipboard_text = "错误：连接超时\n"
+        self.assertEqual(self.device.command({"action": "readClipboard"}), {"text": "错误：连接超时\n"})
+        self.assertEqual(self.driver.calls, [("read_clipboard",)])
+        self.assertGreaterEqual(self.driver.inputs_started, 1)
 
     def test_held_key_is_released_after_its_duration(self):
         self.device.command({"action": "press", "button": "volume_up", "durationMs": "20"})

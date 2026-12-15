@@ -92,6 +92,30 @@ class UnlockTests(unittest.TestCase):
             reads.assert_called_with("adb", "serial", filled=True)
             self.assertEqual([call.args for call in driver.key.call_args_list], [(0, 66), (1, 66)] if filled else [])
 
+    def test_bouncer_that_is_not_ready_is_shown_again_before_giving_up(self):
+        # The bouncer may still be animating, or the display may sleep during Keychain approval.
+        ready = android_unlock.pin_keys(self.keypad())
+        for reads, locked, expected, taps in [
+            ([None, ready], [True] * 5 + [False], "unlocked", 8),
+            ([None] * 3, [True, True], "needs_user_unlock", 0),
+            ([None], [False], "already_unlocked", 0),
+        ]:
+            device = AndroidDevice("adb", "serial")
+            device.width = device.height = 100
+            device.driver, device._check_input, device._check_geometry, device._pause = Mock(), Mock(), Mock(), Mock()
+            with (patch.object(android_unlock, "identity", return_value="original"),
+                  patch.object(android_unlock, "pin_prompt_visible", return_value=True),
+                  patch.object(android_unlock, "locked", side_effect=locked),
+                  patch.object(android_unlock, "shell") as shell,
+                  patch.object(android_unlock, "read_pin_keys", side_effect=reads) as read):
+                status = device.command({"action": "submitUnlockPIN", "identity": "original", "pin": "0990"})["status"]
+            self.assertEqual(status, expected)
+            self.assertEqual(device.driver.touch.call_count, taps)
+            self.assertEqual(read.call_count, len(reads))
+            wakes = [call.args[2:] for call in shell.call_args_list]
+            self.assertEqual(wakes, [("input", "keyevent", "KEYCODE_WAKEUP"), ("wm", "dismiss-keyguard")]
+                             * sum(locked[:len(reads) - 1]))
+
     def test_wake_defers_reading_the_layout_until_after_credential_access(self):
         device = AndroidDevice("adb", "serial")
         device.driver, device._pause = Mock(), Mock()

@@ -9,10 +9,10 @@ struct RemoteAccessSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("允许已配对的 iPhone 查看和控制这台 Mac 上的设备", isOn: Binding(
+                Toggle("允许已配对的 iPhone 和 iPad 查看和控制这台 Mac 上的设备", isOn: Binding(
                     get: { host.isEnabled }, set: { host.setEnabled($0) }))
             } footer: {
-                Text("iPhone 上的 PhoneUse 通过局域网或 Tailscale 等 VPN 连接这台 Mac，可以查看画面、触控、按键、输入文字、旋转和截图。开启期间，关闭窗口后 PhoneUse 会继续在后台运行；用 ⌘Q 退出后 iPhone 无法连接。")
+                Text("iPhone 和 iPad 上的 PhoneUse 通过 USB 数据线、局域网或 Tailscale 等 VPN 连接这台 Mac，可以查看画面、触控、按键、输入文字、旋转和截图。开启期间，关闭窗口后 PhoneUse 会继续在后台运行；用 ⌘Q 退出后 iPhone 和 iPad 无法连接。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -50,6 +50,27 @@ private struct RemoteServerSections: View {
                             .textSelection(.enabled)
                     }
                 }
+                if server.localNetworkDenied {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("macOS 未允许 PhoneUse 访问本地网络，同一局域网的 iPhone 和 iPad 找不到这台 Mac。USB 和 VPN 连接不受影响。",
+                              systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack {
+                            Button("打开本地网络设置") {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                            Button("重试") { Task { await server.retryLocalNetwork() } }
+                        }
+                    }
+                }
+                LabeledContent("USB") {
+                    Text(server.usbDevices.isEmpty ? "用数据线连接 iPhone 或 iPad 并打开 PhoneUse"
+                         : "\(server.usbDevices.count) 台 iPhone 或 iPad 可通过数据线连接")
+                        .foregroundStyle(.secondary)
+                }
             } else {
                 HStack {
                     ProgressView().controlSize(.small)
@@ -68,7 +89,7 @@ private struct RemoteServerSections: View {
                             .foregroundStyle(.green)
                     }
                     Spacer()
-                    Button("配对新的 iPhone…") {
+                    Button("配对新的 iPhone 或 iPad…") {
                         pairedName = nil
                         pairingError = nil
                         Task {
@@ -85,22 +106,24 @@ private struct RemoteServerSections: View {
         } header: {
             Text("配对")
         } footer: {
-            Text("在 iPhone 上打开 PhoneUse，选择这台 Mac 并输入 4 位配对码。iPhone 上找不到这台 Mac 时（例如不在同一网段），点“输入 IP 地址配对…”，填写上面任一连接地址。配对码 3 分钟内有效，只能使用一次，连续输错 10 次后作废。")
+            Text("在 iPhone 或 iPad 上打开 PhoneUse，选择这台 Mac 并输入 4 位配对码。用数据线连接这台 Mac 时无需同一网络。找不到这台 Mac 时（例如不在同一网段），用数据线连接，或点“输入 IP 地址配对…”，填写上面任一连接地址。配对码 3 分钟内有效，只能使用一次，连续输错 10 次后作废。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .onChange(of: server.lastPaired) { _, paired in
-            if let paired { pairedName = paired.name.isEmpty ? "新的 iPhone" : paired.name }
+            if let paired { pairedName = paired.name.isEmpty ? "新的 iPhone 或 iPad" : paired.name }
         }
 
-        Section("已配对的 iPhone") {
+        Section("已配对的 iPhone 和 iPad") {
             if server.clients.isEmpty {
-                Text("还没有配对的 iPhone。").foregroundStyle(.secondary)
+                Text("还没有配对的 iPhone 或 iPad。").foregroundStyle(.secondary)
             } else {
                 ForEach(server.clients) { client in
                     ClientRow(client: client, connected: server.connectedClients[client.id] != nil,
-                              showing: host.activity.first { $0.clientID == client.id }?.deviceID) {
+                              overUSB: server.usbConnectedClients[client.id] != nil,
+                              showing: host.activity.first { $0.clientID == client.id }
+                                  .flatMap { $0.deviceIDs.isEmpty ? nil : RemoteConnection.summary(of: $0.deviceIDs) }) {
                         server.removeClient(client.id)
                     }
                 }
@@ -139,7 +162,7 @@ private struct PortSection: View {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
         } footer: {
-            Text("留空时自动选择端口，之后一直沿用。需要在防火墙或路由器上放行时，可以填写 \(RemoteServer.portRange.lowerBound)–\(RemoteServer.portRange.upperBound) 之间的固定端口。修改后，同一局域网的 iPhone 会自动找到新端口；只通过 Tailscale 等 VPN 连接的 iPhone 需要先在局域网连接一次，或重新配对。")
+            Text("留空时自动选择端口，之后一直沿用。需要在防火墙或路由器上放行时，可以填写 \(RemoteServer.portRange.lowerBound)–\(RemoteServer.portRange.upperBound) 之间的固定端口。修改后，同一局域网的 iPhone 和 iPad 会自动找到新端口；只通过 Tailscale 等 VPN 连接的需要先在局域网连接一次，或重新配对。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -202,6 +225,7 @@ private struct PairingCodeView: View {
 private struct ClientRow: View {
     let client: RemoteClientRecord
     let connected: Bool
+    let overUSB: Bool
     let showing: String?
     let remove: () -> Void
     @State private var confirming = false
@@ -223,7 +247,7 @@ private struct ClientRow: View {
         .confirmationDialog("移除“\(client.name)”？", isPresented: $confirming) {
             Button("移除", role: .destructive, action: remove)
         } message: {
-            Text("这台 iPhone 会立即断开，需要重新配对才能再连接。")
+            Text("它会立即断开，需要重新配对才能再连接。")
         }
     }
 
@@ -231,6 +255,7 @@ private struct ClientRow: View {
         var parts = ["配对于 \(client.pairedAt.formatted(date: .abbreviated, time: .shortened))"]
         if connected {
             parts.append(showing.map { "正在查看 \($0)" } ?? "已连接")
+            if overUSB { parts.append("USB") }
         } else if let lastSeen = client.lastSeen {
             parts.append("上次连接 \(lastSeen.formatted(.relative(presentation: .named)))")
         }

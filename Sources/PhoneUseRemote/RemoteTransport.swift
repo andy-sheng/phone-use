@@ -20,6 +20,8 @@ public enum RemoteTransport {
     public static let serviceType = "_phoneuse._tcp"
     /// TXT record key holding the Mac's stable host identifier.
     public static let hostTXTKey = "host"
+    /// TXT record key holding the Mac's model, for its icon. Absent from older Macs.
+    public static let modelTXTKey = "model"
     public static let keyLength = 32
 
     /// Parameters for one side. A listener gets every key it accepts; a client gets its own.

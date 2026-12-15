@@ -63,6 +63,8 @@ public struct RemoteHost: Codable, Equatable, Identifiable, Sendable {
     public var id: String { hostID }
     public let hostID: String
     public var hostName: String
+    /// The Mac's marketing name or model identifier (see `RemoteMacKind`); nil from older Macs.
+    public var hostModel: String?
     public var port: UInt16
     /// Addresses to try besides Bonjour, such as LAN and Tailscale addresses.
     public var addresses: [String]
@@ -71,21 +73,26 @@ public struct RemoteHost: Codable, Equatable, Identifiable, Sendable {
     public var enteredAddress: RemoteAddress?
     public let pairedAt: Date
 
-    public init(hostID: String, hostName: String, port: UInt16, addresses: [String],
+    public init(hostID: String, hostName: String, hostModel: String? = nil, port: UInt16, addresses: [String],
                 enteredAddress: RemoteAddress? = nil, pairedAt: Date = Date()) {
         self.hostID = hostID
         self.hostName = hostName
+        self.hostModel = hostModel
         self.port = port
         self.addresses = addresses
         self.enteredAddress = enteredAddress
         self.pairedAt = pairedAt
     }
 
+    /// The Mac's product line, from its model or else its name.
+    public var macKind: RemoteMacKind? { RemoteMacKind(model: hostModel, name: hostName) }
+
     /// This host with the details a Mac sent when a client connected. Values that are missing
     /// or implausible keep what was saved.
-    func updated(hostName: String, port: UInt16?, addresses: [String]) -> RemoteHost {
+    func updated(hostName: String, port: UInt16?, addresses: [String], model: String? = nil) -> RemoteHost {
         var host = self
         if !hostName.isEmpty { host.hostName = String(hostName.prefix(100)) }
+        if let model = RemoteMacKind.cleanModel(model) { host.hostModel = model }
         if let port, port > 0 { host.port = port }
         if !addresses.isEmpty, addresses.count <= 16, addresses.allSatisfy(RemotePairing.isAddress) { host.addresses = addresses }
         return host

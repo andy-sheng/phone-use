@@ -19,6 +19,8 @@ META = struct.pack(">4sII", b"h264", 808, 1920)
 PAYLOAD = b"\0\0\0\1\x67\x42\x80\x20"
 CONFIG = struct.pack(">QI", 1 << 63, len(PAYLOAD)) + PAYLOAD
 FRAME = struct.pack(">QI", (1 << 62) | 1234567, len(PAYLOAD)) + PAYLOAD
+AAC_CONFIG = struct.pack(">QI", 1 << 63, 2) + b"\x11\x90"
+AAC_FRAME = struct.pack(">QI", 21333, 3) + b"\x21\x10\x05"
 
 
 class Writer:
@@ -75,6 +77,16 @@ class ProtocolTests(unittest.TestCase):
             with self.subTest(size=size), self.assertRaises(RpcError):
                 video.packet_size(struct.pack(">QI", 0, size))
 
+    def test_audio_metadata_accepts_only_aac_and_explains_missing_sound(self):
+        video.validate_audio_metadata(b"\0aac")
+        for value, code in ((b"\0\0\0\0", "androidAudioUnsupported"), (b"\0\0\0\1", "androidAudioUnavailable"),
+                            (b"opus", "androidVideoProtocol"), (b"\0aa", "androidVideoProtocol")):
+            with self.subTest(value=value), self.assertRaises(RpcError) as raised:
+                video.validate_audio_metadata(value)
+            self.assertEqual(raised.exception.code, code)
+        with self.assertRaises(ValueError):
+            video.AndroidVideoSession("/adb", "serial", "subtitles")
+
     def test_asset_override_requires_pinned_digest(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "server"
@@ -108,14 +120,14 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         for session in self.sessions:
             await session.close()
 
-    def session(self):
-        session = video.AndroidVideoSession("/a path/adb", "serial;not-a-shell")
+    def session(self, media="video"):
+        session = video.AndroidVideoSession("/a path/adb", "serial;not-a-shell", media)
         session._adb = AsyncMock(return_value=b"")
         self.sessions.append(session)
         return session
 
-    async def start_session(self, *, metadata=META):
-        session = self.session()
+    async def start_session(self, *, metadata=META, media="video"):
+        session = self.session(media)
         session._adb.side_effect = lambda *args, **kwargs: b"12345\n" if args[0] == "forward" and args[1] == "tcp:0" else b""
         process = Process()
         upstream = asyncio.StreamReader()
@@ -129,9 +141,13 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(kwargs["stdin"], asyncio.subprocess.DEVNULL)
             self.assertIn("control=false", args[4])
             self.assertIn("power_on=false", args[4])
-            self.assertIn("audio=false", args[4])
-            self.assertIn("video_codec=h264", args[4])
-            self.assertIn("max_size=1920 max_fps=60 video_bit_rate=8000000", args[4])
+            if media == "audio":
+                self.assertIn("video=false audio=true audio_codec=aac audio_source=output", args[4])
+                self.assertNotIn("video_codec", args[4])
+            else:
+                self.assertIn("audio=false", args[4])
+                self.assertIn("video_codec=h264", args[4])
+                self.assertIn("max_size=1920 max_fps=60 video_bit_rate=8000000", args[4])
             self.assertRegex(args[4], r"scid=[0-7][0-9a-f]{7}")
             process.stdout.feed_data((session.marker + ":123\n").encode())
             return process
@@ -195,6 +211,27 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bytes(writer.data), META + CONFIG + FRAME)
         self.assertTrue(session.claimed)
         await session.close()
+
+    async def test_audio_relays_aac_packets_unchanged(self):
+        session, upstream, _, _ = await self.start_session(metadata=b"\0aac", media="audio")
+        upstream.feed_data(AAC_CONFIG + AAC_FRAME)
+        upstream.feed_eof()
+        reader = asyncio.StreamReader()
+        reader.feed_data((session.token + "\n").encode())
+        writer = Writer()
+        session._auth_count = 1
+        await session._serve(reader, writer)
+        self.assertEqual(bytes(writer.data), b"\0aac" + AAC_CONFIG + AAC_FRAME)
+        await session.close()
+
+    async def test_audio_that_cannot_be_captured_fails_the_start_and_reaps_the_server(self):
+        with self.assertRaises(RpcError) as raised:
+            await self.start_session(metadata=b"\0\0\0\0", media="audio")
+        self.assertEqual(raised.exception.code, "androidAudioUnsupported")
+        session = self.sessions[-1]
+        self.assertTrue(session.closed)
+        self.assertIsNone(session.listener)
+        self.assertIsNotNone(session.process.returncode)
 
     async def test_bad_token_does_not_claim_or_destroy_stream(self):
         session, _, _, _ = await self.start_session()
@@ -346,6 +383,18 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RpcError):
             await manager.start()
 
+    async def test_audio_manager_starts_audio_sessions(self):
+        created = []
+
+        def factory(*args):
+            created.append(args)
+            return SimpleNamespace(token="t", close=AsyncMock(), start=AsyncMock(return_value={"port": 1, "token": "t"}))
+
+        manager = video.AndroidVideoManager("/adb", "serial", session_factory=factory, media="audio")
+        self.assertEqual(await manager.start(), {"port": 1, "token": "t"})
+        self.assertEqual(created, [("/adb", "serial", "audio")])
+        await manager.close()
+
     async def test_close_waits_for_inflight_start_and_prevents_reopen(self):
         entered, finish = asyncio.Event(), asyncio.Event()
 
@@ -384,6 +433,16 @@ class RoutingTests(unittest.IsolatedAsyncioTestCase):
         self.worker.call.assert_awaited_with("startAndroidVideo", {}, timeout=35)
         await self.supervisor.dispatch("stopAndroidVideo", {"udid": "android:x", "token": "abc"}, None)
         self.worker.call.assert_awaited_with("stopAndroidVideo", {"token": "abc"}, timeout=35)
+        self.supervisor._worker.assert_awaited_once()
+
+    async def test_audio_start_and_token_stop_route_to_android_worker(self):
+        result = await self.supervisor.dispatch("startAndroidAudio", {"udid": "android:x"}, None)
+        self.assertEqual(result, {"port": 123, "token": "abc"})
+        self.worker.call.assert_awaited_with("startAndroidAudio", {}, timeout=35)
+        await self.supervisor.dispatch("stopAndroidAudio", {"udid": "android:x", "token": "abc"}, None)
+        self.worker.call.assert_awaited_with("stopAndroidAudio", {"token": "abc"}, timeout=35)
+        self.supervisor.workers.clear()
+        self.assertEqual(await self.supervisor.dispatch("stopAndroidAudio", {"udid": "android:x", "token": "old"}, None), {})
         self.supervisor._worker.assert_awaited_once()
 
     async def test_stop_after_worker_exit_does_not_open_replacement(self):
@@ -437,6 +496,45 @@ class WorkerShutdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(canceled.is_set())
         manager.close.assert_awaited()
         device.close.assert_called_once()
+
+    async def test_worker_routes_audio_to_its_own_manager(self):
+        loop = asyncio.get_running_loop()
+        reader = None
+        connected = asyncio.Event()
+
+        async def connect_pipe(factory, pipe):
+            nonlocal reader
+            reader = factory()._stream_reader
+            connected.set()
+            return None, None
+
+        managers = {}
+
+        def manager(adb, serial, media="video"):
+            managers[media] = SimpleNamespace(start=AsyncMock(return_value={"port": 7, "token": media}),
+                                              stop=AsyncMock(return_value={}), close=AsyncMock())
+            return managers[media]
+
+        out = io.BytesIO()
+        device = SimpleNamespace(start=MagicMock(return_value={"display": {}}), close=MagicMock())
+        with patch.object(loop, "connect_read_pipe", side_effect=connect_pipe), \
+                patch.object(loop, "add_signal_handler"), \
+                patch.object(android_worker, "AndroidDevice", return_value=device), \
+                patch.object(android_worker, "AndroidVideoManager", side_effect=manager):
+            running = asyncio.create_task(android_worker.run("/adb", "serial", out))
+            await connected.wait()
+            reader.feed_data(encode({"id": 1, "method": "startAndroidAudio", "params": {}}))
+            reader.feed_data(encode({"id": 2, "method": "stopAndroidAudio", "params": {"token": "audio"}}))
+            for _ in range(100):
+                if managers.get("audio") and managers["audio"].stop.await_count:
+                    break
+                await asyncio.sleep(.01)
+            reader.feed_eof()
+            self.assertEqual(await asyncio.wait_for(running, .5), 0)
+        managers["audio"].start.assert_awaited_once()
+        managers["audio"].stop.assert_awaited_once_with("audio")
+        managers["video"].start.assert_not_awaited()
+        self.assertIn(b'"token": "audio"', out.getvalue().replace(b'":"', b'": "'))
 
 
 if __name__ == "__main__":

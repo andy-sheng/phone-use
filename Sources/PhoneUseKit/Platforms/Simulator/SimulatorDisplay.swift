@@ -1,4 +1,6 @@
 import CoreGraphics
+import CoreImage
+import CoreVideo
 import Foundation
 import IOSurface
 
@@ -114,6 +116,8 @@ final class SimulatorDisplay: @unchecked Sendable {
     private var damageReports: Set<String> = []
     private var observers: [UUID: @Sendable () -> Void] = [:]
     private var closed = false
+    private let renderContext = CIContext(options: [.cacheIntermediates: false, .priorityRequestLow: false])
+    private var rotationPool: (pool: CVPixelBufferPool, width: Int, height: Int)?
 
     init(panels: [Panel]) {
         precondition(!panels.isEmpty)
@@ -159,6 +163,43 @@ final class SimulatorDisplay: @unchecked Sendable {
 
     func removeObserver(_ token: UUID) {
         _ = lock.withLock { observers.removeValue(forKey: token) }
+    }
+
+    /// Upright GPU pixel buffer backed by the live IOSurface: zero-copy when portrait, and
+    /// GPU-rotated via Core Image when landscape/upside-down (avoiding a 15–30 MB CPU copy).
+    func livePixelBuffer() -> CVPixelBuffer? {
+        guard isLive, let surface = currentSurface, surface.pixelFormat == Self.bgra else { return nil }
+        let orientation = framebufferOrientation
+        if orientation == .portrait {
+            var unmanaged: Unmanaged<CVPixelBuffer>?
+            let status = CVPixelBufferCreateWithIOSurface(kCFAllocatorDefault, surface, nil, &unmanaged)
+            return status == kCVReturnSuccess ? unmanaged?.takeRetainedValue() : nil
+        }
+        var image = CIImage(ioSurface: surface).oriented(orientation.imageOrientation)
+        image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
+        let width = max(2, Int(image.extent.width)), height = max(2, Int(image.extent.height))
+        let pool: CVPixelBufferPool? = lock.withLock {
+            if let existing = rotationPool, existing.width == width, existing.height == height {
+                return existing.pool
+            }
+            var created: CVPixelBufferPool?
+            let attributes: [CFString: Any] = [
+                kCVPixelBufferWidthKey: width,
+                kCVPixelBufferHeightKey: height,
+                kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferIOSurfacePropertiesKey: [:],
+            ]
+            guard CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes as CFDictionary, &created) == kCVReturnSuccess,
+                  let created else { return nil }
+            rotationPool = (created, width, height)
+            return created
+        }
+        guard let pool else { return nil }
+        var rendered: CVPixelBuffer?
+        guard CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &rendered) == kCVReturnSuccess,
+              let rendered else { return nil }
+        renderContext.render(image, to: rendered)
+        return rendered
     }
 
     /// A copy of the current pixels, or nil when they may be stale or use an unexpected format.

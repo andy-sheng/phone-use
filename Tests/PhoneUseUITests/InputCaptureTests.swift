@@ -151,6 +151,16 @@ final class InputCaptureTests: XCTestCase {
         XCTAssertEqual(sent.count, 4)
     }
 
+    func testFirstClickOnAnInactiveWindowOnlyActivatesIt() throws {
+        // AppKit asks before passing the click that activates a window on to the view under it.
+        let surface = ScreenSurface.SurfaceNSView(frame: NSRect(x: 0, y: 0, width: 200, height: 400))
+        let click = try mouse(.leftMouseDown, at: CGPoint(x: 50, y: 50))
+        for acceptsInput in [true, false] {
+            surface.acceptsInput = acceptsInput
+            XCTAssertFalse(surface.acceptsFirstMouse(for: click))
+        }
+    }
+
     func testHostShortcutsAndUnsupportedKeysAreNotForwarded() throws {
         for modifier in [NSEvent.ModifierFlags.command, .control, .option] {
             XCTAssertNil(ScreenSurface.SurfaceNSView.keystroke(for: try key(0, "a", modifiers: modifier)))

@@ -37,12 +37,18 @@ public final class RemoteMessageConnection: @unchecked Sendable {
 
     public let connection: NWConnection
     private let queue: DispatchQueue
+    private let buffered: Bool
     private let lock = NSLock()
     private var closed = false
+    private var readBuffer = Data()
+    private var readOffset = 0
 
-    public init(_ connection: NWConnection, queue: DispatchQueue = DispatchQueue(label: "cn.andysheng.phoneuse.remote.connection")) {
+    public init(_ connection: NWConnection,
+                queue: DispatchQueue = DispatchQueue(label: "cn.andysheng.phoneuse.remote.connection", qos: .userInteractive),
+                buffered: Bool = true) {
         self.connection = connection
         self.queue = queue
+        self.buffered = buffered
     }
 
     /// Starts the connection and waits for the TLS handshake. A connection that cannot reach its
@@ -101,15 +107,29 @@ public final class RemoteMessageConnection: @unchecked Sendable {
         case .binary(let data): (1, data)
         }
         guard payload.count <= Self.maximumPayload else { throw RemoteError.protocolViolation("消息过大") }
-        var frame = Data(capacity: payload.count + 5)
-        frame.append(kind)
-        Self.append(UInt32(payload.count), to: &frame)
-        frame.append(payload)
+        let length = UInt32(payload.count)
+        let header = Data([
+            kind,
+            UInt8(length >> 24 & 0xFF),
+            UInt8(length >> 16 & 0xFF),
+            UInt8(length >> 8 & 0xFF),
+            UInt8(length & 0xFF),
+        ])
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            connection.send(content: frame, completion: .contentProcessed { error in
-                if let error { continuation.resume(throwing: RemoteError.connectionFailed(Self.describe(error))) }
-                else { continuation.resume() }
-            })
+            if payload.isEmpty {
+                connection.send(content: header, completion: .contentProcessed { error in
+                    if let error { continuation.resume(throwing: RemoteError.connectionFailed(Self.describe(error))) }
+                    else { continuation.resume() }
+                })
+            } else {
+                connection.batch {
+                    connection.send(content: header, completion: .idempotent)
+                    connection.send(content: payload, completion: .contentProcessed { error in
+                        if let error { continuation.resume(throwing: RemoteError.connectionFailed(Self.describe(error))) }
+                        else { continuation.resume() }
+                    })
+                }
+            }
         }
     }
 
@@ -139,20 +159,59 @@ public final class RemoteMessageConnection: @unchecked Sendable {
     }
 
     private func read(exactly count: Int) async throws -> Data {
-        var data = Data(capacity: count)
-        while data.count < count {
-            let needed = count - data.count
-            let chunk: Data = try await withCheckedThrowingContinuation { continuation in
-                connection.receive(minimumIncompleteLength: 1, maximumLength: min(needed, 1 << 20)) { content, _, complete, error in
-                    if let error { continuation.resume(throwing: RemoteError.connectionFailed(Self.describe(error))) }
-                    else if let content, !content.isEmpty { continuation.resume(returning: content) }
-                    else if complete { continuation.resume(throwing: RemoteError.closed) }
-                    else { continuation.resume(returning: Data()) }
+        guard count > 0 else { return Data() }
+        if !buffered {
+            var data = Data(capacity: count)
+            while data.count < count {
+                let needed = count - data.count
+                let chunk = try await receiveChunk(minimum: 1, maximum: min(needed, 1 << 20))
+                data.append(chunk)
+            }
+            return data
+        }
+        while readBuffer.count - readOffset < count {
+            if readOffset > 0 {
+                if readOffset == readBuffer.count {
+                    readBuffer.removeAll(keepingCapacity: readBuffer.count <= 512 << 10)
+                    readOffset = 0
+                } else if readOffset >= 65536 {
+                    readBuffer.removeSubrange(..<readOffset)
+                    readOffset = 0
                 }
             }
-            data.append(chunk)
+            let missing = count - (readBuffer.count - readOffset)
+            let chunk = try await receiveChunk(minimum: min(missing, 65536), maximum: max(missing, 262144))
+            if !chunk.isEmpty {
+                readBuffer.append(chunk)
+            }
         }
-        return data
+        let start = readBuffer.startIndex + readOffset
+        let end = start + count
+        readOffset += count
+        if readOffset == readBuffer.count {
+            if start == readBuffer.startIndex {
+                let result = readBuffer
+                readBuffer = Data()
+                readOffset = 0
+                return result
+            }
+            let result = Data(readBuffer[start..<end])
+            readBuffer.removeAll(keepingCapacity: readBuffer.count <= 512 << 10)
+            readOffset = 0
+            return result
+        }
+        return Data(readBuffer[start..<end])
+    }
+
+    private func receiveChunk(minimum: Int, maximum: Int) async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
+            connection.receive(minimumIncompleteLength: max(1, minimum), maximumLength: max(1, maximum)) { content, _, complete, error in
+                if let error { continuation.resume(throwing: RemoteError.connectionFailed(Self.describe(error))) }
+                else if let content, !content.isEmpty { continuation.resume(returning: content) }
+                else if complete { continuation.resume(throwing: RemoteError.closed) }
+                else { continuation.resume(returning: Data()) }
+            }
+        }
     }
 
     static func append(_ value: UInt32, to data: inout Data) {

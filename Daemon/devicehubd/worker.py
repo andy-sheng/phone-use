@@ -30,7 +30,7 @@ from devicehubd.ios_orientation import InterfaceOrientation
 from devicehubd.app_install import install_ipa, package_file
 from devicehubd.ios_ui import IOSUI, selector_from
 from devicehubd.keyboard import preview_keys
-from devicehubd.ios_keyboard import paste_text, stage_pasteboard, text_keys, type_keys
+from devicehubd.ios_keyboard import paste_text, read_pasteboard, stage_pasteboard, text_keys, type_keys
 from devicehubd.lifetime import WORKER_EXIT_DEADLINE, exit_after
 from devicehubd.network_condition import NetworkCondition
 from devicehubd.protocol import RpcError
@@ -458,6 +458,10 @@ class Worker:
                 result = {}
             elif method in {"describeUI", "activateUI", "typeText", "keyboardInput"}:
                 result = await self.ui_command(method, params)
+            elif method == "readPasteboard":
+                # Never mid-way through text input staging its own pasteboard contents.
+                async with self._audit_lock:
+                    result = {"text": await read_pasteboard(self.rsd)}
             elif method == "accessibilitySettings":
                 result = {"settings": await self.accessibility_settings()}
             elif method == "setAccessibilitySetting":

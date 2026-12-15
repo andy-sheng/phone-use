@@ -9,7 +9,10 @@ struct PasscodeKeypad {
     var progress: PasscodeDotRow? = nil
 
     static func read(_ image: CGImage) throws -> Self? {
-        let progress = PasscodeDotRow.read(image)
+        try read(image, progress: PasscodeDotRow.read(image))
+    }
+
+    static func read(_ image: CGImage, progress: PasscodeDotRow?) throws -> Self? {
         func detect(_ frame: CGImage) throws -> Self? {
             try parse(text.recognize(frame), progress: progress) { candidate, dx, dy in
                 hasZeroGlyph(image, at: candidate, column: dx, row: dy)
@@ -28,6 +31,21 @@ struct PasscodeKeypad {
     // Vision chooses its recognition model from the leading language. The Chinese model
     // also reads Latin labels; the English model can turn 输入密码 and 取消 into gibberish.
     private static let text = TextRecognition(languages: ["zh-Hans", "zh-Hant", "en-US"], minimumTextHeight: 0.008)
+
+    /// Loads Vision's text models once per process. When their compiled files are missing, as on
+    /// the first use by a new app build or after macOS purged them, this compiles them for about
+    /// 15 seconds. Unlocking waits for it before it starts timing the passcode prompt.
+    @discardableResult
+    static func prepareTextModels() -> Task<Void, Never> { textModels }
+
+    private static let textModels = Task.detached(priority: .userInitiated) {
+        // A blank frame loads the text detector and the recognizer alike.
+        guard let context = CGContext(data: nil, width: 390, height: 844, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let frame = context.makeImage() else { return }
+        _ = try? text.recognize(frame)
+    }
 
     // Vision sometimes drops an isolated 0. Inspect its actual glyph below the validated
     // 1–9 grid: a tall oval with one centred hole. Reject empty space or a round key border.
@@ -122,6 +140,10 @@ struct PasscodeKeypad {
         return Self(keys: keys, isEmpty: cancel)
     }
 
+    /// Passcode verification and the keybag unlock finish well within this after the last digit.
+    static let verificationPolls = 20
+    static let verificationInterval = Duration.milliseconds(250)
+
     static func unlock(isLocked: () async throws -> Bool,
                        locate: () async throws -> Self?,
                        takePIN: @Sendable () async throws -> String?,
@@ -146,8 +168,8 @@ struct PasscodeKeypad {
                 if index > 0 { try await Task.sleep(for: .milliseconds(25)) }
                 try await tap(point)
             }
-            for _ in 0..<6 {
-                try await Task.sleep(for: .milliseconds(300))
+            for _ in 0..<verificationPolls {
+                try await Task.sleep(for: verificationInterval)
                 if (try? await isLocked()) == false { return .unlocked }
             }
         } catch {

@@ -9,7 +9,7 @@ protocol ScrcpyVideoTransport: AnyObject, Sendable {
     func close()
 }
 
-private final class ScrcpyByteStream: ScrcpyVideoTransport, @unchecked Sendable {
+final class ScrcpyByteStream: ScrcpyVideoTransport, @unchecked Sendable {
     private let stream: ByteStream
     init(port: UInt16) { stream = ByteStream(port: port) }
     func open() async throws { try await stream.open() }
@@ -37,6 +37,15 @@ final class AndroidScrcpyScreenStream: ScreenStream {
     private let frameCapture = ScreenFrameCapture()
     func copyFrame() -> CGImage? { frameCapture.copyFrame() }
     func copyPixelBuffer() -> CVPixelBuffer? { frameCapture.copyPixelBuffer() }
+    nonisolated func copyLatestFrameSource() -> VideoFrameSource? {
+        frameCapture.copyPixelBuffer().map { .pixels($0) }
+    }
+    nonisolated func addNewFrameObserver(_ handler: @escaping @Sendable () -> Void) -> UUID? {
+        frameCapture.addObserver(handler)
+    }
+    nonisolated func removeNewFrameObserver(_ token: UUID) {
+        frameCapture.removeObserver(token)
+    }
 
     private let display: DisplayInfo
     private let startEndpoint: StartEndpoint
