@@ -186,7 +186,8 @@ struct DevicePane: View {
     @Binding var keyboard: Bool
     @Binding var videoSize: CGSize
 
-    private var hasPicture: Bool { screen.isOpen && videoSize != .zero }
+    /// A picture to show: none yet, or an out-of-date one while the display is off, leaves the status.
+    private var hasPicture: Bool { screen.isOpen && videoSize != .zero && !connection.isDisplayOff(screen.deviceID) }
 
     var body: some View {
         ZStack {
@@ -222,6 +223,9 @@ struct DevicePane: View {
                     .accessibilityHidden(true)
             }
         }
+        .overlay(alignment: .topTrailing) {
+            if hasPicture && connection.isLocked(screen.deviceID) { LockedBadge(compact: true).padding(6) }
+        }
         .overlay(alignment: .bottomLeading) {
             if hasPicture, let occupant = connection.occupant(of: screen.deviceID) {
                 // Leaves the pane's picture to touches.
@@ -243,7 +247,8 @@ struct DevicePane: View {
     }
 }
 
-/// A pane's state before its picture arrives: opening, or closed with a way to open it again.
+/// A pane's state while it has no picture to show: opening, the device's display off with a way
+/// to wake it, or closed with a way to open it again.
 private struct PaneStatus: View {
     @ObservedObject var connection: MacConnection
     let screen: MacConnection.Screen
@@ -260,6 +265,17 @@ private struct PaneStatus: View {
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                 }
+            } else if screen.isOpen && connection.isDisplayOff(screen.deviceID) {
+                Image(systemName: connection.isLocked(screen.deviceID) ? "lock.fill" : "moon.fill")
+                    .font(compact ? .callout : .title3).foregroundStyle(MobileTheme.accent)
+                if !compact {
+                    Text("屏幕已关闭").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    if screen.capabilities?.wake == true {
+                        Button("唤醒屏幕") { connection.wake(screen.deviceID) }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    }
+                }
             } else {
                 ProgressView().controlSize(compact ? .small : .regular).tint(MobileTheme.accent)
                 if !compact {
@@ -269,6 +285,35 @@ private struct PaneStatus: View {
         }
         .multilineTextAlignment(.center)
         .padding(compact ? 4 : 8)
+    }
+}
+
+/// Says a device's lock screen is up, over its picture, as the Mac's preview does.
+struct LockedBadge: View {
+    /// Only the lock, for a pane among several.
+    var compact = false
+
+    var body: some View {
+        Group {
+            if compact {
+                Image(systemName: "lock.fill")
+                    .font(.caption2.weight(.semibold))
+                    .padding(6)
+                    .background(.black.opacity(0.55), in: Circle())
+            } else {
+                Label("设备已锁定", systemImage: "lock.fill")
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.black.opacity(0.78), in: Capsule())
+                    .overlay { Capsule().strokeBorder(.white.opacity(0.28), lineWidth: 1) }
+            }
+        }
+        .foregroundStyle(.white)
+        // Leaves the picture to touches.
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("设备已锁定")
     }
 }
 
@@ -398,7 +443,8 @@ private struct StagePreview: View {
     let screen: MacConnection.Screen
     @State private var videoSize = CGSize.zero
 
-    private var hasPicture: Bool { screen.isOpen && videoSize != .zero }
+    /// A picture to show: none yet, or an out-of-date one while the display is off, leaves the status.
+    private var hasPicture: Bool { screen.isOpen && videoSize != .zero && !connection.isDisplayOff(screen.deviceID) }
 
     var body: some View {
         ZStack {
@@ -411,6 +457,7 @@ private struct StagePreview: View {
         }
         .overlay(alignment: .bottom) {
             HStack(spacing: 3) {
+                if connection.isLocked(screen.deviceID) { Image(systemName: "lock.fill") }
                 if connection.audioDeviceID == screen.deviceID { Image(systemName: "speaker.wave.2.fill") }
                 if connection.occupant(of: screen.deviceID) != nil { Image(systemName: "sparkles") }
                 Text(screen.name).lineLimit(1)

@@ -42,6 +42,7 @@ struct MCPCommand {
         case startRecording, stopRecording(UUID)
         case webPreview(UInt16)
         case webInspector(DaemonClient.WebInspectorRequest)
+        case accessibility(MCPAccessibilityCommand)
         case describeUI(json: Bool)
         case activate(UISelector)
         case typeText(String, UISelector?)
@@ -227,6 +228,9 @@ struct MCPCommand {
             }
             action = .stopRecording(id)
         case "screenshot": action = .screenshot
+        case "inspect_accessibility", "audit_accessibility", "navigate_accessibility",
+             "voiceover_accessibility", "run_accessibility_regression":
+            action = .accessibility(try MCPAccessibilityCommand(name, arguments))
         case "describe_ui":
             let format = try Self.string(arguments, "format", optional: true) ?? "outline"
             guard ["outline", "json"].contains(format) else { throw ToolFailure(message: "'format' must be outline or json.") }

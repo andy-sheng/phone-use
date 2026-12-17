@@ -173,6 +173,14 @@ A held touch can only be moved or lifted by the session that pressed it, so clos
 preview, or a rejected preview gesture, never lifts a finger held by another session. Rotation
 and worker shutdown still release input unconditionally.
 
+Screenshots and coordinate-bearing input also carry the session's `geometryID`, which the
+worker issued. A worker stops when its phone drops off ADB, and the next command for the phone
+starts a new one, which rejects tokens it never issued with `sessionExpired` (a token from its
+own earlier geometry stays `displayChanged`). `DeviceHub` therefore reuses a cached Android
+session only while the device lists `session: open` and the daemon has not reported it expired;
+otherwise it closes that session and opens a new one, so reconnecting from MCP, the CLI or the
+preview gets working geometry.
+
 Coordinate-bearing input checks the live default-display viewport from `dumpsys input`
 instead of taking a screenshot before each touch sample. Some phones take over a second
 to capture a frame, which delays clicks and turns continuous drags into long presses.
@@ -268,6 +276,23 @@ nothing was sent, and the app then types US-keyboard text as HID keys. Partial i
 Android has no element targeting. Its `typeText` sends `SET_CLIPBOARD` and `GET_CLIPBOARD` on the
 worker's scrcpy control socket, pastes with `KEYCODE_PASTE` only after the clipboard reads back
 unchanged, then presses trailing Enter or Tab. The MCP contract and compatibility details are in [MCP.md](MCP.md).
+
+Explicit physical iOS accessibility tests use `ios_accessibility.py` and the same per-device
+audit lock with a separate channel isolated from the persistent settings channel.
+`inspectAccessibility` walks inspector focus in either direction (which may scroll the screen) and
+reads selected attributes while redacting secure fields. `auditAccessibility` checks device support
+before requesting native tests and enriches each issue with Apple classification titles, detailed
+descriptions, fix suggestions, parsed numeric frames, and WCAG contrast ratios, with optional
+annotated screenshots rendered in Swift via `AccessibilityAnnotation`.
+`AccessibilityInspectorSession` backs `navigateAccessibility` (persistent `first`/`last`/`next`/
+`previous`/`current`/`stop` focus stepping, coordinate point inspection via
+`deviceFetchElementAtNormalizedDeviceCoordinate:` + `deviceInspectorFocusOnElement:`, native visual
+highlights, and developer-app `perform_action` with notification capture) and
+`observeAccessibilityEvents` (focus/spoken/announcement capture around real VoiceOver HID gestures),
+with idle auto-cleanup and automatic teardown before `describeUI`/`auditAccessibility`.
+`run_accessibility_regression` orchestrates multi-setting accessibility sweeps via `DeviceSettings`
+and always restores modified baseline settings on completion or error. Neither is used by preview
+polling or selectors.
 
 Release builds keep library validation; both frameworks are signed by Apple (`anchor apple`).
 Offline tests cover discovery parsing, supervisor routing and input mapping;

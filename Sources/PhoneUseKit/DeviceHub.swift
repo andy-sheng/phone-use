@@ -7,6 +7,11 @@ public actor DeviceHub {
     private var client: DaemonClient?
     private var sessions: [String: DeviceSession] = [:]
 
+    /// Tests pass a client connected to a stand-in daemon.
+    init(daemon client: DaemonClient? = nil) {
+        self.client = client
+    }
+
     public func daemon() async throws -> DaemonClient {
         if let client, await client.isConnected {
             return client
@@ -57,11 +62,35 @@ public actor DeviceHub {
         return (try? await device.physicalLockStatus().state) ?? .unknown
     }
 
+    /// The lock screen and whether the display is on, for viewers that cover a stale picture
+    /// while the display is off. Android reads both at once; other devices report the lock only.
+    public func screenState(for device: DeviceSummary) async -> DeviceScreenState {
+        guard device.isReady else { return DeviceScreenState(lock: .unknown) }
+        guard device.isAndroid else { return DeviceScreenState(lock: await screenLockState(for: device)) }
+        guard let state = try? await daemon().androidScreenState(device.udid) else { return DeviceScreenState(lock: .unknown) }
+        return DeviceScreenState(lock: state.locked ? .locked : .unlocked, displayOn: state.displayOn)
+    }
+
+    /// The screen state when it is cheap enough to read every second: Android with one quick ADB
+    /// call, other devices only while their session is open, which reads the lock without
+    /// launching a tool. `nil` otherwise, or when nothing could be read.
+    public func frequentScreenState(for device: DeviceSummary) async -> DeviceScreenState? {
+        guard device.isReady, device.isAndroid || sessions[device.udid] != nil else { return nil }
+        let state = await screenState(for: device)
+        return state.lock == .unknown && state.displayOn == nil ? nil : state
+    }
+
     /// Resolves `query` against UDID or name; `nil` picks the first ready device.
     public func session(for query: String? = nil) async throws -> DeviceSession {
         let device = try await resolve(query)
         if let session = sessions[device.udid] {
-            return session
+            guard session.hasOutlivedWorker(listedAs: device) else { return session }
+            // Reusing it would fail every screenshot and touch, and reconnecting would hand it back.
+            Diagnostics.record("device.session.expired", ["device": Diagnostics.deviceID(device.udid),
+                                                          "session": device.session])
+            if sessions[device.udid] === session { sessions[device.udid] = nil }
+            await session.close()
+            if let replacement = sessions[device.udid] { return replacement }
         }
         guard device.isReady else {
             throw DeviceHubError.deviceNotReady("\(device.name) is not ready (\(device.state.rawValue))")

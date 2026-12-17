@@ -172,6 +172,9 @@ final class VideoSurfaceView: UIView, UIKeyInput, VideoSink, @unchecked Sendable
         addGestureRecognizer(scroll)
         let secondary = UITapGestureRecognizer(target: self, action: #selector(secondaryClicked))
         secondary.buttonMaskRequired = .secondary
+        // The button mask says nothing about a finger, so a finger's tap would also count as a
+        // secondary click and send Back after every tap.
+        secondary.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
         addGestureRecognizer(secondary)
     }
 

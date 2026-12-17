@@ -34,6 +34,8 @@ final class AndroidScrcpyScreenStream: ScreenStream {
     }
     var layer: CALayer { displayLayer }
     private(set) var hasDecodedFrame = false
+    /// Started on a sleeping display, which sends its first frame once it wakes.
+    var awaitsDisplayWake: Bool { started && displaySleeping && !hasDecodedFrame }
     private let frameCapture = ScreenFrameCapture()
     func copyFrame() -> CGImage? { frameCapture.copyFrame() }
     func copyPixelBuffer() -> CVPixelBuffer? { frameCapture.copyPixelBuffer() }
@@ -61,6 +63,10 @@ final class AndroidScrcpyScreenStream: ScreenStream {
     private var healthTask: Task<Void, Never>?
     private var failure: String?
     private var started = false
+    /// The relay is connected and scrcpy announced a valid video size.
+    private var isConnected = false
+    /// The daemon found the display asleep once the stream connected.
+    private var displaySleeping = false
 
     convenience init(session: DeviceSession) {
         self.init(display: session.display, startEndpoint: { try await session.startAndroidVideo() },
@@ -88,6 +94,8 @@ final class AndroidScrcpyScreenStream: ScreenStream {
         failure = nil
         started = false
         hasDecodedFrame = false
+        isConnected = false
+        displaySleeping = false
         // A new layer cannot accidentally report readiness from the previous generation.
         displayLayer = AVSampleBufferDisplayLayer()
         displayLayer.videoGravity = .resizeAspect
@@ -114,6 +122,7 @@ final class AndroidScrcpyScreenStream: ScreenStream {
                     return
                 }
                 stream.token = endpoint.token
+                stream.displaySleeping = endpoint.displayOn == false
                 let transport = stream.transportFactory(endpoint.port)
                 stream.transport = transport
                 try await transport.open()
@@ -140,6 +149,7 @@ final class AndroidScrcpyScreenStream: ScreenStream {
             do {
                 let metadata = try ScrcpyVideoMetadata(await transport.read(exactly: 12))
                 try AndroidVideoGeometry.validate(width: metadata.width, height: metadata.height, display: display)
+                await owner.value?.connected(generation: id)
                 var decoder = H264SampleBuilder(display: display)
                 var verifyNextFrame = true
                 var publishedFirstFrame = false
@@ -180,6 +190,10 @@ final class AndroidScrcpyScreenStream: ScreenStream {
         }
     }
 
+    private func connected(generation id: UUID) {
+        if generation == id { isConnected = true }
+    }
+
     private func firstFrameDecoded(generation id: UUID) {
         if generation == id { hasDecodedFrame = true }
     }
@@ -199,6 +213,9 @@ final class AndroidScrcpyScreenStream: ScreenStream {
                 throw ScrcpyVideoError.decoder(renderer.error?.localizedDescription ?? "first frame could not be decoded")
             }
             if hasDecodedFrame { return }
+            // A sleeping display sends nothing until it wakes. The connected stream shows it then,
+            // instead of timing out and leaving the device on screenshots.
+            if isConnected && displaySleeping { return }
             try await Task.sleep(for: .milliseconds(20))
         }
         throw DeviceHubError.timeout("waiting for the first decoded Android video frame")
@@ -208,6 +225,8 @@ final class AndroidScrcpyScreenStream: ScreenStream {
         frameCapture.reset()
         generation = nil
         started = false
+        isConnected = false
+        displaySleeping = false
         connectionTask?.cancel()
         connectionTask = nil
         readTask?.cancel()

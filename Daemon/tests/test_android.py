@@ -310,6 +310,21 @@ class DeviceTests(unittest.TestCase):
         self.device.command({**tap, "geometryID": display["geometryID"]})
         self.assertEqual(self.driver.calls[-2:], [("down", 1800, 270), ("up",)])
 
+    def test_session_opened_with_an_earlier_worker_is_expired_rather_than_rotated(self):
+        # The device dropped off ADB, the worker exited and a new one started for the same phone.
+        # A cached client session still carries the old worker's token; it must reopen, and must be
+        # told so rather than that the display turned.
+        stale = "geometry-from-an-earlier-worker"
+        for command in [{"action": "tap", "x": "0.5", "y": "0.5", "geometryID": stale},
+                        {"action": "screenshot", "geometryID": stale},
+                        {"action": "touch", "phase": "began", "x": "0.5", "y": "0.5", "geometryID": stale}]:
+            with self.assertRaises(RpcError) as raised:
+                self.device.command(command)
+            self.assertEqual(raised.exception.code, "sessionExpired")
+        self.assertFalse(any(call[0] == "down" for call in self.driver.calls))
+        self.device.command({"action": "tap", "x": "0.5", "y": "0.5", "geometryID": self.device.geometry_id})
+        self.assertEqual(self.driver.calls[-2:], [("down", 540, 1200), ("up",)])
+
     def test_rotation_during_drag_releases_without_moving(self):
         self.device.command({"action": "touch", "phase": "began", "x": "0", "y": "0"})
         self.geometry_reader.return_value = DisplayGeometry(2400, 1080, 1)
@@ -369,7 +384,7 @@ class DeviceTests(unittest.TestCase):
         self.assertEqual(self.driver.calls, [])
 
     def test_buttons_launch_and_command_injection_rejected(self):
-        for button, key in [("home", 3), ("back", 4), ("app_switch", 187), ("lock", 26)]:
+        for button, key in [("home", 3), ("back", 4), ("app_switch", 187), ("lock", 26), ("wake", 224)]:
             self.device.command({"action": "press", "button": button})
             self.assertEqual(self.driver.calls[-2:], [("key_down", key), ("key_up", key)])
         self.device.command({"action": "launch", "bundleID": "com.example.app/.MainActivity"})
@@ -589,10 +604,14 @@ class SupervisorTests(unittest.IsolatedAsyncioTestCase):
         result = await self.supervisor.dispatch("androidLockState", {"udid": record.udid}, None)
         self.assertEqual(result, {"locked": True})
         command.assert_awaited_once_with("-s", "serial", "shell", "dumpsys", "window", "policy", timeout=3)
+        # The same dump says whether the display is on, when the release prints it.
+        command.return_value = "KeyguardServiceDelegate\n  showing=true\n  screenState=SCREEN_STATE_OFF\n"
+        result = await self.supervisor.dispatch("androidLockState", {"udid": record.udid}, None)
+        self.assertEqual(result, {"locked": True, "displayOn": False})
         record.adb_state = "unauthorized"
         with self.assertRaises(RpcError):
             await self.supervisor.dispatch("androidLockState", {"udid": record.udid}, None)
-        self.assertEqual(command.await_count, 1)
+        self.assertEqual(command.await_count, 2)
         self.supervisor._worker.assert_not_awaited()
 
     async def test_mixed_discovery_authorization_change_and_disconnect(self):

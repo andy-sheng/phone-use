@@ -23,6 +23,23 @@ class UnlockTests(unittest.TestCase):
             with self.assertRaises(RpcError):
                 android_unlock.parse_keyguard(missing)
 
+    def test_display_state_comes_from_the_keyguard_dump(self):
+        dump = ("DisplayPolicy\n  KeyguardServiceDelegate\n    showing=true\n    deviceHasKeyguard=true\n"
+                "    screenState={}\n    interactiveState={}\n")
+        for interactive, on in [("INTERACTIVE_STATE_AWAKE", True), ("INTERACTIVE_STATE_WAKING", True),
+                                ("INTERACTIVE_STATE_SLEEP", False), ("INTERACTIVE_STATE_GOING_TO_SLEEP", False),
+                                ("2", True), ("0", False)]:
+            self.assertIs(android_unlock.parse_screen_on(dump.format("SCREEN_STATE_ON", interactive)), on, interactive)
+        # A dozing ZTE phone left its screen state at TURNING_ON; the interactive state said SLEEP.
+        self.assertIs(android_unlock.parse_screen_on(dump.format("SCREEN_STATE_TURNING_ON", "INTERACTIVE_STATE_SLEEP")), False)
+        # Without an interactive state, the screen state decides.
+        only_screen = "KeyguardServiceDelegate\n  showing=false\n  screenState={}\n"
+        for state, on in [("SCREEN_STATE_ON", True), ("SCREEN_STATE_TURNING_ON", True),
+                          ("SCREEN_STATE_OFF", False), ("SCREEN_STATE_TURNING_OFF", False)]:
+            self.assertIs(android_unlock.parse_screen_on(only_screen.format(state)), on, state)
+        for unknown in ["", only_screen.format("SCREEN_STATE_SOMETHING"), "  interactiveState=INTERACTIVE_STATE_AWAKE\n"]:
+            self.assertIsNone(android_unlock.parse_screen_on(unknown))
+
     def keypad(self, text=""):
         keys = "".join(f'<node package="com.android.systemui" enabled="true" resource-id="com.android.systemui:id/key{i}" '
                        f'content-desc="{9 - i}" bounds="[{i * 8},0][{i * 8 + 8},8]"/>' for i in range(10))

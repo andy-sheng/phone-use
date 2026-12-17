@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import logging
 import os
+import re
 import secrets
 import socket
 import struct
@@ -48,6 +49,11 @@ AUDIO_SERVER_OPTIONS = (
     "send_codec_meta=true", "send_frame_meta=true", "power_on=false",
     "clipboard_autosync=false", "cleanup=false", "log_level=warn",
 )
+# One line of the power service: Awake or Dreaming draw frames; Asleep and Dozing draw none, or
+# an odd one when the system lights the display briefly. grep reads the whole dump: stopping at
+# the first match makes dumpsys report a broken pipe.
+WAKEFULNESS_COMMAND = "dumpsys power | grep mWakefulness="
+WAKEFULNESS_TIMEOUT = 2
 # scrcpy's codec ID for AAC, and the IDs it sends instead when audio is off or failed.
 AUDIO_CODEC_AAC = b"\0aac"
 AUDIO_DISABLED = b"\0\0\0\0"
@@ -91,6 +97,14 @@ def validate_audio_metadata(data: bytes) -> None:
         raise RpcError("androidAudioUnavailable", "The device could not capture its sound; unlock it and try again")
     if data != AUDIO_CODEC_AAC:
         raise RpcError("androidVideoProtocol", "scrcpy did not negotiate AAC audio")
+
+
+def parse_display_on(output: bytes) -> bool | None:
+    """Whether the default display is on, from the power service; None when unknown."""
+    match = re.search(rb"\bmWakefulness=(\w+)", output)
+    if match is None:
+        return None
+    return {b"Awake": True, b"Dreaming": True, b"Asleep": False, b"Dozing": False}.get(match[1])
 
 
 def packet_size(header: bytes) -> int:
@@ -198,10 +212,23 @@ class AndroidVideoSession:
         self._task(self._read_logs(pid_ready))
         await asyncio.wait_for(pid_ready, 3)
         await self._connect()
+        # scrcpy captures nothing while the display sleeps, so its first frame waits until the
+        # display wakes. Saying so lets the consumer start without one instead of giving up.
+        display_on = await self._display_on() if self.media == "video" else None
         self.listener = await asyncio.start_server(self._accept, "127.0.0.1", 0, limit=128, backlog=1)
         self._task(self._expire())
         self._task(self._watch_process())
-        return {"port": self.listener.sockets[0].getsockname()[1], "token": self.token}
+        result = {"port": self.listener.sockets[0].getsockname()[1], "token": self.token}
+        if display_on is not None:
+            result["displayOn"] = display_on
+        return result
+
+    async def _display_on(self) -> bool | None:
+        try:
+            return parse_display_on(await self._adb("shell", WAKEFULNESS_COMMAND, timeout=WAKEFULNESS_TIMEOUT))
+        except (RpcError, OSError, TimeoutError):
+            # Unknown: the consumer waits for the first frame as before.
+            return None
 
     async def _read_logs(self, pid_ready) -> None:
         pending = bytearray()

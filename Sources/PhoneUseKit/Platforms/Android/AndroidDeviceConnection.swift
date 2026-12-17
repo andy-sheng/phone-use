@@ -21,6 +21,10 @@ actor AndroidDeviceConnection: DeviceConnection {
 
     private let geometry: OSAllocatedUnfairLock<DisplayInfo>
     nonisolated var display: DisplayInfo { geometry.withLock { $0 } }
+    private let expired: OSAllocatedUnfairLock<Bool>
+    /// The daemon's worker for this device has been replaced since this session opened, so it
+    /// rejects this session's screenshots and coordinates. Only a newly opened session works.
+    nonisolated var isExpired: Bool { expired.withLock { $0 } }
     private var ownsRotation = false
     private var rotating = false
     private let owner: String
@@ -35,7 +39,16 @@ actor AndroidDeviceConnection: DeviceConnection {
         }
         self.geometry = OSAllocatedUnfairLock(initialState: display)
         self.owner = owner
-        self.request = request
+        let expired = OSAllocatedUnfairLock(initialState: false)
+        self.expired = expired
+        self.request = { action, params in
+            do {
+                return try await request(action, params)
+            } catch DeviceHubError.daemon(let code, let message) where code == "sessionExpired" {
+                expired.withLock { $0 = true }
+                throw DeviceHubError.daemon(code: code, message: message)
+            }
+        }
     }
 
     private struct GeometryReply: Decodable { let display: DisplayInfo }
@@ -115,6 +128,12 @@ actor AndroidDeviceConnection: DeviceConnection {
         var params = ["button": button.rawValue]
         if let duration { params["durationMs"] = try Self.milliseconds(duration) }
         _ = try await request("press", params)
+    }
+
+    /// KEYCODE_WAKEUP: turns a sleeping display on and does nothing to one that is on.
+    func wake() async throws {
+        try requireOpen()
+        _ = try await request("press", ["button": "wake"])
     }
 
     /// The worker pastes the text through the device clipboard after reading it back, then presses

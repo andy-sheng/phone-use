@@ -386,8 +386,8 @@ public final class ScreenModel: ObservableObject {
 
     @discardableResult
     func refreshLockState(for device: DeviceSummary,
-                          readState: (DeviceSummary) async -> DeviceLockStatus.State = {
-                              await DeviceHub.shared.screenLockState(for: $0)
+                          readState: (DeviceSummary) async -> DeviceScreenState = {
+                              await DeviceHub.shared.screenState(for: $0)
                           }) async -> DeviceLockStatus.State {
         guard lockDeviceID == device.id, !Task.isCancelled else { return .unknown }
         lockReadGeneration += 1
@@ -397,8 +397,18 @@ public final class ScreenModel: ObservableObject {
         // A toolbar action can start a newer read while the periodic read is in flight.
         guard read > lastPublishedLockRead else { return lockState }
         lastPublishedLockRead = read
-        if lockState != state { lockState = state }
-        return state
+        if lockState != state.lock { lockState = state.lock }
+        if state.displayOn == false { displayTurnedOff() }
+        return state.lock
+    }
+
+    /// Android says when its display is off, which its frames cannot: a still screen sends none
+    /// either. The cover stays until the next frame, once the display is on again.
+    private func displayTurnedOff() {
+        guard stream != nil, !isScreenOff else { return }
+        isScreenOff = true
+        framesPerSecond = nil
+        Diagnostics.record("preview.screen.off", ["lock": lockState.rawValue, "display": "off"])
     }
 
     private func attach(_ stream: any ScreenStream) {
@@ -417,6 +427,11 @@ public final class ScreenModel: ObservableObject {
                     self?.checkFrames()
                 }
             }
+        }
+        if stream.awaitsDisplayWake {
+            // Connected to a sleeping display: its first frame, once it wakes, lifts the cover.
+            isScreenOff = true
+            Diagnostics.record("preview.screen.off", ["lock": lockState.rawValue, "start": "true"])
         }
     }
 
@@ -554,6 +569,18 @@ public final class ScreenModel: ObservableObject {
         Task {
             do {
                 try await session.press(button)
+            } catch {
+                show("\(error)")
+            }
+        }
+    }
+
+    /// Turns a sleeping display on without unlocking it.
+    func wakeScreen() {
+        guard let session else { return }
+        Task {
+            do {
+                try await session.wakeScreen()
             } catch {
                 show("\(error)")
             }

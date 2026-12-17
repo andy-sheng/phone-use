@@ -105,15 +105,58 @@ final class AndroidVideoTests: XCTestCase {
     }
 
     func testStalledFirstFrameTimesOutAndClosesTransport() async throws {
+        // An awake display, or one the daemon could not read, sends a frame at once; none is a failure.
+        for displayOn in [nil, true] as [Bool?] {
+            let transport = FakeVideoTransport(data: metadata())
+            let endpoints = EndpointRecorder()
+            let stream = AndroidScrcpyScreenStream(display: display, startupTimeout: .milliseconds(100),
+                startEndpoint: { AndroidVideoEndpoint(port: 12345, token: "stalled", displayOn: displayOn) },
+                stopEndpoint: { await endpoints.stop($0) }, transportFactory: { _ in transport })
+            do { try await stream.start(); XCTFail("A header without a decoded frame cannot start video") }
+            catch { XCTAssertTrue(String(describing: error).contains("first decoded")) }
+            try await waitUntil { await endpoints.tokens == ["stalled"] }
+            XCTAssertTrue(transport.isClosed)
+            XCTAssertFalse(stream.awaitsDisplayWake)
+        }
+    }
+
+    /// scrcpy sends nothing while the display sleeps and its first frame once it wakes, on the
+    /// same connection. Starting must not time out and leave the device on screenshots.
+    func testSleepingDisplayStartsWithoutAFrameAndShowsTheFirstOneWhenItWakes() async throws {
         let transport = FakeVideoTransport(data: metadata())
         let endpoints = EndpointRecorder()
         let stream = AndroidScrcpyScreenStream(display: display, startupTimeout: .milliseconds(100),
-            startEndpoint: { AndroidVideoEndpoint(port: 12345, token: "stalled") },
+            startEndpoint: { AndroidVideoEndpoint(port: 12345, token: "asleep", displayOn: false) },
             stopEndpoint: { await endpoints.stop($0) }, transportFactory: { _ in transport })
-        do { try await stream.start(); XCTFail("A header without a decoded frame cannot start video") }
-        catch { XCTAssertTrue(String(describing: error).contains("first decoded")) }
-        try await waitUntil { await endpoints.tokens == ["stalled"] }
-        XCTAssertTrue(transport.isClosed)
+        defer { stream.stop() }
+        try await stream.start()
+        XCTAssertTrue(stream.awaitsDisplayWake)
+        XCTAssertFalse(stream.hasDecodedFrame)
+        XCTAssertNil(stream.copyLatestFrameSource())
+        var errors: [String] = []
+        stream.onError = { errors.append($0) }
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertTrue(stream.awaitsDisplayWake, "a sleeping display can stay off past the startup timeout")
+        XCTAssertFalse(transport.isClosed)
+        let released = await endpoints.tokens
+        XCTAssertEqual(released, [], "the stream keeps its connection while it waits")
+
+        transport.feed(try framedVideo().dropFirst(12))
+        try await waitUntil { stream.hasDecodedFrame }
+        XCTAssertFalse(stream.awaitsDisplayWake)
+        XCTAssertNotNil(stream.copyLatestFrameSource())
+        XCTAssertEqual(errors, [])
+    }
+
+    func testSleepingDisplayStillNeedsAValidConnection() async throws {
+        let transport = FakeVideoTransport(data: Data("av01".utf8) + Data(repeating: 0, count: 8))
+        let endpoints = EndpointRecorder()
+        let stream = AndroidScrcpyScreenStream(display: display, startupTimeout: .milliseconds(300),
+            startEndpoint: { AndroidVideoEndpoint(port: 12345, token: "bad", displayOn: false) },
+            stopEndpoint: { await endpoints.stop($0) }, transportFactory: { _ in transport })
+        do { try await stream.start(); XCTFail("An invalid video header cannot start video") } catch {}
+        XCTAssertFalse(stream.awaitsDisplayWake)
+        try await waitUntil { await endpoints.tokens == ["bad"] }
     }
 
     func testFailureBeforeCallbackAttachmentIsDeliveredWhenViewAttaches() async throws {
@@ -254,7 +297,7 @@ private final class FakeVideoTransport: ScrcpyVideoTransport, @unchecked Sendabl
     private var buffer: Data
     private var closed = false
     private var output: [Data] = []
-    private var pending: CheckedContinuation<Data, Error>?
+    private var pending: (count: Int, continuation: CheckedContinuation<Data, Error>)?
     init(data: Data) { buffer = data }
     var writes: [Data] { lock.withLock { output } }
     var isClosed: Bool { lock.withLock { closed } }
@@ -267,12 +310,22 @@ private final class FakeVideoTransport: ScrcpyVideoTransport, @unchecked Sendabl
             else if buffer.count >= count {
                 let data = Data(buffer.prefix(count)); buffer.removeFirst(count)
                 lock.unlock(); continuation.resume(returning: data)
-            } else { pending = continuation; lock.unlock() }
+            } else { pending = (count, continuation); lock.unlock() }
         }
+    }
+    /// More bytes from the device, such as its first frame once the display wakes.
+    func feed(_ data: Data) {
+        lock.lock()
+        buffer.append(data)
+        guard let waiting = pending, buffer.count >= waiting.count else { lock.unlock(); return }
+        pending = nil
+        let read = Data(buffer.prefix(waiting.count)); buffer.removeFirst(waiting.count)
+        lock.unlock()
+        waiting.continuation.resume(returning: read)
     }
     func close() {
         lock.lock(); closed = true; let waiting = pending; pending = nil; lock.unlock()
-        waiting?.resume(throwing: DeviceHubError.connectionClosed)
+        waiting?.continuation.resume(throwing: DeviceHubError.connectionClosed)
     }
 }
 

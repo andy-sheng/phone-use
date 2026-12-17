@@ -363,7 +363,8 @@ private struct DeckCard: View {
 
     static let cornerRadius: CGFloat = 14
 
-    private var hasPicture: Bool { screen.isOpen && videoSize != .zero }
+    /// A picture to show: none yet, or an out-of-date one while the display is off, leaves the status.
+    private var hasPicture: Bool { screen.isOpen && videoSize != .zero && !connection.isDisplayOff(screen.deviceID) }
     private var onTop: Bool { depth == 0 }
 
     var body: some View {
@@ -407,6 +408,8 @@ private struct DeckCard: View {
                 Image(systemName: "rectangle.slash")
             } else if case .failed = connection.state {
                 Image(systemName: "wifi.slash")
+            } else if screen.isOpen && connection.isDisplayOff(screen.deviceID) {
+                Image(systemName: connection.isLocked(screen.deviceID) ? "lock.fill" : "moon.fill")
             } else {
                 ProgressView().controlSize(.small).tint(.white)
             }
@@ -417,6 +420,7 @@ private struct DeckCard: View {
 
     private var nameLabel: some View {
         HStack(spacing: 3) {
+            if connection.isLocked(screen.deviceID) { Image(systemName: "lock.fill") }
             if connection.audioDeviceID == screen.deviceID { Image(systemName: "speaker.wave.2.fill") }
             if connection.occupant(of: screen.deviceID) != nil { Image(systemName: "sparkles") }
             Text(screen.name).lineLimit(1)

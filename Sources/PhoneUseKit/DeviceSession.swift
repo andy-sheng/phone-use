@@ -61,6 +61,15 @@ public final class DeviceSession: @unchecked Sendable {
         await (connection as? IOSDeviceConnection)?.refreshDisplay() ?? false
     }
 
+    /// Android screenshots and coordinates carry a token from the daemon worker that opened this
+    /// session. When that worker exits, for example after the phone briefly drops off ADB, the next
+    /// command starts a replacement worker that rejects them all. Such a session must be opened
+    /// again instead of being reused. `device` is the daemon's current listing of this device.
+    func hasOutlivedWorker(listedAs device: DeviceSummary) -> Bool {
+        guard let android = connection as? AndroidDeviceConnection else { return false }
+        return android.isExpired || device.session != "open"
+    }
+
     public var canRotate: Bool {
         (connection as? SimulatorDeviceConnection)?.canRotate == true ||
             (connection as? IOSDeviceConnection)?.canRotate == true ||
@@ -248,6 +257,16 @@ public final class DeviceSession: @unchecked Sendable {
 
     public func press(_ button: HardwareButton, duration: Duration? = nil) async throws {
         try await connection.press(button, duration: duration)
+    }
+
+    /// Turns the display on without unlocking. Android takes KEYCODE_WAKEUP, which leaves a
+    /// display that is on as it is, because Home does not wake it; other devices wake with Home.
+    public func wakeScreen() async throws {
+        if let android = connection as? AndroidDeviceConnection {
+            try await android.wake()
+        } else {
+            try await press(.home)
+        }
     }
 
     public func screenshot() async throws -> CGImage {

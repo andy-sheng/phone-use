@@ -77,6 +77,14 @@ class ProtocolTests(unittest.TestCase):
             with self.subTest(size=size), self.assertRaises(RpcError):
                 video.packet_size(struct.pack(">QI", 0, size))
 
+    def test_display_state_from_the_power_service(self):
+        self.assertIs(video.parse_display_on(b"  mWakefulness=Awake\n"), True)
+        self.assertIs(video.parse_display_on(b"  mWakefulness=Dreaming\n"), True)
+        self.assertIs(video.parse_display_on(b"  mWakefulness=Dozing\n  mWakefulnessChanging=false\n"), False)
+        self.assertIs(video.parse_display_on(b"  mWakefulness=Asleep\n"), False)
+        self.assertIsNone(video.parse_display_on(b"  mWakefulness=Unknown\n"))
+        self.assertIsNone(video.parse_display_on(b"cmd: Can't find service: power\n"))
+
     def test_audio_metadata_accepts_only_aac_and_explains_missing_sound(self):
         video.validate_audio_metadata(b"\0aac")
         for value, code in ((b"\0\0\0\0", "androidAudioUnsupported"), (b"\0\0\0\1", "androidAudioUnavailable"),
@@ -126,9 +134,18 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.sessions.append(session)
         return session
 
-    async def start_session(self, *, metadata=META, media="video"):
+    async def start_session(self, *, metadata=META, media="video", power=b"", display_on=None):
         session = self.session(media)
-        session._adb.side_effect = lambda *args, **kwargs: b"12345\n" if args[0] == "forward" and args[1] == "tcp:0" else b""
+
+        def adb(*args, **kwargs):
+            if args[:2] == ("forward", "tcp:0"):
+                return b"12345\n"
+            if args == ("shell", video.WAKEFULNESS_COMMAND):
+                if isinstance(power, BaseException):
+                    raise power
+                return power
+            return b""
+        session._adb.side_effect = adb
         process = Process()
         upstream = asyncio.StreamReader()
         upstream.feed_data(b"\0" + metadata)
@@ -157,7 +174,10 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(video.asyncio, "open_connection", new=AsyncMock(return_value=(upstream, upstream_writer))), \
                 patch.object(video.asyncio, "start_server", new=AsyncMock(return_value=listener)) as listen:
             result = await session.start()
-        self.assertEqual(result, {"port": 23456, "token": session.token})
+        expected = {"port": 23456, "token": session.token}
+        if display_on is not None:
+            expected["displayOn"] = display_on
+        self.assertEqual(result, expected)
         self.assertEqual(session.metadata, metadata)
         self.assertEqual(session.remote_pid, 123)
         self.assertEqual(listen.call_args.args[1:3], ("127.0.0.1", 0))
@@ -183,6 +203,21 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         count = session._adb.await_count
         await session.close()
         self.assertEqual(session._adb.await_count, count)
+
+    async def test_start_says_whether_the_display_draws_frames(self):
+        # scrcpy sends no frame while the display sleeps; the consumer must not wait for one.
+        session, *_ = await self.start_session(power=b"  mWakefulness=Dozing\n", display_on=False)
+        self.assertIn(("shell", video.WAKEFULNESS_COMMAND), [call.args for call in session._adb.await_args_list])
+        await self.start_session(power=b"  mWakefulness=Awake\n", display_on=True)
+
+    async def test_unknown_display_state_leaves_the_start_as_it_was(self):
+        await self.start_session(power=RpcError("androidVideoFailed", "grep found nothing"))
+        await self.start_session(power=TimeoutError())
+        await self.start_session(power=b"  mWakefulness=Unknown\n")
+
+    async def test_audio_does_not_read_the_display(self):
+        session, *_ = await self.start_session(media="audio", metadata=b"\0aac", power=b"  mWakefulness=Dozing\n")
+        self.assertNotIn(("shell", video.WAKEFULNESS_COMMAND), [call.args for call in session._adb.await_args_list])
 
     async def test_invalid_metadata_never_publishes_relay_and_reaps_server(self):
         with self.assertRaises(RpcError):

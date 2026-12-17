@@ -23,10 +23,16 @@ public struct RemoteDevice: Codable, Equatable, Hashable, Identifiable, Sendable
     public let canStart: Bool
     /// The AI agent operating the device through the Mac, if any. Older Macs never send it.
     public let occupant: RemoteOccupant?
+    /// Whether the device's lock screen is up, while a client is connected; `nil` when the Mac
+    /// cannot tell. Older Macs never send it.
+    public let locked: Bool?
+    /// Whether the device's display is off, so the last picture it sent is out of date; `nil`
+    /// when the Mac cannot tell. Older Macs never send it.
+    public let screenOff: Bool?
 
     public init(id: String, name: String, platform: Platform, connection: String, state: String,
                 productType: String?, osVersion: String?, error: String?, canStart: Bool = false,
-                occupant: RemoteOccupant? = nil) {
+                occupant: RemoteOccupant? = nil, locked: Bool? = nil, screenOff: Bool? = nil) {
         self.id = id
         self.name = name
         self.platform = platform
@@ -37,6 +43,8 @@ public struct RemoteDevice: Codable, Equatable, Hashable, Identifiable, Sendable
         self.error = error
         self.canStart = canStart
         self.occupant = occupant
+        self.locked = locked
+        self.screenOff = screenOff
     }
 
     public init(from decoder: Decoder) throws {
@@ -51,6 +59,8 @@ public struct RemoteDevice: Codable, Equatable, Hashable, Identifiable, Sendable
         error = try values.decodeIfPresent(String.self, forKey: .error)
         canStart = try values.decodeIfPresent(Bool.self, forKey: .canStart) ?? false
         occupant = try values.decodeIfPresent(RemoteOccupant.self, forKey: .occupant)
+        locked = try values.decodeIfPresent(Bool.self, forKey: .locked)
+        screenOff = try values.decodeIfPresent(Bool.self, forKey: .screenOff)
     }
 
     public var isReady: Bool { state == "ready" }
@@ -117,15 +127,18 @@ public struct RemoteDeviceCapabilities: Codable, Equatable, Sendable {
     public let clipboard: Bool
     /// Whether the Mac can forward this device's sound with `audio`. Older Macs never send it.
     public let audio: Bool
+    /// Whether the Mac takes `wake` to turn this device's display on. Older Macs never send it.
+    public let wake: Bool
 
     public init(buttons: [String], canRotate: Bool, keyboard: Bool, keyboardUnavailableReason: String?,
-                clipboard: Bool = false, audio: Bool = false) {
+                clipboard: Bool = false, audio: Bool = false, wake: Bool = false) {
         self.buttons = buttons
         self.canRotate = canRotate
         self.keyboard = keyboard
         self.keyboardUnavailableReason = keyboardUnavailableReason
         self.clipboard = clipboard
         self.audio = audio
+        self.wake = wake
     }
 
     public init(from decoder: Decoder) throws {
@@ -136,6 +149,7 @@ public struct RemoteDeviceCapabilities: Codable, Equatable, Sendable {
         keyboardUnavailableReason = try values.decodeIfPresent(String.self, forKey: .keyboardUnavailableReason)
         clipboard = try values.decodeIfPresent(Bool.self, forKey: .clipboard) ?? false
         audio = try values.decodeIfPresent(Bool.self, forKey: .audio) ?? false
+        wake = try values.decodeIfPresent(Bool.self, forKey: .wake) ?? false
     }
 }
 
@@ -189,6 +203,9 @@ public enum ClientMessage: Equatable, Sendable {
     /// Normalized to the upright video frame, top-left origin.
     case touch(RemoteTouchPhase, x: Double, y: Double)
     case press(button: String)
+    /// Turns the focused device's display on without unlocking it, and leaves a display that is
+    /// on as it is. Only for devices whose capabilities say `wake`; older Macs refuse it.
+    case wake
     case text(String)
     /// Pastes text into the focused field through the device clipboard, which then holds it.
     case paste(String)
@@ -312,6 +329,7 @@ extension ClientMessage: Codable {
             guard x.isFinite, y.isFinite else { throw RemoteError.protocolViolation("坐标无效") }
             self = try .touch(required(e.phase, "phase", in: t), x: min(max(x, 0), 1), y: min(max(y, 0), 1))
         case "press": self = try .press(button: required(e.button, "button", in: t))
+        case "wake": self = .wake
         case "text":
             let text = try required(e.text, "text", in: t)
             guard text.count <= 1000 else { throw RemoteError.protocolViolation("文字过长") }
@@ -347,6 +365,7 @@ extension ClientMessage: Codable {
         case .close: e = Envelope("close")
         case let .touch(phase, x, y): e = Envelope("touch"); e.phase = phase; e.x = x; e.y = y
         case .press(let button): e = Envelope("press"); e.button = button
+        case .wake: e = Envelope("wake")
         case .text(let text): e = Envelope("text"); e.text = text
         case .paste(let text): e = Envelope("paste"); e.text = text
         case .readClipboard: e = Envelope("readClipboard")

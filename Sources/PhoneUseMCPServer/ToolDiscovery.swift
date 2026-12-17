@@ -5,7 +5,7 @@ import PhoneUseMCP
 struct ToolDiscovery {
     typealias Definition = [String: Any]
     private static let core = ["list_devices", "select_device", "connect_device", "release_device", "describe_ui", "screenshot"]
-    private static let groups = ["device", "simulator", "input", "apps", "capture", "webkit", "chrome"]
+    private static let groups = ["device", "simulator", "input", "apps", "capture", "accessibility", "webkit", "chrome"]
     private let all: [Definition]
     private let byName: [String: Definition]
     let advertised: [Definition]
@@ -39,6 +39,7 @@ struct ToolDiscovery {
 
     private static func group(_ name: String) -> String {
         if name.hasPrefix("chrome_") { return "chrome" }
+        if name.contains("accessibility") { return "accessibility" }
         if name == "get_web_preview" || name.contains("recording") || name == "screenshot" { return "capture" }
         if name.contains("_web_") { return "webkit" }
         if name.contains("simulator") { return "simulator" }

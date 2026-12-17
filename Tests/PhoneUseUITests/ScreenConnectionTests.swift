@@ -21,18 +21,18 @@ final class ScreenConnectionTests: XCTestCase {
         let model = ScreenModel()
         let target = try device()
         model.observeLockState(for: target)
-        await model.refreshLockState(for: target) { _ in .locked }
+        await model.refreshLockState(for: target) { _ in DeviceScreenState(lock: .locked) }
         XCTAssertEqual(model.lockState, .locked)
 
         await model.refreshLockState(for: target) { _ in
-            await model.refreshLockState(for: target) { _ in .unlocked }
-            return .locked
+            await model.refreshLockState(for: target) { _ in DeviceScreenState(lock: .unlocked) }
+            return DeviceScreenState(lock: .locked)
         }
         XCTAssertEqual(model.lockState, .unlocked)
 
         await model.refreshLockState(for: target) { _ in
             model.didUnlock(deviceID: target.id)
-            return .locked
+            return DeviceScreenState(lock: .locked)
         }
         XCTAssertEqual(model.observedLockState(for: target.id), .unlocked)
         XCTAssertEqual(model.observedLockState(for: "other"), .unknown)
@@ -42,7 +42,7 @@ final class ScreenConnectionTests: XCTestCase {
             model.selectionChanged(to: next.id)
             model.observeLockState(for: next)
             await model.run(device: next)
-            return .locked
+            return DeviceScreenState(lock: .locked)
         }
         XCTAssertEqual(model.lockState, .unknown)
     }

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// JSON-RPC client for the daemon's Unix socket (newline-delimited JSON).
@@ -88,8 +89,14 @@ public actor DaemonClient {
     }
 
     func androidScreenLocked(_ udid: String) async throws -> Bool {
-        struct Status: Decodable { let locked: Bool }
-        return try await call("androidLockState", ["udid": udid], as: Status.self).locked
+        try await androidScreenState(udid).locked
+    }
+
+    /// The keyguard and, when Android reports it, whether the display is on, from one read.
+    func androidScreenState(_ udid: String) async throws -> (locked: Bool, displayOn: Bool?) {
+        struct Status: Decodable { let locked: Bool; let displayOn: Bool? }
+        let status = try await call("androidLockState", ["udid": udid], as: Status.self)
+        return (status.locked, status.displayOn)
     }
 
     /// The adb executable the daemon uses. Anything else that drives Android devices must use it
@@ -149,6 +156,53 @@ public actor DaemonClient {
 
     public func closeDevice(_ udid: String) async throws {
         try await callIgnoringResult("closeDevice", ["udid": udid])
+    }
+
+    public enum AccessibilityCheck: String, CaseIterable, Sendable {
+        case contrast, hitRegion = "hit_region", description, elementDetection = "element_detection"
+        case traits, textClipped = "text_clipped", dynamicText = "dynamic_text"
+    }
+
+    public enum AccessibilityRequest: Sendable {
+        case inspect(backward: Bool, limit: Int, includeValue: Bool = false, includeSpoken: Bool = false)
+        case audit(checks: [AccessibilityCheck]?)
+        case navigate(action: String, normalizedPoint: CGPoint? = nil, elementAction: String? = nil,
+                      highlight: Bool? = nil, includeValue: Bool? = nil, includeSpoken: Bool? = nil,
+                      settleSeconds: Double? = nil)
+        case observeEvents(action: String, waitSeconds: Double? = nil, includeValue: Bool = true, includeSpoken: Bool = true)
+    }
+
+    /// Explicit tests only. Focus traversal can scroll and native audits can resize text.
+    public func accessibilityTest(_ udid: String, _ request: AccessibilityRequest) async throws -> Data {
+        switch request {
+        case .inspect(let backward, let limit, let includeValue, let includeSpoken):
+            var params: [String: Any] = ["udid": udid, "limit": limit,
+                                         "direction": backward ? "backward" : "forward"]
+            if includeValue { params["include_value"] = true }
+            if includeSpoken { params["include_spoken"] = true }
+            return try await rawCall("inspectAccessibility", params)
+        case .audit(let checks):
+            var params: [String: Any] = ["udid": udid]
+            if let checks { params["checks"] = checks.map(\.rawValue) }
+            return try await rawCall("auditAccessibility", params)
+        case .navigate(let action, let point, let elementAction, let highlight, let includeValue, let includeSpoken, let settleSeconds):
+            var params: [String: Any] = ["udid": udid, "action": action]
+            if let point {
+                params["x"] = Double(point.x)
+                params["y"] = Double(point.y)
+            }
+            if let elementAction { params["element_action"] = elementAction }
+            if let highlight { params["highlight"] = highlight }
+            if let includeValue { params["include_value"] = includeValue }
+            if let includeSpoken { params["include_spoken"] = includeSpoken }
+            if let settleSeconds { params["settle_seconds"] = settleSeconds }
+            return try await rawCall("navigateAccessibility", params)
+        case .observeEvents(let action, let waitSeconds, let includeValue, let includeSpoken):
+            var params: [String: Any] = ["udid": udid, "action": action,
+                                         "include_value": includeValue, "include_spoken": includeSpoken]
+            if let waitSeconds { params["wait_seconds"] = waitSeconds }
+            return try await rawCall("observeAccessibilityEvents", params)
+        }
     }
 
     public enum WebInspectorRequest: Sendable {

@@ -28,6 +28,18 @@ public struct DeviceLockStatus: Sendable {
     }
 }
 
+/// What a device's own screen shows: whether the lock screen is up and the display is on.
+public struct DeviceScreenState: Equatable, Sendable {
+    public let lock: DeviceLockStatus.State
+    /// `nil` when the platform does not say; only Android reports it.
+    public let displayOn: Bool?
+
+    public init(lock: DeviceLockStatus.State, displayOn: Bool? = nil) {
+        self.lock = lock
+        self.displayOn = displayOn
+    }
+}
+
 extension DeviceSummary {
     /// Keychain account shared by the settings panel and unlock requests.
     func unlockCredentialID(androidUser: String) -> String { "\(id):user:\(androidUser)" }

@@ -44,7 +44,7 @@ from devicehubd import VERSION, android_sandbox, identity, protocol
 from devicehubd.android import AndroidAttachment, AndroidDiscovery
 from devicehubd.android_web_inspector import AndroidWebInspector
 from devicehubd.android_ui import DUMP_COMMAND, ui_tree
-from devicehubd.android_unlock import parse_identity, parse_keyguard
+from devicehubd.android_unlock import parse_identity, parse_keyguard, parse_screen_on
 from devicehubd.app_install import install_apk, package_file
 from devicehubd.protocol import RpcError
 from devicehubd.simulator import SIMULATOR, SimulatorAttachment, SimulatorDiscovery
@@ -83,7 +83,9 @@ WORKER_STOP_GRACE = 5.0
 WORKER_TERMINATE_GRACE = 1.0
 WORKER_KILL_GRACE = 2.0
 # Device settings the worker serves over its tunnel, used when Xcode's devicectl is not available.
-WORKER_UI_METHODS = {"describeUI", "activateUI", "typeText", "keyboardInput", "readPasteboard"}
+WORKER_UI_METHODS = {"describeUI", "activateUI", "typeText", "keyboardInput", "readPasteboard",
+                     "inspectAccessibility", "auditAccessibility",
+                     "navigateAccessibility", "observeAccessibilityEvents"}
 WORKER_SETTINGS_METHODS = {"accessibilitySettings", "setAccessibilitySetting", "simulateLocation", "clearLocation",
                            "networkCondition", "enableNetworkCondition", "disableNetworkCondition",
                            "trafficCapture"}
@@ -986,7 +988,11 @@ class Supervisor:
                 output = await self.android.command("-s", record.adb_serial, "shell", "settings", "get", "secure", "android_id", timeout=3)
                 return {"identity": parse_identity(output)}
             output = await self.android.command("-s", record.adb_serial, "shell", "dumpsys", "window", "policy", timeout=3)
-            return {"locked": parse_keyguard(output)}
+            state = {"locked": parse_keyguard(output)}
+            display_on = parse_screen_on(output)
+            if display_on is not None:
+                state["displayOn"] = display_on
+            return state
         if method == "installApp":
             record = self._record(udid)
             if record.state != "ready" or record.is_simulator:

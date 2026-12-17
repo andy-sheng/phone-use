@@ -37,6 +37,8 @@ protocol RemoteScreen: AnyObject {
     /// The device clipboard's text, empty when it holds none.
     func clipboardText() async throws -> String
     func press(_ button: HardwareButton) async throws
+    /// Turns the display on without unlocking, for devices whose capabilities say `wake`.
+    func wake() async throws
     func rotate(_ direction: DeviceRotationDirection) async throws
     /// The upright screen.
     func screenshot() async throws -> CGImage
@@ -47,6 +49,10 @@ protocol RemoteScreen: AnyObject {
 
 extension RemoteScreen {
     nonisolated func makeVideoFrameSource() -> RemoteVideoFrameSource? { nil }
+
+    func wake() async throws {
+        throw DeviceHubError.capabilityUnavailable("唤醒这台设备的屏幕")
+    }
 
     func audio() -> AsyncThrowingStream<DeviceAudioPacket, Error> {
         AsyncThrowingStream { $0.finish(throwing: DeviceHubError.capabilityUnavailable("audio")) }
@@ -187,6 +193,13 @@ protocol RemoteDeviceBackend: AnyObject {
     /// Boots a shut down or hibernated simulator, or an Android emulator, and returns the
     /// identifier it runs under.
     func start(_ device: DeviceSummary) async throws -> String
+    /// Whether the device's lock screen is up and its display on, or `nil` when that cannot be
+    /// read cheaply enough to check every second.
+    func screenState(of device: DeviceSummary) async -> DeviceScreenState?
+}
+
+extension RemoteDeviceBackend {
+    func screenState(of device: DeviceSummary) async -> DeviceScreenState? { nil }
 }
 
 /// A remote client and what it is showing, for the Mac's device list.
@@ -226,6 +239,15 @@ public final class RemoteGateway {
     private var starting: [String: Task<String, Error>] = [:]
     /// Agents operating devices, by device ID, which clients see on their device lists.
     private var occupants: [String: DeviceOccupant] = [:]
+    /// Lock screens and displays, by device ID, which clients see on their device lists and
+    /// over the pictures of devices whose display is off.
+    private var screenStates: [String: DeviceScreenState] = [:]
+    private var screenWatch: Task<Void, Never>?
+    /// Reads of `screenStates` in the order they started; an older one never replaces a newer one.
+    private var screenReads = 0
+    private var lastScreenRead = 0
+    /// How often screen states are read while any client is connected.
+    private let screenStateInterval: Duration
     /// How long a started device may take to appear ready in discovery.
     var readyTimeout: Duration = .seconds(30)
 
@@ -235,8 +257,9 @@ public final class RemoteGateway {
         self.init(server: server, backend: FeedRemoteBackend(prepare: prepare))
     }
 
-    init(server: RemoteServer, backend: any RemoteDeviceBackend) {
+    init(server: RemoteServer, backend: any RemoteDeviceBackend, screenStateInterval: Duration = .seconds(1)) {
         self.backend = backend
+        self.screenStateInterval = screenStateInterval
         server.features = [RemoteFeature.multiview, RemoteFeature.audio, RemoteFeature.thumbnails]
         server.onConnection = { [weak self, weak server] connection in
             guard let self else { connection.connection.cancel(); return }
@@ -328,6 +351,13 @@ public final class RemoteGateway {
     /// One discovery subscription serves every client while any is connected.
     private func startWatchingDevices() {
         guard watch == nil else { return }
+        screenWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.readScreenStates()
+                guard let interval = self?.screenStateInterval else { return }
+                try? await Task.sleep(for: interval)
+            }
+        }
         watch = Task { [weak self] in
             while !Task.isCancelled {
                 do {
@@ -346,7 +376,41 @@ public final class RemoteGateway {
     private func stopWatchingDevices() {
         watch?.cancel()
         watch = nil
+        screenWatch?.cancel()
+        screenWatch = nil
+        screenStates = [:]
         devices = nil
+    }
+
+    /// Reads every ready Android device, which costs one quick ADB call, and any other device a
+    /// client shows, whose session already reads its lock. Clients see the list again on a change.
+    func readScreenStates() async {
+        guard let devices else { return }
+        screenReads += 1
+        let read = screenReads
+        let shown = Set(sessions.values.flatMap(\.deviceIDs))
+        var states: [String: DeviceScreenState] = [:]
+        for device in devices where device.isReady && (device.isAndroid || shown.contains(device.id)) {
+            if let state = await backend.screenState(of: device) { states[device.id] = state }
+        }
+        // Discovery or a later read may have moved on while this one waited.
+        guard read > lastScreenRead, self.devices != nil else { return }
+        lastScreenRead = read
+        let listedIDs = Set(self.devices?.map(\.id) ?? [])
+        states = states.filter { listedIDs.contains($0.key) }
+        guard states != screenStates else { return }
+        screenStates = states
+        guard let list = listedDevices else { return }
+        for session in sessions.values { session.devicesChanged(list) }
+    }
+
+    /// Reads screen states soon after input that may turn a display on or off, rather than at
+    /// the next regular read.
+    func screenMayHaveChanged() {
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            await self?.readScreenStates()
+        }
     }
 
     private func publish(_ update: [DeviceSummary]) {
@@ -378,19 +442,24 @@ public final class RemoteGateway {
     var listedDevices: [RemoteDevice]? { devices?.map(listed) }
 
     private func listed(_ device: DeviceSummary) -> RemoteDevice {
-        RemoteDevice(device, occupant: occupants[device.id].map(RemoteOccupant.init))
+        RemoteDevice(device, occupant: occupants[device.id].map(RemoteOccupant.init), screen: screenStates[device.id])
     }
 }
 
 extension RemoteDevice {
     /// Shut down and hibernated simulators and stopped Android emulators are listed so a remote
     /// client can start them.
-    init(_ device: DeviceSummary, occupant: RemoteOccupant? = nil) {
+    init(_ device: DeviceSummary, occupant: RemoteOccupant? = nil, screen: DeviceScreenState? = nil) {
+        let locked: Bool? = switch screen?.lock {
+        case .locked: true
+        case .unlocked: false
+        case .unknown, nil: nil
+        }
         self.init(id: device.id, name: device.name, platform: device.isAndroid ? .android : .ios,
                   connection: device.connection, state: device.state.rawValue, productType: device.productType,
                   osVersion: device.productVersion, error: device.error,
                   canStart: device.canStartSimulator || device.isHibernated || device.stoppedAVDName != nil,
-                  occupant: occupant)
+                  occupant: occupant, locked: locked, screenOff: screen?.displayOn.map { !$0 })
     }
 }
 
@@ -564,7 +633,17 @@ final class RemoteClientSession {
                 send(.notice("不支持的按键：\(name)"))
                 return
             }
-            runInput(on: screen) { try await $0.press(button) }
+            runInput(on: screen) { [gateway] in
+                try await $0.press(button)
+                gateway.screenMayHaveChanged()
+            }
+        case .wake:
+            guard let screen else { return }
+            guard screen.capabilities.wake else { send(.notice("这台设备不能远程唤醒屏幕")); return }
+            runInput(on: screen) { [gateway] in
+                try await $0.wake()
+                gateway.screenMayHaveChanged()
+            }
         case .text(let text):
             type(text)
         case .paste(let text):

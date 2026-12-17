@@ -86,6 +86,12 @@ struct ScreenFeedEnvironment {
     var retryDelay: Duration = .seconds(2)
     /// How often the maintenance loop checks orientation, display and video recovery.
     var maintenanceInterval: @MainActor (ScreenStreamKind) -> Duration = { $0 == .screenshots ? .seconds(5) : .seconds(1) }
+    /// How long a screenshot fallback waits to try video again after `failures` tries failed in a
+    /// row. Each Android try starts a scrcpy server on the device and may wait seconds for a
+    /// frame, so those back off; other devices try at every maintenance check.
+    var videoRetryDelay: @MainActor (DeviceSummary, _ failures: Int) -> Duration = { device, failures in
+        device.isAndroid ? .seconds(min(60, 5 << min(max(failures - 1, 0), 4))) : .zero
+    }
 
     static let live = ScreenFeedEnvironment(
         prepare: { await prepareScreenSession(for: $0) },
@@ -486,6 +492,8 @@ public final class ScreenFeed {
 
     /// Follows orientation and display changes and upgrades screenshots to video when it appears.
     private func maintain(_ generation: Int, session: any ScreenFeedSession) async {
+        var videoRetryFailures = 0
+        var nextVideoRetry = ContinuousClock.now
         while isCurrent(generation), let stream = self.stream {
             do { try await Task.sleep(for: environment.maintenanceInterval(stream.kind)) } catch { return }
             guard isCurrent(generation) else { return }
@@ -507,7 +515,12 @@ public final class ScreenFeed {
                 continue
             }
             guard stream.recoveryPolicy == .retryVideo, isCurrent(generation),
-                  let video = await session.makeFeedVideoStream(captureFrames: capturesFrames) else { continue }
+                  ContinuousClock.now >= nextVideoRetry else { continue }
+            guard let video = await session.makeFeedVideoStream(captureFrames: capturesFrames) else {
+                videoRetryFailures += 1
+                nextVideoRetry = .now + environment.videoRetryDelay(session.device, videoRetryFailures)
+                continue
+            }
             guard isCurrent(generation) else { video.stop(); return }
             emit(.streamWillChange)
             stream.stop()

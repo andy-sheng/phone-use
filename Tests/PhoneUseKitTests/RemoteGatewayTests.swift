@@ -14,6 +14,7 @@ private final class FakeRemoteScreen: RemoteScreen {
     var frameRotation = DeviceOrientation.portrait
     var previewOrientation = DeviceOrientation.portrait
     var isChangingGeometry = false
+    var wakes = 0
     var onEvent: (@MainActor (RemoteScreenEvent) -> Void)?
     var frame: VideoFrameSource?
     var touches: [String] = []
@@ -39,6 +40,7 @@ private final class FakeRemoteScreen: RemoteScreen {
     func typeText(_ text: String) async throws { typed.append(text) }
     func clipboardText() async throws -> String { clipboard }
     func press(_ button: HardwareButton) async throws { presses.append(button) }
+    func wake() async throws { wakes += 1 }
     func rotate(_ direction: DeviceRotationDirection) async throws { rotations.append(direction) }
     func screenshot() async throws -> CGImage {
         let context = CGContext(data: nil, width: 4, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
@@ -60,6 +62,11 @@ private final class FakeBackend: RemoteDeviceBackend {
     var push: AsyncStream<[DeviceSummary]>.Continuation?
     var screens: [FakeRemoteScreen] = []
     var frame: VideoFrameSource?
+    /// Devices that take `wake`.
+    var wakeable: Set<String> = []
+    /// What each device's screen shows, and the devices read so far.
+    var screenStates: [String: DeviceScreenState] = [:]
+    var screenReads: [String] = []
     var opens: [String] = []
     var starts: [String] = []
     /// What discovery reports once a start finishes, and the identifier the device then runs under.
@@ -74,8 +81,17 @@ private final class FakeBackend: RemoteDeviceBackend {
     func open(_ device: DeviceSummary) async throws -> any RemoteScreen {
         opens.append(device.id)
         let screen = FakeRemoteScreen(device: device, frame: frame)
+        if wakeable.contains(device.id) {
+            screen.capabilities = RemoteDeviceCapabilities(buttons: ["back", "home"], canRotate: true, keyboard: true,
+                                                           keyboardUnavailableReason: nil, wake: true)
+        }
         screens.append(screen)
         return screen
+    }
+
+    func screenState(of device: DeviceSummary) async -> DeviceScreenState? {
+        screenReads.append(device.id)
+        return screenStates[device.id]
     }
 
     func start(_ device: DeviceSummary) async throws -> String {
@@ -143,14 +159,15 @@ final class RemoteGatewayTests: XCTestCase {
     }
 
     /// A gateway behind a real TLS listener, and a paired client connected to it.
-    private func connect(backend: FakeBackend) async throws -> (RemoteGateway, RemoteSession, Received) {
+    private func connect(backend: FakeBackend,
+                         screenStateInterval: Duration = .seconds(1)) async throws -> (RemoteGateway, RemoteSession, Received) {
         let key = RemoteTransport.randomKey()
         let identity = RemoteClientIdentity(clientID: "client-\(UUID().uuidString.prefix(8))", clientName: "Test iPhone")
         let server = RemoteServer(hostID: "host-1", hostName: "Test Mac",
                                   clients: [RemoteClientRecord(id: identity.clientID, name: "Test iPhone", key: key)],
                                   advertise: false, addresses: { ["127.0.0.1"] })
         self.server = server
-        let gateway = RemoteGateway(server: server, backend: backend)
+        let gateway = RemoteGateway(server: server, backend: backend, screenStateInterval: screenStateInterval)
         try await server.start()
         let port = try XCTUnwrap(server.port)
         let host = RemoteHost(hostID: "host-1", hostName: "Test Mac", port: port, addresses: ["127.0.0.1"])
@@ -508,6 +525,92 @@ final class RemoteGatewayTests: XCTestCase {
         try await waitUntil("untagged video") { received.videos.last?.stream == nil }
         XCTAssertEqual(gateway.activity.map(\.deviceIDs), [["a"]])
         XCTAssertEqual(received.streams["a"], .some(nil), "a device opened alone carries no stream")
+    }
+
+    /// While a client is connected, the Mac lists whether each ready Android device's display is
+    /// off and its lock screen up, and other devices' only while a client shows them. A client
+    /// wakes a device that takes `wake`, and the list follows soon after, not at the next read.
+    func testDeviceListsSayWhichDisplaysAreOffOrLockedAndFollowAWake() async throws {
+        let backend = FakeBackend()
+        backend.frame = .pixels(try pixels(width: 64, height: 128))
+        backend.wakeable = ["a"]
+        backend.screenStates = ["a": DeviceScreenState(lock: .locked, displayOn: false),
+                                "b": DeviceScreenState(lock: .unlocked, displayOn: true),
+                                "i": DeviceScreenState(lock: .locked)]
+        // Only the reads the test asks for, and the one a wake asks for.
+        let (gateway, session, received) = try await connect(backend: backend, screenStateInterval: .seconds(3600))
+        try await session.send(.subscribeDevices)
+        try await session.send(.show(deviceIDs: ["a", "b"]))
+        try await waitUntil("discovery") { backend.push != nil }
+        backend.push?.yield([try device("a"), try device("b"), try device("c", state: "unauthorized"),
+                             try device("i", platform: "ios")])
+        try await waitUntil("both opened") { received.streams.count == 2 }
+        func listed(_ id: String) -> RemoteDevice? {
+            for case .devices(let list) in received.messages.reversed() { return list.first { $0.id == id } }
+            return nil
+        }
+        XCTAssertNil(listed("a")?.screenOff, "nothing is said before the first read")
+
+        await gateway.readScreenStates()
+        try await waitUntil("states listed") { listed("a")?.screenOff == true }
+        XCTAssertEqual(listed("a")?.locked, true)
+        XCTAssertEqual(listed("b")?.screenOff, false)
+        XCTAssertEqual(listed("b")?.locked, false)
+        XCTAssertEqual(Set(backend.screenReads), ["a", "b"], "not a device that is not ready, nor one nobody shows")
+        XCTAssertNil(listed("i")?.locked)
+        for case let .opened(deviceID, _, _, capabilities, _) in received.messages {
+            XCTAssertEqual(capabilities.wake, deviceID == "a")
+        }
+
+        // The device's display comes on with the wake; its lock screen stays up.
+        backend.screenStates["a"] = DeviceScreenState(lock: .locked, displayOn: true)
+        try await session.send(.focus(deviceID: "a"))
+        try await session.send(.wake)
+        let a = try XCTUnwrap(backend.screens.first { $0.device.id == "a" })
+        try await waitUntil("woken") { a.wakes == 1 }
+        try await waitUntil("listed again after the wake") { listed("a")?.screenOff == false }
+        XCTAssertEqual(listed("a")?.locked, true)
+
+        try await session.send(.focus(deviceID: "b"))
+        try await session.send(.wake)
+        try await waitUntil("refused") { received.messages.contains(.notice("这台设备不能远程唤醒屏幕")) }
+        XCTAssertEqual(backend.screens.first { $0.device.id == "b" }?.wakes, 0)
+    }
+
+    /// A client reopens a shown device whose picture did not arrive. `show` keeps the devices it
+    /// lists and answers nothing for them, so the client leaves the device out first; showing the
+    /// same devices again alone would leave it waiting for `opened` forever.
+    func testReopeningAShownDeviceLeavesItOutAndKeepsTheOthers() async throws {
+        let backend = FakeBackend()
+        backend.frame = .pixels(try pixels(width: 64, height: 128))
+        let (_, session, received) = try await connect(backend: backend)
+        try await session.send(.show(deviceIDs: ["a", "b"]))
+        try await waitUntil("discovery") { backend.push != nil }
+        backend.push?.yield([try device("a"), try device("b")])
+        try await waitUntil("both opened") { received.streams.count == 2 }
+        func opened(_ id: String) -> [Int?] {
+            received.messages.compactMap { if case let .opened(id2, _, _, _, stream) = $0, id2 == id { stream } else { nil } }
+        }
+
+        try await session.send(.show(deviceIDs: ["a", "b"]))
+        try await session.send(.ping(sentAt: 7))
+        try await waitUntil("pong") { received.messages.contains { if case .pong(7, _) = $0 { true } else { false } } }
+        XCTAssertEqual(opened("a").count, 1, "showing the same devices again opens none of them anew")
+        XCTAssertEqual(backend.opens.sorted(), ["a", "b"])
+
+        try await session.send(.show(deviceIDs: ["b"]))
+        try await session.send(.show(deviceIDs: ["a", "b"]))
+        try await waitUntil("a opened anew") { opened("a").count == 2 }
+        let stream = try XCTUnwrap(opened("a").last ?? nil)
+        XCTAssertNotEqual(opened("a").first, opened("a").last, "the reopened device gets a new stream")
+        try await waitUntil("a key frame on the new stream") {
+            received.videos.contains { $0.stream.map(Int.init) == stream && $0.key }
+        }
+        XCTAssertEqual(backend.opens.sorted(), ["a", "a", "b"])
+        let screens = backend.screens.filter { $0.device.id == "a" }
+        XCTAssertEqual(screens.map(\.closed), [true, false])
+        XCTAssertFalse(try XCTUnwrap(backend.screens.first { $0.device.id == "b" }).closed, "the other device goes on")
+        XCTAssertEqual(opened("b").count, 1)
     }
 
     func testClientHearsOneShownDevice() async throws {

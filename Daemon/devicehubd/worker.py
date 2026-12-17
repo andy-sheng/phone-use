@@ -28,6 +28,7 @@ from devicehubd import protocol
 from devicehubd.app_icons import AppIcons
 from devicehubd.ios_orientation import InterfaceOrientation
 from devicehubd.app_install import install_ipa, package_file
+from devicehubd.ios_accessibility import AccessibilityInspectorSession, accessibility_test
 from devicehubd.ios_ui import IOSUI, selector_from
 from devicehubd.keyboard import preview_keys
 from devicehubd.ios_keyboard import paste_text, read_pasteboard, stage_pasteboard, text_keys, type_keys
@@ -127,6 +128,7 @@ class Worker:
         self._traffic: TrafficCapture | None = None
         self._audit: Optional[AccessibilityAudit] = None
         self._audit_lock = asyncio.Lock()
+        self._a11y_inspector: Optional[AccessibilityInspectorSession] = None
         self._sandbox_mounts: SandboxMounts | None = None
         self._web_inspector: DeviceWebInspector | None = None
         self._app_icons: AppIcons | None = None
@@ -333,6 +335,8 @@ class Worker:
                     try:
                         if keys is None or selector is not None:
                             # Separate from the persistent settings channel, which must stay open.
+                            if a11y := getattr(self, "_a11y_inspector", None):
+                                await a11y.close_if_active_locked()
                             audit = AccessibilityAudit(self.rsd)
                             await audit.__aenter__()
                             inspector = IOSUI(audit)
@@ -458,6 +462,17 @@ class Worker:
                 result = {}
             elif method in {"describeUI", "activateUI", "typeText", "keyboardInput"}:
                 result = await self.ui_command(method, params)
+            elif method in {"inspectAccessibility", "auditAccessibility"}:
+                if a11y := getattr(self, "_a11y_inspector", None):
+                    await a11y.close()
+                result = await accessibility_test(self.rsd, self._audit_lock, method, params)
+            elif method in {"navigateAccessibility", "observeAccessibilityEvents"}:
+                if getattr(self, "_a11y_inspector", None) is None:
+                    self._a11y_inspector = AccessibilityInspectorSession(self.rsd, self._audit_lock)
+                if method == "navigateAccessibility":
+                    result = await self._a11y_inspector.navigate(params)
+                else:
+                    result = await self._a11y_inspector.observe_events(params)
             elif method == "readPasteboard":
                 # Never mid-way through text input staging its own pasteboard contents.
                 async with self._audit_lock:
@@ -507,6 +522,8 @@ class Worker:
             await self._sandbox_mounts.close()
         await self.stop_mirror()
         await self._stop_location()
+        if a11y := getattr(self, "_a11y_inspector", None):
+            await a11y.close()
         await self._close_audit()
         for server in self._forwards.values():
             server.close()

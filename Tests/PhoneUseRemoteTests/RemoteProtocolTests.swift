@@ -13,7 +13,7 @@ final class RemoteProtocolTests: XCTestCase {
             .start(deviceID: "simulator:A"), .paste("第一行\n第二行"), .readClipboard,
             .show(deviceIDs: ["android:A", "simulator:B"]), .show(deviceIDs: []), .focus(deviceID: "android:A"),
             .audio(deviceID: "android:A"), .audio(deviceID: nil),
-            .thumbnails(deviceIDs: ["simulator:B"]), .thumbnails(deviceIDs: []),
+            .thumbnails(deviceIDs: ["simulator:B"]), .thumbnails(deviceIDs: []), .wake,
         ]
         for message in client {
             XCTAssertEqual(try RemoteCoding.decode(ClientMessage.self, from: RemoteCoding.encode(message)), message)
@@ -33,6 +33,10 @@ final class RemoteProtocolTests: XCTestCase {
                                     state: "ready", productType: nil, osVersion: "16", error: nil, occupant: agent)
         let used = RemoteDevice(id: "simulator:C", name: "iPad", platform: .ios, connection: "simulator",
                                 state: "ready", productType: nil, osVersion: "26.2", error: nil, occupant: idle)
+        let asleep = RemoteDevice(id: "android:D", name: "Pixel 7", platform: .android, connection: "usb", state: "ready",
+                                  productType: nil, osVersion: "15", error: nil, locked: true, screenOff: true)
+        let unlocked = RemoteDevice(id: "android:E", name: "Pixel 6", platform: .android, connection: "usb", state: "ready",
+                                    productType: nil, osVersion: "14", error: nil, locked: false, screenOff: false)
         XCTAssertTrue(agent.isOperating)
         XCTAssertFalse(idle.isOperating)
         let capabilities = RemoteDeviceCapabilities(buttons: ["home", "back"], canRotate: true, keyboard: false,
@@ -44,8 +48,11 @@ final class RemoteProtocolTests: XCTestCase {
             .welcome(hostName: "Mac", port: 50123, addresses: [], features: [], hostModel: "Mac mini (2024)"),
             .paired(hostID: "h", hostName: "Mac", publicKey: Data([4]), port: 1234, addresses: ["10.0.0.2"]),
             .paired(hostID: "h", hostName: "Mac", publicKey: Data([4]), port: 1234, addresses: [], hostModel: "MacBookPro16,1"),
-            .devices([device, simulator]), .devices([operated, used]), .opened(deviceID: "d", width: 1080, height: 2400, capabilities: capabilities),
+            .devices([device, simulator]), .devices([operated, used]), .devices([asleep, unlocked]), .opened(deviceID: "d", width: 1080, height: 2400, capabilities: capabilities),
             .opened(deviceID: "d", width: 1080, height: 2400, capabilities: capabilities, stream: 3),
+            .opened(deviceID: "d", width: 1080, height: 2400, capabilities: RemoteDeviceCapabilities(
+                buttons: ["back", "home", "lock"], canRotate: true, keyboard: true, keyboardUnavailableReason: nil,
+                clipboard: true, audio: true, wake: true), stream: 4),
             .audio(deviceID: "d", playing: true, reason: nil), .audio(deviceID: "d", playing: false, reason: "需要 Android 11"),
             .closed(deviceID: "d", reason: nil), .notice("n"), .error("e", fatal: true),
             .started(deviceID: "snapshot:S", readyID: "simulator:B"), .startFailed(deviceID: "simulator:A", reason: "超时"),
@@ -64,6 +71,8 @@ final class RemoteProtocolTests: XCTestCase {
         guard case .devices(let devices) = listed else { return XCTFail("expected devices") }
         XCTAssertEqual(devices.map(\.canStart), [false])
         XCTAssertNil(devices[0].occupant, "An older Mac shows no agents")
+        XCTAssertNil(devices[0].locked, "An older Mac does not say whether a device is locked")
+        XCTAssertNil(devices[0].screenOff, "An older Mac does not say whether a display is off")
         XCTAssertTrue(devices[0].isVirtual)
         let opened = try RemoteCoding.decode(ServerMessage.self, from: Data(#"""
             {"type":"opened","deviceID":"d","width":1,"height":2,"capabilities":{"buttons":[],"canRotate":false,"keyboard":true}}
@@ -71,6 +80,7 @@ final class RemoteProtocolTests: XCTestCase {
         guard case .opened(_, _, _, let capabilities, let stream) = opened else { return XCTFail("expected opened") }
         XCTAssertFalse(capabilities.clipboard)
         XCTAssertFalse(capabilities.audio, "An older Mac forwards no sound")
+        XCTAssertFalse(capabilities.wake, "An older Mac cannot wake a display")
         XCTAssertNil(stream, "An older Mac tags no video")
         let welcome = try RemoteCoding.decode(ServerMessage.self, from: Data(#"{"type":"welcome","hostName":"Mac"}"#.utf8))
         XCTAssertEqual(welcome, .welcome(hostName: "Mac", features: []), "An older Mac shows one device at a time")

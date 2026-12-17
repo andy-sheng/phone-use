@@ -691,7 +691,7 @@ private struct ScreenOffCover: View {
                 Text(screen.lockState == .locked ? "设备已锁定" : "设备暂时没有发送画面")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.6))
-                Button("唤醒屏幕") { screen.press(.home) }
+                Button("唤醒屏幕") { screen.wakeScreen() }
                     .glassButton()
                     .disabled(!allowsInput)
                     .padding(.top, 6)

@@ -30,6 +30,12 @@ struct MCPDeviceAccess: Sendable {
     let session: @Sendable (String) async throws -> any MCPDeviceSession
     var lockStatus: @Sendable (DeviceSummary) async -> DeviceLockStatus = { _ in DeviceLockStatus(.unknown) }
     var files: @Sendable (DeviceSummary) throws -> any DeviceFileAccess = { try DeviceFiles(device: $0) }
+    var accessibilityTest: @Sendable (String, DaemonClient.AccessibilityRequest) async throws -> Data = { id, request in
+        try await DeviceHub.shared.daemon().accessibilityTest(id, request)
+    }
+    var settings: @Sendable (DeviceSummary) async -> (any MCPAccessibilitySettings)? = { device in
+        await DeviceSettings.resolve(for: device).map(LiveMCPAccessibilitySettings.init)
+    }
     var webInspector: @Sendable (String, DaemonClient.WebInspectorRequest) async throws -> Data = { id, request in
         try await DeviceHub.shared.daemon().webInspector(id, request)
     }
@@ -193,7 +199,8 @@ extension MCPCommand {
             capabilities += ["start_recording", "set_simulator_status_bar", "open_simulator_url", "send_simulator_push"]
             if SimulatorSnapshots.isEnabled { capabilities.append("hibernate_simulator") }
         }
-        if !device.isAndroid { capabilities += ["element_targeting", "list_management_actions"] }
+        if !device.isAndroid { capabilities += ["element_targeting", "list_management_actions", "voiceover_accessibility", "run_accessibility_regression"] }
+        if !device.isAndroid && !device.isSimulator { capabilities += ["inspect_accessibility", "audit_accessibility", "navigate_accessibility"] }
         capabilities.append("type_text")
         return row.merging(["capabilities": capabilities, "selected": device.udid == selection,
             "ui_scope": device.isAndroid ? "active window accessibility" : device.isSimulator ? "accessibility" : "development-signed foreground app (get-task-allow=true); no element geometry",
@@ -203,7 +210,7 @@ extension MCPCommand {
     private func perform(selected: DeviceSummary, access: MCPDeviceAccess, workspace: MCPWorkspaceAccess?) async throws -> [String: Any] {
         let exclusive: Bool
         switch action {
-        case .touchPath, .geometry, .unlockDevice, .installApp: exclusive = true
+        case .touchPath, .geometry, .unlockDevice, .installApp, .accessibility: exclusive = true
         case .management(let op, _, _): exclusive = op != .available
         default: exclusive = false
         }
@@ -222,6 +229,8 @@ extension MCPCommand {
         case .installApp(let file):
             try await access.installApp(file, selected)
             return try mcpObject(["device": selected.udid, "package": file.lastPathComponent, "installed": true])
+        case .accessibility(let command):
+            return try await command.execute(selected: selected, access: access)
         case .webInspector(let request):
             guard selected.isAndroid || !selected.isSimulator else {
                 throw ToolFailure(message: "Web Inspector requires a physical iPhone or iPad, or an Android device or emulator.")

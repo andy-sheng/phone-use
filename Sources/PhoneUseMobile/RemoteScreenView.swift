@@ -647,6 +647,10 @@ struct RemoteScreenView: View {
             }
             status
         }
+        .overlay(alignment: .top) {
+            if showsLockScreen { LockedBadge().padding(.top, 12) }
+        }
+        .animation(.smooth(duration: 0.25), value: showsLockScreen)
     }
 
     /// How much taller than wide the cells are: the tallest picture shown, a phone's until one arrives.
@@ -980,12 +984,30 @@ struct RemoteScreenView: View {
             ScreenStatus(title: "正在连接 Mac", detail: connection.hostName)
         } else if let reason = screen?.closedReason {
             ScreenStatus(title: "设备画面已关闭", detail: reason == "设备画面已关闭" ? nil : reason,
-                         symbol: "rectangle.slash", action: ("重新打开", { connection.reopen() }))
+                         symbol: "rectangle.slash", action: ("重新打开", { connection.reopen(screen?.deviceID) }))
         } else if screen?.isOpening == true {
             ScreenStatus(title: "正在打开设备画面", detail: screen?.name)
+        } else if isOpen, let screen, connection.isDisplayOff(screen.deviceID) {
+            // Covers the last picture, which is out of date while the display is off.
+            let locked = connection.isLocked(screen.deviceID)
+            ScreenStatus(title: "屏幕已关闭", detail: locked ? "设备已锁定" : "设备屏幕亮起后显示画面",
+                         symbol: locked ? "lock.fill" : "moon.fill", action: wakeAction(screen))
+                .background(Color.black)
         } else if isOpen && !hasPicture {
-            FirstFrameStatus(refresh: connection.requestKeyFrame, reopen: { connection.reopen() })
+            FirstFrameStatus(refresh: connection.requestKeyFrame, reopen: { connection.reopen(screen?.deviceID) })
         }
+    }
+
+    /// Whether the focused device shows its lock screen, with its display on.
+    private var showsLockScreen: Bool {
+        guard hasPicture, let screen else { return false }
+        return connection.isLocked(screen.deviceID) && !connection.isDisplayOff(screen.deviceID)
+    }
+
+    /// Wakes a device whose display is off, on Macs that can.
+    private func wakeAction(_ screen: MacConnection.Screen) -> (title: String, run: () -> Void)? {
+        guard screen.capabilities?.wake == true else { return nil }
+        return ("唤醒屏幕", { connection.wake(screen.deviceID) })
     }
 
     fileprivate static let buttonSize: CGFloat = 44

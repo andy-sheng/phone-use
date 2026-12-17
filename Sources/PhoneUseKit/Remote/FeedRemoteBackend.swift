@@ -57,6 +57,10 @@ final class FeedRemoteBackend: RemoteDeviceBackend {
         return FeedRemoteScreen(lease: lease, audio: audio)
     }
 
+    func screenState(of device: DeviceSummary) async -> DeviceScreenState? {
+        await DeviceHub.shared.frequentScreenState(for: device)
+    }
+
     func start(_ device: DeviceSummary) async throws -> String {
         try await prepare()
         if let avd = device.stoppedAVDName {
@@ -101,8 +105,10 @@ final class FeedRemoteScreen: RemoteScreen {
         // Every platform takes hardware keys and pasted text, including iOS before 27.
         // scrcpy captures sound from Android 11; an unknown version is tried and reports why it failed.
         let audio = device.isAndroid && (device.osMajorVersion == 0 || device.osMajorVersion >= 11)
+        // Android video starts on a sleeping display and shows it once it wakes; Home does not wake it.
         return RemoteDeviceCapabilities(buttons: buttons.map(\.rawValue), canRotate: feed.canRotate, keyboard: true,
-                                        keyboardUnavailableReason: nil, clipboard: true, audio: audio)
+                                        keyboardUnavailableReason: nil, clipboard: true, audio: audio,
+                                        wake: device.isAndroid)
     }
 
     var uprightSize: (width: Int, height: Int)? {
@@ -139,6 +145,10 @@ final class FeedRemoteScreen: RemoteScreen {
 
     func press(_ button: HardwareButton) async throws {
         try await liveSession().press(button)
+    }
+
+    func wake() async throws {
+        try await liveSession().wakeScreen()
     }
 
     func rotate(_ direction: DeviceRotationDirection) async throws {

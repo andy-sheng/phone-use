@@ -36,12 +36,38 @@ def locked(adb, serial):
     return parse_keyguard(shell(adb, serial, "dumpsys", "window", "policy"))
 
 
-def parse_keyguard(dump):
+def _keyguard_section(dump):
     section = re.search(r"(?m)^\s*KeyguardServiceDelegate[^\n]*\n((?:[ \t]+[^\n]*\n?)*)", dump)
-    states = re.findall(r"(?m)^\s*showing=(true|false)\s*$", section[1]) if section else []
+    return section[1] if section else ""
+
+
+def parse_keyguard(dump):
+    states = re.findall(r"(?m)^\s*showing=(true|false)\s*$", _keyguard_section(dump))
     if len(states) != 1:
         raise RpcError("unlockUnavailable", "Android did not report the keyguard state")
     return states[0] == "true"
+
+
+# The keyguard's interactive and screen states, by name and by the number older releases print.
+# Interactive follows the power state: awake or dreaming draws, dozing or asleep does not.
+INTERACTIVE_ON = {"INTERACTIVE_STATE_AWAKE": True, "INTERACTIVE_STATE_WAKING": True,
+                  "INTERACTIVE_STATE_SLEEP": False, "INTERACTIVE_STATE_GOING_TO_SLEEP": False,
+                  "0": False, "1": True, "2": True, "3": False}
+SCREEN_ON = {"SCREEN_STATE_ON": True, "SCREEN_STATE_TURNING_ON": True,
+             "SCREEN_STATE_OFF": False, "SCREEN_STATE_TURNING_OFF": False,
+             "0": False, "1": True, "2": True, "3": False}
+
+
+def parse_screen_on(dump):
+    """Whether the display is on, from the same dump as the keyguard; None when not reported.
+    A dozing display counts as off: it draws nothing a remote viewer could use. The interactive
+    state comes first, because some releases leave the screen state at TURNING_ON while dozing."""
+    section = _keyguard_section(dump)
+    for field, states in (("interactiveState", INTERACTIVE_ON), ("screenState", SCREEN_ON)):
+        values = re.findall(rf"(?m)^\s*{field}=(\w+)\s*$", section)
+        if len(values) == 1 and values[0] in states:
+            return states[values[0]]
+    return None
 
 
 def pin_prompt_visible(adb, serial):

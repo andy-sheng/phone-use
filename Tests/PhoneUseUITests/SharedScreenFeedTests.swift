@@ -11,6 +11,7 @@ private final class SharedStream: ScreenStream {
     let layer = CALayer()
     var onFrame: ((Double) -> Void)?
     var onError: ((String) -> Void)?
+    var awaitsDisplayWake = false
     private(set) var stopped = false
 
     func start() async throws {}
@@ -52,6 +53,7 @@ private final class SharedSession: ScreenFeedSession, @unchecked Sendable {
 final class SharedScreenFeedTests: XCTestCase {
     private final class Counter: @unchecked Sendable {
         var opens = 0
+        @MainActor var asleep = false
         @MainActor var streams: [SharedStream] = []
     }
 
@@ -73,6 +75,7 @@ final class SharedScreenFeedTests: XCTestCase {
                 counter.opens += 1
                 return SharedSession(device: device) {
                     let stream = SharedStream()
+                    stream.awaitsDisplayWake = counter.asleep
                     counter.streams.append(stream)
                     return stream
                 }
@@ -120,6 +123,35 @@ final class SharedScreenFeedTests: XCTestCase {
         XCTAssertEqual(remote.feed.phase, .live)
         remote.release()
         XCTAssertTrue(try XCTUnwrap(counter.streams.last).stopped)
+    }
+
+    /// Android video connects to a sleeping display and sends its first frame once it wakes.
+    func testPreviewOfASleepingDisplayShowsTheScreenOffUntilItsFirstFrame() async throws {
+        counter.asleep = true
+        let feeds = feeds()
+        let target = try device()
+        let model = ScreenModel(feeds: feeds)
+        model.requestConnection(to: target)
+        let task = Task { await model.run(device: target) }
+        try await waitUntil { model.stream != nil && !model.isConnecting }
+        XCTAssertTrue(model.isScreenOff)
+
+        let stream = try XCTUnwrap(counter.streams.first)
+        stream.awaitsDisplayWake = false
+        stream.onFrame?(30)
+        XCTAssertFalse(model.isScreenOff)
+
+        // Android says its display went off, which a still screen's missing frames cannot.
+        model.observeLockState(for: target)
+        await model.refreshLockState(for: target) { _ in DeviceScreenState(lock: .unlocked, displayOn: true) }
+        XCTAssertFalse(model.isScreenOff)
+        await model.refreshLockState(for: target) { _ in DeviceScreenState(lock: .locked, displayOn: false) }
+        XCTAssertTrue(model.isScreenOff)
+        XCTAssertEqual(model.lockState, .locked)
+        stream.onFrame?(30)
+        XCTAssertFalse(model.isScreenOff, "frames come again once the display is on")
+        model.cancelConnection()
+        await task.value
     }
 
     func testTerminatingTheFeedEndsThePreview() async throws {

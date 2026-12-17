@@ -550,8 +550,15 @@ private struct DeviceRow: View {
         let system = device.platform == .android ? "Android" : (isIPad ? "iPadOS" : "iOS")
         let version = device.osVersion ?? ""
         let systemVersion = version.isEmpty ? system : "\(system) \(version)"
-        let parts = [systemVersion, connectionName, ThisDevice.isThis(device) ? "此 \(ThisDevice.name)" : ""]
+        let parts = [systemVersion, connectionName, ThisDevice.isThis(device) ? "此 \(ThisDevice.name)" : "", screenSummary]
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// The device's own screen, as the Mac reads it while this client is connected.
+    private var screenSummary: String {
+        guard device.isReady else { return "" }
+        if device.screenOff == true { return "屏幕已关闭" }
+        return device.locked == true ? "已锁定" : ""
     }
 
     private var connectionName: String {

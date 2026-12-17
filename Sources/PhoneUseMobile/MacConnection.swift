@@ -316,6 +316,17 @@ final class MacConnection: ObservableObject {
         return devices.first { $0.id == deviceID }?.occupant
     }
 
+    /// Whether the Mac says the device's display is off. Its last picture is out of date then,
+    /// and a cover stands in for it until the display is on again.
+    func isDisplayOff(_ deviceID: String) -> Bool {
+        devices.first { $0.id == deviceID }?.screenOff == true
+    }
+
+    /// Whether the Mac says the device's lock screen is up.
+    func isLocked(_ deviceID: String) -> Bool {
+        devices.first { $0.id == deviceID }?.locked == true
+    }
+
     private func publishFocus() {
         let focused = screens.first { $0.deviceID == focusedID } ?? screens.first
         if screen != focused { screen = focused }
@@ -621,6 +632,15 @@ final class MacConnection: ObservableObject {
         send(.press(button: "back"))
     }
 
+    /// Turns a shown device's display on while the Mac says it is off. Only Macs that
+    /// take `wake` for the device are asked.
+    func wake(_ deviceID: String) {
+        guard let screen = screens.first(where: { $0.deviceID == deviceID }),
+              screen.capabilities?.wake == true else { return }
+        focus(deviceID)
+        send(.wake)
+    }
+
     /// Sends input to `deviceID`, one of the shown devices.
     func focus(_ deviceID: String) {
         guard focusedID != deviceID, screens.contains(where: { $0.deviceID == deviceID }) else { return }
@@ -656,8 +676,10 @@ final class MacConnection: ObservableObject {
         guard let session else { return }
         if canShowSeveral {
             let ids = screens.map(\.deviceID)
-            // The Mac keeps a device it still shows; leaving it out first opens it anew.
-            if let deviceID { session.post(.show(deviceIDs: ids.filter { $0 != deviceID })) }
+            // The Mac keeps the devices it still shows and sends them no `opened`, so a device
+            // reopened while shown would wait for it forever; leaving them out first opens them
+            // anew. After reconnecting the Mac shows nothing yet and this changes nothing.
+            session.post(.show(deviceIDs: ids.filter { !targets.contains($0) }))
             session.post(.show(deviceIDs: ids))
             if let focusedID { session.post(.focus(deviceID: focusedID)) }
         } else if let id = screens.first?.deviceID {

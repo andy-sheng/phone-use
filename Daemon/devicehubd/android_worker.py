@@ -28,7 +28,9 @@ from devicehubd.lifetime import WORKER_EXIT_DEADLINE, exit_after
 from devicehubd.protocol import RpcError
 
 logger = logging.getLogger("devicehubd.android")
-KEYS = {"home": 3, "back": 4, "volume_up": 24, "volume_down": 25, "lock": 26, "app_switch": 187}
+# "wake" is KEYCODE_WAKEUP: it turns a sleeping display on and, unlike Home or the power button,
+# does nothing when the display is on already. Home does not wake Android.
+KEYS = {"home": 3, "back": 4, "volume_up": 24, "volume_down": 25, "lock": 26, "app_switch": 187, "wake": 224}
 # USB HID usage -> Android KeyEvent.KEYCODE_* on the US keyboard.
 KEYBOARD_CODES = {
     **{usage: 29 + usage - 4 for usage in range(4, 30)},   # A–Z
@@ -115,6 +117,9 @@ class AndroidDevice:
         self._rotation: int | None = None
         self.rotation_control = AndroidRotation(adb_path, serial)
         self.geometry_id = uuid.uuid4().hex
+        # Every token this worker has handed out. A session opened with an earlier worker for this
+        # device carries one it never issued: that session has expired, the display has not turned.
+        self._issued_geometry_ids = {self.geometry_id}
         self._requires_geometry_id = False
         self._input_checked = False
         self._input_starting: threading.Thread | None = None
@@ -157,6 +162,7 @@ class AndroidDevice:
         self.geometry_changed = False
         self._requires_geometry_id = True
         self.geometry_id = uuid.uuid4().hex
+        self._issued_geometry_ids.add(self.geometry_id)
         return {"display": self.display_info()}
 
     def _rotate(self, params, owner):
@@ -301,6 +307,9 @@ class AndroidDevice:
         if action in {"tap", "swipe", "screenshot", "rotate"} or action == "touch" and params.get("phase") != "ended":
             token = params.get("geometryID")
             if (token is not None or self._requires_geometry_id) and token != self.geometry_id:
+                if token is not None and token not in self._issued_geometry_ids:
+                    raise RpcError("sessionExpired", "This Android session was opened before the device "
+                                   "reconnected; open the device session again. Nothing was sent")
                 raise RpcError("displayChanged", "Android rotation changed; reconnect this device session")
         handler = {
             "unlockIdentity": self._unlock_identity, "prepareUnlock": self._prepare_unlock,

@@ -234,12 +234,81 @@ final class MCPCommandTests: XCTestCase {
         let reply = MCPServer.localReply(to: ["id": 1, "method": "tools/list"])!
         let tools = (reply["result"] as! [String: Any])["tools"] as! [[String: Any]]
         let names = Set(tools.compactMap { $0["name"] as? String })
-        XCTAssertEqual(names, Set(MCPManagement.allCases.map(\.rawValue)).union(["list_simulator_options", "create_simulator", "rotate_simulator", "set_simulator_posture", "set_simulator_status_bar", "open_simulator_url", "send_simulator_push", "touch_path", "get_device_settings", "set_appearance", "set_location", "set_audio", "select_device", "connect_device", "release_device", "get_web_preview", "describe_web_protocol", "send_web_command", "read_web_events", "read_web_data", "get_web_dom", "get_web_css_styles", "start_web_network", "get_web_response_body", "reload_web_page", "list_web_pages", "attach_web_page", "read_web_console", "evaluate_web_javascript", "detach_web_page", "list_devices", "unlock_device", "start_recording", "stop_recording", "screenshot", "describe_ui", "tap", "long_press", "swipe", "gesture", "button", "launch_app", "install_app", "type_text", "list_apps", "list_sandbox_files", "read_sandbox_file", "download_sandbox_file"]))
+        XCTAssertEqual(names, Set(MCPManagement.allCases.map(\.rawValue)).union(["list_simulator_options", "create_simulator", "rotate_simulator", "set_simulator_posture", "set_simulator_status_bar", "open_simulator_url", "send_simulator_push", "touch_path", "get_device_settings", "set_appearance", "set_location", "set_audio", "select_device", "connect_device", "release_device", "get_web_preview", "describe_web_protocol", "send_web_command", "read_web_events", "read_web_data", "get_web_dom", "get_web_css_styles", "start_web_network", "get_web_response_body", "reload_web_page", "list_web_pages", "attach_web_page", "read_web_console", "evaluate_web_javascript", "detach_web_page", "list_devices", "unlock_device", "start_recording", "stop_recording", "screenshot", "describe_ui", "inspect_accessibility", "audit_accessibility", "navigate_accessibility", "voiceover_accessibility", "run_accessibility_regression", "tap", "long_press", "swipe", "gesture", "button", "launch_app", "install_app", "type_text", "list_apps", "list_sandbox_files", "read_sandbox_file", "download_sandbox_file"]))
         XCTAssertNotNil(MCPServer.encode(reply), "every schema must remain JSON serializable")
         let handoffTools = tools.filter { ($0["description"] as? String)?.contains("handoff") == true }
         XCTAssertEqual(handoffTools.compactMap { $0["name"] as? String }, ["connect_device"])
         for name in ["get_screen", "press_button", "ui", "snapshot_ui"] {
             XCTAssertNoThrow(try MCPCommand(name: name, arguments: name == "press_button" ? ["button": "home"] : [:]))
+        }
+    }
+
+    func testAccessibilityTestsUseOnlyThePhysicalDeviceService() async throws {
+        let phone = try testDevice("usb-phone", connection: "usb")
+        let session = try TestSession(device: phone)
+        var access = access(session)
+        access.accessibilityTest = { id, request in
+            XCTAssertEqual(id, phone.udid)
+            switch request {
+            case .inspect(let backward, let limit, let includeValue, let includeSpoken):
+                XCTAssertTrue(backward)
+                XCTAssertEqual(limit, 3)
+                XCTAssertFalse(includeValue)
+                XCTAssertFalse(includeSpoken)
+                return Data(#"{"elements":[{"label":"Save"}],"truncated":true}"#.utf8)
+            case .audit(let checks):
+                XCTAssertEqual(checks, [.hitRegion, .description])
+                return Data(#"{"checks":["hit_region","description"],"issue_count":1}"#.utf8)
+            default:
+                XCTFail("Unexpected request \(request)")
+                return Data("{}".utf8)
+            }
+        }
+        let inspect = await MCPServer.handle(request("inspect_accessibility", ["direction": "backward", "limit": 3]), access: access)
+        let audit = await MCPServer.handle(request("audit_accessibility", ["checks": ["hit_region", "description"]]), access: access)
+        let rows = try XCTUnwrap((inspect?["result"] as? [String: Any])?["structuredContent"] as? [String: Any])
+        XCTAssertEqual(rows["device"] as? String, phone.udid)
+        XCTAssertEqual((rows["elements"] as? [[String: String]])?.first?["label"], "Save")
+        let report = try XCTUnwrap((audit?["result"] as? [String: Any])?["structuredContent"] as? [String: Any])
+        XCTAssertEqual(report["issue_count"] as? Int, 1)
+        XCTAssertTrue(session.calls.isEmpty)
+        let tree = await MCPServer.handle(request("describe_ui", [:]), access: access)
+        XCTAssertNil((tree?["result"] as? [String: Any])?["isError"])
+        XCTAssertEqual(session.calls, ["tree"])
+    }
+
+    func testAccessibilityGuardrailsAndDiscovery() async throws {
+        let phone = try testDevice("phone", connection: "usb")
+        for device in [phone, try testDevice(), try testDevice("android:one", platform: "android", connection: "usb")] {
+            let session = try TestSession(device: device)
+            var access = access(session)
+            access.lockStatus = { _ in DeviceLockStatus(.locked) }
+            access.accessibilityTest = { _, _ in
+                XCTFail("Should reject before testing")
+                throw DeviceHubError.connectionClosed
+            }
+            let list = try await result("list_devices", [:], session: session)
+            let rows = (list["structuredContent"] as? [String: Any])?["devices"] as? [[String: Any]]
+            let capabilities = try XCTUnwrap(rows?.first?["capabilities"] as? [String])
+            for name in ["inspect_accessibility", "audit_accessibility"] {
+                XCTAssertEqual(capabilities.contains(name), device.id == phone.id)
+                let reply = await MCPServer.handle(request(name, [:]), access: access)
+                let result = try XCTUnwrap(reply?["result"] as? [String: Any])
+                XCTAssertEqual(result["isError"] as? Bool, true)
+                let message = (result["content"] as? [[String: String]])?.first?["text"] ?? ""
+                XCTAssertTrue(message.contains(device.id == phone.id ? "Unlock" : "physical"), message)
+            }
+        }
+        for bad in [0, 51, 2.5, true, "1", NSNull()] as [Any] {
+            XCTAssertThrowsError(try MCPCommand(name: "inspect_accessibility", arguments: ["limit": bad]))
+        }
+        XCTAssertThrowsError(try MCPCommand(name: "inspect_accessibility", arguments: ["direction": "next"]))
+        XCTAssertThrowsError(try MCPCommand(name: "describe_ui", arguments: ["allow_focus": true]))
+        for bad in [[], ["contrast", "contrast"], ["unknown"], ["contrast", 1], "contrast", NSNull()] as [Any] {
+            XCTAssertThrowsError(try MCPCommand(name: "audit_accessibility", arguments: ["checks": bad]))
+        }
+        for tool in MCPToolCatalog.definitions where (tool["name"] as? String)?.hasSuffix("_accessibility") == true {
+            XCTAssertEqual((tool["annotations"] as? [String: Bool])?["readOnlyHint"], false)
         }
     }
 

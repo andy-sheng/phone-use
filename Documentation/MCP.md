@@ -121,6 +121,11 @@ PhoneUse 窗口右侧的“界面结构”页签会实时显示同一份 `descri
 | `stop_recording` | `recording_id` | 按开始时返回的 ID 停止录制，等待文件写完后返回 `local_path` |
 | `screenshot` | `device?` | JPEG 图像、尺寸、平台、坐标单位与原点 |
 | `describe_ui` | `device?`, `format?: outline/json` | 读取 Android 当前窗口、iOS 模拟器或 iOS 真机开发签名应用的 UI 树，默认返回简洁文本 |
+| `inspect_accessibility` | `device?`, `direction?: forward/backward`, `limit?: 1–50`, `include_value?`, `include_spoken?` | iOS 真机按无障碍焦点顺序批量检查元素，可选读取非安全字段的值和朗读文本，可能滚动页面 |
+| `audit_accessibility` | `device?`, `checks?: string[]`, `annotate_screenshot?` | iOS 真机运行当前页面的原生无障碍审计，返回问题详情、修复建议、解析后的区域、对比度及可选截图标注 |
+| `navigate_accessibility` | `action`, `x?/y?`, `element_action?`, `highlight?`, `return_screen?` | iOS 真机持续无障碍检查会话：支持 `first/last/next/previous/current/stop`、按坐标定点检查（`point`）、执行控件 Action（`perform_action`）与屏幕高亮截图 |
+| `voiceover_accessibility` | `action`, `wait_seconds?`, `return_screen?` | iOS 真机与模拟器的 VoiceOver 状态/开关、真实手势操作（`next/previous/activate/increment/decrement`）与朗读/通知验证（`observe`） |
+| `run_accessibility_regression` | `scenarios?`, `run_audit?`, `checks?`, `capture_screenshots?`, `annotate_screenshots?`, `save_directory?`, `restore_settings?` | iOS 自动无障碍设置回归：依次应用动态字体、深色模式、增强对比度等预设，截图、审计并对比基线差异，结束后自动恢复原始设置 |
 | `tap` | `x, y` 或一个元素选择器；`duration?` | 坐标点击支持可选按住时长；元素点击使用实时无障碍激活 |
 | `long_press` | `x, y, duration?` | 长按，默认 **0.8 秒** |
 | `touch_path` | `points, duration?, return_screen?` | 单指沿多个坐标连续拖动，全程一次按下和抬起 |
@@ -231,6 +236,71 @@ PhoneUse 在读取钥匙串后，从系统界面快照确认空密码框和十�
   真机读取/操作最多执行 30 秒（含排队，不含有限的清理时间）；截断树不能证明匹配唯一，因此拒绝按元素操作。
 - 自绘界面、部分 WebView 和跨进程弹层可能缺失控件；UI 树不保证覆盖所有可见内容。
   缺失时查看截图；无障碍服务错误不会伪造空树或成功操作。
+
+### iOS 真机无障碍测试
+
+先解锁已配对、已开启开发者模式的 iPhone 或 iPad，打开待测页面。调用 `search_tools` 并传入
+`{"group":"accessibility"}` 查看工具。以下示例为 `run_tool` 的参数，使用当前选中的设备。
+建议先截图留存初始状态，再审计，最后检查焦点顺序，避免滚动后审计到另一屏。
+
+```json
+{"name":"audit_accessibility","arguments":{"checks":["contrast","hit_region","description"]}}
+```
+
+省略 `checks` 时运行上述三项中设备支持的检查。显式指定的项目必须全部受支持，且不能为空或重复。
+返回的 `available_checks` 列出可用项目，`checks` 记录本次实际请求的项目。
+
+| 检查项 | 复核重点 |
+| --- | --- |
+| `contrast` | 文字与背景色的对比度 |
+| `hit_region` | 可交互元素的点击区域 |
+| `description` | 辅助功能描述是否充分 |
+| `element_detection` | 是否有视觉可见但辅助功能难以发现的元素 |
+| `traits` | 按钮、链接等特征是否符合操作语义 |
+| `text_clipped` | 文本是否被截断 |
+| `dynamic_text` | 字号变化时内容是否可读、布局是否可用 |
+
+部分检查可能临时改变字号或布局。`issue_count`、`counts` 和 `severity_counts` 统计全部问题，`issues` 最多列出 100 条。
+每条包含 1-based `index`、系统分类编号 `classification`、Apple 分类标识 `code_name`、严重级别 `severity`（`error`/`warning`/`info`）、标题 `title`、详细说明 `description`、修复建议 `fix_suggestion`，并在可用时提供 `check`、`id`、原生 `rect`、解析后的数值 `frame`（`{x, y, width, height}`）、字号、前景色、背景色、计算出的 WCAG 对比度 `contrast_ratio`，以及部分不支持动态字体时的白名单字号分类 `unsupported_font_sizes`。
+传入 `annotate_screenshot: true` 时，会在审计前截取当前页面并在截图上绘制带编号（`#1`、`#2`…）的彩色问题框随报告一起返回。零条问题仅说明本次检查没有发现问题。
+
+```json
+{"name":"inspect_accessibility","arguments":{"direction":"forward","limit":10}}
+```
+
+每次从首个元素向后检查，或用 `backward` 从末尾向前检查。默认最多 10 个，传 `limit: 1` 可只检查起点。
+顺序取自系统 Inspector 焦点，移动时可能滚动，但不会激活元素。按顺序复核 `elements` 中的
+`label`、`role`、`traits`、`hint`、`id`、`enabled` 和语音输入别名 `user_input_labels`。
+`actions` 列出系统报告的操作名称，缺少操作元数据时为 `null`，不会执行这些操作。
+默认不请求输入值和朗读描述；传入 `include_value: true` 或 `include_spoken: true` 可对非安全控件开启。识别到安全输入框时始终省略标签、值与朗读文本并返回 `redacted: true`。
+`stop_reason: end` 表示到达另一端，`frame_available` 如实标明设备是否上报了元素坐标框（iOS 27 `axauditd` 检查属性本身不包含 Frame，可用 `navigate_accessibility` 配合 `highlight: true` 与 `return_screen: true` 截出系统高亮框）。
+
+```json
+{"name":"navigate_accessibility","arguments":{"action":"next","highlight":true,"return_screen":true}}
+```
+
+`navigate_accessibility` 在同一条独立检查通道上持续保持无障碍焦点（120 秒空闲自动清理，不触碰设置通道）：
+- `first` / `last` / `next` / `previous` / `current` / `stop`：逐个移动或重读当前元素，报告 `step_index`、`at_boundary`、`moved`、`repeated`、`spoken_description`、非安全字段 `value` 以及捕获的无障碍通知。
+- `point`（传 `x`、`y`，iOS points 坐标）：通过 `deviceFetchElementAtNormalizedDeviceCoordinate:` 按屏幕坐标定点检查单个元素，支持开发签名与非开发签名应用，并无缝接入后续 `next`/`previous` 导航；`return_screen: true` 时截图会同时标出检查坐标十字准星和系统原生高亮框。
+- `perform_action`（传 `element_action`，如 `"Activate"`、`"Increment"`、`"Decrement"` 或自定义 Action 名称）：对当前焦点元素执行无障碍操作并返回随后捕获的公告/布局通知。按 iOS `axauditd` 权限规则，直接执行 Inspector Action 仅支持开发签名应用（`get-task-allow=true`）；非开发签名应用请改用 `voiceover_accessibility` 或坐标点击。
+
+```json
+{"name":"voiceover_accessibility","arguments":{"action":"next","wait_seconds":0.6,"return_screen":true}}
+```
+
+`voiceover_accessibility` 用于真实 VoiceOver 操作与朗读验证（支持 iOS 真机与模拟器）：
+- `status` / `enable` / `disable`：读取或切换 VoiceOver（依赖 Xcode `devicectl` 支持）。
+- `next`（右滑）/ `previous`（左滑）/ `activate`（双击）/ `increment`（上滑）/ `decrement`（下滑）/ `observe`（只监听不发手势）：在 VoiceOver 开启时发送真实触摸手势；iOS 真机在手势前后自动挂接 `axauditd` 事件监听，返回焦点变化、朗读文本 `spoken_description` 以及 `UIAccessibilityAnnouncementNotification` 等无障碍公告，开发签名与非开发签名应用均可用。
+
+```json
+{"name":"run_accessibility_regression","arguments":{"run_audit":true,"annotate_screenshots":true,"save_directory":"/tmp/a11y-regression"}}
+```
+
+`run_accessibility_regression` 在当前页面上自动执行多组无障碍设置回归（支持 iOS 真机与模拟器；默认覆盖基线、超大动态字体 `accessibility-extra-large` / `accessibility-extra-extra-extra-large`、增强对比度、深色模式与降低透明度，也可通过 `scenarios` 自定义最多 12 组组合）。
+每组都会先从基线独立切换设置，等待页面重排后截图并可选运行原生审计与基线问题差值 `delta_vs_baseline`；后端不支持的设置项会记录在 `unsupported_settings` 并自动跳过而不中断流程。全部结束或中途失败时都会自动将已修改的设置恢复到基线值。
+
+非开发签名应用也可以测试，具体信息取决于系统和应用暴露的内容。标签可能被截短，缺少的属性需要人工复核。
+上述工具都只在显式调用时运行。`describe_ui`、侧栏自动刷新和元素选择器仍使用原有的 UI 树能力。
 
 ### 元素选择器和输入
 
