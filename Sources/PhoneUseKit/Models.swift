@@ -196,10 +196,15 @@ public struct DisplayInfo: Codable, Equatable, Sendable {
     var geometryID: String?
     /// Android punch holes and notches as `[x, y, width, height]` of the upright screen.
     var screenCutouts: [[Double]]?
+    /// The Android logical display size this session chose (`wm size`), in the natural orientation.
+    var screenSizeOverride: [Int]?
+    /// Whether the Android panel is landscape when upright. Sent while an overridden logical
+    /// display has another shape than the panel, which then no longer shows it.
+    var androidNaturalLandscape: Bool?
 
     var androidFrameOrientation: DeviceOrientation? {
         guard let rotation = androidRotation, (0...3).contains(rotation) else { return nil }
-        let naturalLandscape = (pixelWidth > pixelHeight) != (rotation % 2 == 1)
+        let naturalLandscape = androidNaturalLandscape ?? ((pixelWidth > pixelHeight) != (rotation % 2 == 1))
         return DeviceOrientation.allCases[((naturalLandscape ? 1 : 0) - rotation + 4) % 4]
     }
 
@@ -210,6 +215,11 @@ public struct DisplayInfo: Codable, Equatable, Sendable {
                   values[2] > 0, values[3] > 0 else { return nil }
             return CGRect(x: values[0], y: values[1], width: values[2], height: values[3])
         }
+    }
+
+    var androidScreenSize: DeviceScreenSize? {
+        guard let size = screenSizeOverride, size.count == 2 else { return nil }
+        return try? DeviceScreenSize(width: size[0], height: size[1])
     }
 
     public var pointWidth: Double { pixelWidth / pointScale }

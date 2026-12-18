@@ -32,6 +32,11 @@ public final class ScreenModel: ObservableObject {
     @Published private(set) var isRecording = false
     @Published private(set) var canFold = false
     @Published private(set) var canRotate = false
+    @Published private(set) var canResizeScreen = false
+    /// The size chosen for the screen, or nil for the device's own.
+    @Published private(set) var screenSize: DeviceScreenSize?
+    /// The preview shows the foreground app's resizable scene rather than the device screen.
+    @Published private(set) var showsResizableScene = false
     @Published private(set) var previewOrientation = DeviceOrientation.portrait
     @Published private(set) var isChangingGeometry = false
     @Published private(set) var posture: SimulatorPosture? {
@@ -179,6 +184,9 @@ public final class ScreenModel: ObservableObject {
         display = nil
         canFold = false
         canRotate = false
+        canResizeScreen = false
+        screenSize = nil
+        showsResizableScene = false
         previewOrientation = .portrait
         frameOrientation = previousGeometry?.orientation
         showsInnerPanel = previousGeometry?.innerPanel ?? false
@@ -284,6 +292,7 @@ public final class ScreenModel: ObservableObject {
         session = feed.session
         canFold = feed.canFold
         canRotate = feed.canRotate
+        canResizeScreen = feed.canResizeScreen
         if posture != feed.posture { posture = feed.posture }
         if let geometry = feed.geometry { apply(geometry) }
         if isChangingGeometry != feed.isChangingGeometry { isChangingGeometry = feed.isChangingGeometry }
@@ -304,6 +313,7 @@ public final class ScreenModel: ObservableObject {
                 session = feed.session
                 canFold = feed.canFold
                 canRotate = feed.canRotate
+                canResizeScreen = feed.canResizeScreen
             case .live:
                 adopt(feed)
                 status = nil
@@ -489,6 +499,8 @@ public final class ScreenModel: ObservableObject {
         if showsInnerPanel != geometry.showsInnerPanel { showsInnerPanel = geometry.showsInnerPanel }
         if screenCutouts != geometry.screenCutouts { screenCutouts = geometry.screenCutouts }
         if previewOrientation != geometry.previewOrientation { previewOrientation = geometry.previewOrientation }
+        if screenSize != geometry.screenSize { screenSize = geometry.screenSize }
+        if showsResizableScene != geometry.showsResizableScene { showsResizableScene = geometry.showsResizableScene }
         let next = geometry.display
         if display?.pixelWidth != next.pixelWidth || display?.pixelHeight != next.pixelHeight {
             display = next
@@ -506,6 +518,9 @@ public final class ScreenModel: ObservableObject {
 
     func rotate(_ direction: DeviceRotationDirection) { requestGeometry(.rotation(direction)) }
 
+    /// Nil restores the device's own size.
+    func setScreenSize(_ size: DeviceScreenSize?) { requestGeometry(.screenSize(size)) }
+
     private func requestGeometry(_ change: SimulatorGeometryChange) {
         let generation = runGeneration
         Task {
@@ -515,7 +530,7 @@ public final class ScreenModel: ObservableObject {
         }
     }
 
-    /// Rotates or folds through the shared feed, which first ends this preview's touch and recording.
+    /// Rotates, folds or resizes through the shared feed, which first ends this preview's touch and recording.
     func changeGeometry(_ change: SimulatorGeometryChange) async throws {
         guard let feed = lease?.feed, stream != nil, !isChangingGeometry else {
             throw DeviceHubError.deviceNotReady("Device screen is busy.")

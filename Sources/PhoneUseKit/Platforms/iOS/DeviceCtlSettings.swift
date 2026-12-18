@@ -234,10 +234,15 @@ enum DeviceCtl {
         }())
     }
 
-    /// The localized description in a `devicectl` error document.
+    /// The localized description in a `devicectl` error document, followed by its reason if any.
     static func failure(in document: [String: Any]?) -> String? {
-        guard let info = (document?["error"] as? [String: Any])?["userInfo"] as? [String: Any],
-              let description = info["NSLocalizedDescription"] else { return nil }
-        return (description as? [String: Any])?["string"] as? String ?? description as? String
+        guard let info = (document?["error"] as? [String: Any])?["userInfo"] as? [String: Any] else { return nil }
+        func text(_ key: String) -> String? {
+            let value = info[key]
+            return (value as? [String: Any])?["string"] as? String ?? value as? String
+        }
+        guard let description = text("NSLocalizedDescription") else { return nil }
+        guard let reason = text("NSLocalizedFailureReason"), !reason.isEmpty else { return description }
+        return "\(description) \(reason)"
     }
 }

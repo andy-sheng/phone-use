@@ -14,6 +14,8 @@ Clients (the app, the MCP server, the CLI) connect to a Unix socket and speak th
 * ``accessibilitySettings`` -> ``{settings}``; ``setAccessibilitySetting`` (``name``, JSON ``value``)
 * ``simulateLocation`` (``latitude``, ``longitude``); ``clearLocation``
 * ``androidCommand`` -> platform-neutral screenshot/input replies (Android only)
+* ``devicePerformance`` -> one sample of CPU, memory, frame rate, battery, thermal state and the busiest
+  processes (Android over ADB, physical iOS through its worker; simulators are sampled by the client)
 
 Available iOS simulators are listed with connection ``simulator``. Clients control them in-process
 through CoreSimulator; ``openDevice`` acknowledges them without starting a worker.
@@ -46,6 +48,7 @@ from devicehubd.android_web_inspector import AndroidWebInspector
 from devicehubd.android_ui import DUMP_COMMAND, ui_tree
 from devicehubd.android_unlock import parse_identity, parse_keyguard, parse_screen_on
 from devicehubd.app_install import install_apk, package_file
+from devicehubd.performance import ANDROID_SAMPLE_SCRIPT, parse_android_sample
 from devicehubd.protocol import RpcError
 from devicehubd.simulator import SIMULATOR, SimulatorAttachment, SimulatorDiscovery
 from devicehubd.transports import (
@@ -971,8 +974,26 @@ class Supervisor:
         data = await sandbox.read(params.get("path"), params.get("offset"), params.get("size"))
         return {"data": base64.b64encode(data).decode("ascii"), "user": user}
 
+    async def device_performance(self, udid: Optional[str]) -> Any:
+        record = self._record(udid)
+        if record.platform == "android":
+            if record.adb_state != "device" or not record.adb_serial:
+                raise RpcError("deviceNotReady", "Android device is not ready")
+            try:
+                output = await self.android.command("-s", record.adb_serial, "shell", ANDROID_SAMPLE_SCRIPT, timeout=10)
+            except TimeoutError:
+                raise RpcError("timeout", "Android performance sampling timed out") from None
+            except (OSError, ConnectionError) as error:
+                raise RpcError("performanceUnavailable", f"Cannot read Android performance through ADB: {error}") from None
+            return parse_android_sample(output)
+        self._ios_record(udid)
+        worker = await self._worker(record.udid)
+        return await worker.call("performance", {}, timeout=20)
+
     async def dispatch(self, method: str, params: dict[str, Any], writer: asyncio.StreamWriter) -> Any:
         udid = params.get("udid")
+        if method == "devicePerformance":
+            return await self.device_performance(udid)
         if method == "hello":
             return {"version": VERSION, "pid": os.getpid()}
         if method == "listDevices":

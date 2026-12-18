@@ -21,6 +21,7 @@ from typing import Any
 from devicehubd import android_unlock, protocol
 from devicehubd.android_control import ACTION_DOWN, ACTION_MOVE, ACTION_UP, KEY_DOWN, KEY_UP, AdbDriver
 from devicehubd.android_display import read_display_geometry, read_screen_cutouts
+from devicehubd.android_display_size import AndroidDisplaySize
 from devicehubd.android_rotation import AndroidRotation
 from devicehubd.android_video import AndroidVideoManager
 from devicehubd.keyboard import preview_keys
@@ -116,6 +117,7 @@ class AndroidDevice:
         self._tap_hold, self._swipe_step = tap_hold, swipe_step
         self._rotation: int | None = None
         self.rotation_control = AndroidRotation(adb_path, serial)
+        self.size_control = AndroidDisplaySize(adb_path, serial)
         self.geometry_id = uuid.uuid4().hex
         # Every token this worker has handed out. A session opened with an earlier worker for this
         # device carries one it never issued: that session has expired, the display has not turned.
@@ -152,9 +154,16 @@ class AndroidDevice:
         return {"services": [], "display": self.display_info()}
 
     def display_info(self):
-        return {"pixelWidth": self.width, "pixelHeight": self.height, "pointScale": 1,
+        info = {"pixelWidth": self.width, "pixelHeight": self.height, "pointScale": 1,
                 "androidRotation": self._rotation, "geometryID": self.geometry_id,
                 "screenCutouts": self.screen_cutouts}
+        if self.size_control.is_overridden:
+            # The panel letterboxes a logical display of another shape, so its cutouts no longer
+            # line up, and the logical shape no longer tells which way up the panel is.
+            info["screenCutouts"] = []
+            info["screenSizeOverride"] = list(self.size_control.current)
+            info["androidNaturalLandscape"] = self.size_control.natural_landscape
+        return info
 
     def _adopt_geometry(self, geometry):
         self.physical_id = geometry.physical_id
@@ -177,8 +186,33 @@ class AndroidDevice:
         geometry = self.rotation_control.turn(owner, target, lambda: self._geometry_reader(self.adb_path, self.serial))
         return self._adopt_geometry(geometry)
 
+    def _set_display_size(self, params, owner):
+        if not owner:
+            raise RpcError("invalidParams", "Changing the display size requires an owner")
+        size = None
+        if params.get("reset") != "true":
+            size = (self._side(params, "width"), self._side(params, "height"))
+        self.release(owner)
+        self._idle_touch()
+        self._check_geometry()
+        geometry = self.size_control.change(owner, size, lambda: self._geometry_reader(self.adb_path, self.serial))
+        return {"display": self.display_info()} if geometry is None else self._adopt_geometry(geometry)
+
+    def _side(self, params: dict[str, str], key: str) -> int:
+        value = self._number(params, key, 1, 100_000)
+        if not value.is_integer():
+            raise RpcError("invalidParams", f"{key} must be a whole number of pixels")
+        return int(value)
+
     def _restore_rotation(self, params, owner):
-        if owner and self.rotation_control.restore(owner):
+        """Restores this owner's rotation and display size."""
+        restored = False
+        if owner:
+            try:
+                restored = self.rotation_control.restore(owner)
+            finally:
+                restored = self.size_control.restore(owner) or restored
+        if restored:
             self.geometry_changed = True
             # WindowManager applies restored sensor/app preferences asynchronously.
             # Wait for a stable viewport before advertising geometry to the next preview.
@@ -304,7 +338,8 @@ class AndroidDevice:
             raise RpcError("disconnected", "The Android session is closed")
         if self.failed:
             raise RpcError("invalidState", "An Android operation timed out; close and reopen the device")
-        if action in {"tap", "swipe", "screenshot", "rotate"} or action == "touch" and params.get("phase") != "ended":
+        if (action in {"tap", "swipe", "screenshot", "rotate", "setDisplaySize"}
+                or action == "touch" and params.get("phase") != "ended"):
             token = params.get("geometryID")
             if (token is not None or self._requires_geometry_id) and token != self.geometry_id:
                 if token is not None and token not in self._issued_geometry_ids:
@@ -318,6 +353,7 @@ class AndroidDevice:
             "swipe": self._swipe, "press": self._press, "keyboardInput": self._keyboard_input, "launch": self._launch,
             "typeText": self._type_text, "readClipboard": self._read_clipboard,
             "rotate": self._rotate, "restoreRotation": self._restore_rotation,
+            "setDisplaySize": self._set_display_size,
         }.get(action)
         if handler is None:
             raise RpcError("unknownMethod", f"Unknown Android action: {action}")
@@ -532,6 +568,10 @@ class AndroidDevice:
             self.rotation_control.restore()
         except RpcError as error:
             logger.warning("Could not restore Android rotation: %s", error)
+        try:
+            self.size_control.restore()
+        except RpcError as error:
+            logger.warning("Could not restore Android display size: %s", error)
         driver, self.driver = self.driver, None
         if driver is not None:
             with contextlib.suppress(Exception):

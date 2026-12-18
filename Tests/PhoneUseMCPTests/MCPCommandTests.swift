@@ -44,6 +44,13 @@ private final class TestSession: MCPDeviceSession, @unchecked Sendable {
     let canFold = true
     func rotate(_ direction: DeviceRotationDirection) async throws { append("rotate " + direction.rawValue) }
     func setPosture(_ posture: SimulatorPosture) async throws { append("posture " + posture.rawValue) }
+    var canResizeScreen = true
+    private var chosenSize: DeviceScreenSize?
+    var screenSize: DeviceScreenSize? { lock.withLock { chosenSize } }
+    func setScreenSize(_ size: DeviceScreenSize?) async throws {
+        append("size " + (size.map { "\($0.width)x\($0.height)" } ?? "reset"))
+        lock.withLock { chosenSize = size }
+    }
     func sendTouch(_ phase: TouchPhase, x: Double, y: Double) async throws {
         append("\(phase) \(x),\(y)")
         if phase == .moved && failMove { throw DeviceHubError.connectionClosed }
@@ -234,7 +241,7 @@ final class MCPCommandTests: XCTestCase {
         let reply = MCPServer.localReply(to: ["id": 1, "method": "tools/list"])!
         let tools = (reply["result"] as! [String: Any])["tools"] as! [[String: Any]]
         let names = Set(tools.compactMap { $0["name"] as? String })
-        XCTAssertEqual(names, Set(MCPManagement.allCases.map(\.rawValue)).union(["list_simulator_options", "create_simulator", "rotate_simulator", "set_simulator_posture", "set_simulator_status_bar", "open_simulator_url", "send_simulator_push", "touch_path", "get_device_settings", "set_appearance", "set_location", "set_audio", "select_device", "connect_device", "release_device", "get_web_preview", "describe_web_protocol", "send_web_command", "read_web_events", "read_web_data", "get_web_dom", "get_web_css_styles", "start_web_network", "get_web_response_body", "reload_web_page", "list_web_pages", "attach_web_page", "read_web_console", "evaluate_web_javascript", "detach_web_page", "list_devices", "unlock_device", "start_recording", "stop_recording", "screenshot", "describe_ui", "inspect_accessibility", "audit_accessibility", "navigate_accessibility", "voiceover_accessibility", "run_accessibility_regression", "tap", "long_press", "swipe", "gesture", "button", "launch_app", "install_app", "type_text", "list_apps", "list_sandbox_files", "read_sandbox_file", "download_sandbox_file"]))
+        XCTAssertEqual(names, Set(MCPManagement.allCases.map(\.rawValue)).union(["list_simulator_options", "create_simulator", "rotate_simulator", "set_simulator_posture", "set_screen_size", "set_simulator_status_bar", "open_simulator_url", "send_simulator_push", "touch_path", "get_device_settings", "set_appearance", "set_location", "set_audio", "select_device", "connect_device", "release_device", "get_web_preview", "describe_web_protocol", "send_web_command", "read_web_events", "read_web_data", "get_web_dom", "get_web_css_styles", "start_web_network", "get_web_response_body", "reload_web_page", "list_web_pages", "attach_web_page", "read_web_console", "evaluate_web_javascript", "detach_web_page", "list_devices", "unlock_device", "start_recording", "stop_recording", "screenshot", "get_performance", "describe_ui", "inspect_accessibility", "audit_accessibility", "navigate_accessibility", "voiceover_accessibility", "run_accessibility_regression", "tap", "long_press", "swipe", "gesture", "button", "launch_app", "install_app", "type_text", "list_apps", "list_sandbox_files", "read_sandbox_file", "download_sandbox_file"]))
         XCTAssertNotNil(MCPServer.encode(reply), "every schema must remain JSON serializable")
         let handoffTools = tools.filter { ($0["description"] as? String)?.contains("handoff") == true }
         XCTAssertEqual(handoffTools.compactMap { $0["name"] as? String }, ["connect_device"])
@@ -460,6 +467,46 @@ final class MCPCommandTests: XCTestCase {
         let failure = try await result("rotate_simulator", ["direction": "left"], session: android)
         XCTAssertEqual(failure["isError"] as? Bool, true)
         XCTAssertTrue(android.calls.isEmpty)
+    }
+
+    func testScreenSizeParsesStrictlyAndReportsTheDeviceUnit() async throws {
+        guard case .geometry(.screenSize(let size?)) = try MCPCommand(name: "set_screen_size", arguments: ["width": 390, "height": 844]).action,
+              case .geometry(.screenSize(nil)) = try MCPCommand(name: "set_screen_size", arguments: ["reset": true]).action else {
+            return XCTFail("set_screen_size must parse as a screen size change")
+        }
+        XCTAssertEqual(size, try DeviceScreenSize(width: 390, height: 844))
+        for arguments: [String: Any] in [[:], ["width": 390], ["width": 390.5, "height": 844], ["width": 0, "height": 844],
+                                         ["width": 390, "height": 844, "reset": true], ["reset": "yes"], ["reset": false]] {
+            XCTAssertThrowsError(try MCPCommand(name: "set_screen_size", arguments: arguments), "\(arguments)")
+        }
+
+        let simulator = try TestSession(width: 1206, height: 2622, scale: 3)
+        let resizedReply = try await result("set_screen_size", ["width": 390, "height": 844], session: simulator)
+        let resized = try XCTUnwrap(resizedReply["structuredContent"] as? [String: Any])
+        XCTAssertEqual(resized["unit"] as? String, "points")
+        XCTAssertEqual(resized["width"] as? Double, 402)
+        XCTAssertEqual(resized["requested_width"] as? Int, 390)
+        XCTAssertEqual(resized["resized"] as? Bool, true)
+        let resetReply = try await result("set_screen_size", ["reset": true], session: simulator)
+        let reset = try XCTUnwrap(resetReply["structuredContent"] as? [String: Any])
+        XCTAssertEqual(reset["resized"] as? Bool, false)
+        XCTAssertNil(reset["requested_width"])
+        XCTAssertEqual(simulator.calls, ["size 390x844", "size reset"])
+
+        let android = try TestSession(device: testDevice("android:one", platform: "android", connection: "usb"), width: 1080, height: 2400)
+        let pixelsReply = try await result("set_screen_size", ["width": 720, "height": 1280], session: android)
+        let pixels = try XCTUnwrap(pixelsReply["structuredContent"] as? [String: Any])
+        XCTAssertEqual(pixels["unit"] as? String, "pixels")
+        XCTAssertEqual(pixels["width"] as? Double, 1080)
+
+        let phone = try TestSession(device: testDevice("ios:one", platform: "ios", connection: "usb"))
+        let refused = try await result("set_screen_size", ["width": 390, "height": 844], session: phone)
+        XCTAssertEqual(refused["isError"] as? Bool, true)
+        let fixed = try TestSession()
+        fixed.canResizeScreen = false
+        let unsupported = try await result("set_screen_size", ["width": 390, "height": 844], session: fixed)
+        XCTAssertEqual(unsupported["isError"] as? Bool, true)
+        XCTAssertTrue(phone.calls.isEmpty && fixed.calls.isEmpty)
     }
 
     func testCoordinateConversionsAndLegacyDurations() async throws {

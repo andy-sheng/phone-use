@@ -120,6 +120,7 @@ PhoneUse 窗口右侧的“界面结构”页签会实时显示同一份 `descri
 | `start_recording` | `device?` | 开始录制 MP4，返回 `recording_id`、设备标识和 Mac 上的 `local_path` |
 | `stop_recording` | `recording_id` | 按开始时返回的 ID 停止录制，等待文件写完后返回 `local_path` |
 | `screenshot` | `device?` | JPEG 图像、尺寸、平台、坐标单位与原点 |
+| `get_performance` | `device?` | 一次性能采样：整机 CPU（含每核）、内存、帧率、电池、Android 热状态与前台应用，以及 CPU 占用最高的进程；iOS 真机另含 GPU 利用率。模拟器只统计其在 Mac 上的进程。平台未提供的字段省略，不打开屏幕预览 |
 | `describe_ui` | `device?`, `format?: outline/json` | 读取 Android 当前窗口、iOS 模拟器或 iOS 真机开发签名应用的 UI 树，默认返回简洁文本 |
 | `inspect_accessibility` | `device?`, `direction?: forward/backward`, `limit?: 1–50`, `include_value?`, `include_spoken?` | iOS 真机按无障碍焦点顺序批量检查元素，可选读取非安全字段的值和朗读文本，可能滚动页面 |
 | `audit_accessibility` | `device?`, `checks?: string[]`, `annotate_screenshot?` | iOS 真机运行当前页面的原生无障碍审计，返回问题详情、修复建议、解析后的区域、对比度及可选截图标注 |
@@ -161,7 +162,7 @@ PhoneUse 在读取钥匙串后，从系统界面快照确认空密码框和十�
 10 秒，延迟允许 0–10 秒。`return_screen: true` 在操作及 `post_delay` 后再等待 0.6 秒截图。
 截图失败会明确报告“操作已发送、截图失败”，不会将它伪装成输入失败或自动重发输入。
 
-### 设备管理、旋转与折叠
+### 设备管理、旋转、折叠与屏幕尺寸
 
 先调用 `list_management_actions` 查询所选设备在当前状态下可用的管理操作。休眠的模拟器在 `list_devices` 中以 `connection: snapshot` 列出，并附带 `apps`、`snapshot_bytes`、`hibernated_at`；由快照恢复的模拟器行带 `resumed_from`。Agent 用完自己恢复的模拟器后应调用 `hibernate_simulator` 释放空间；其他模拟器只在用户要求时休眠。每次执行时会重新检查设备与本机工具链。关机模拟器可从 `list_devices` 取标识后直接传给 `start_simulator`；它会等待启动完成，设备发现列表可能稍后刷新。
 
@@ -179,8 +180,9 @@ PhoneUse 在读取钥匙串后，从系统界面快照确认空密码框和十�
 | `collect_sysdiagnose` | 从支持的真机收集诊断，`directory` 为 Mac 上已有目录的绝对路径，调用可能持续数分钟 |
 | `rotate_simulator` | `direction` 为 `left` 或 `right`，每次 90° |
 | `set_simulator_posture` | 支持折叠的模拟器接受 `closed`、`partiallyOpen`、`openFlat` |
+| `set_screen_size` | 传整数 `width` 与 `height` 改变屏幕尺寸，或传 `reset: true` 恢复。iOS 模拟器（iOS 27 运行时）把前台 App 移到可调整尺寸的窗口，单位为 points，App 可能限制尺寸，期间不能旋转或折叠；Android 使用 `wm size`，单位为像素。结果的 `requested_width`、`requested_height` 为请求值，`width`、`height` 为实际画面，`resized` 表示是否仍在自定义尺寸。iOS 真机不支持 |
 
-旋转和折叠使用当前设备会话；返回的 `width`、`height` 单位为 points。改变屏幕形态前会结束目标设备上的录屏；有 MCP 录屏时，结果的 `saved_recording.local_path` 提供文件路径。下一次触摸前应重新截图。
+旋转和折叠使用当前设备会话；返回的 `width`、`height` 单位为 points（Android 的 `set_screen_size` 为像素）。用完自定义尺寸后传 `reset: true` 恢复；关闭设备会话或结束 App 中的预览时也会恢复，`release_device` 不会。改变屏幕形态前会结束目标设备上的录屏；有 MCP 录屏时，结果的 `saved_recording.local_path` 提供文件路径。下一次触摸前应重新截图。
 
 ### 模拟器开发工具
 

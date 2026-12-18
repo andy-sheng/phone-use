@@ -3,6 +3,8 @@ import Foundation
 
 public enum SimulatorGeometryChange: Sendable {
     case rotation(DeviceRotationDirection), posture(SimulatorPosture)
+    /// A size of the device's choosing (see `DeviceScreenSize`), or nil for its own.
+    case screenSize(DeviceScreenSize?)
 }
 
 /// A shared device facade backed by exactly one platform-specific control adapter.
@@ -119,7 +121,12 @@ public final class DeviceSession: @unchecked Sendable {
         try await simulator.rotate(direction)
     }
 
+    /// Undoes what the preview changed for the time it was open: Android's rotation and display
+    /// size, and a simulator app's resizable scene.
     public func restorePreviewRotation() async throws {
+        if let simulator = connection as? SimulatorDeviceConnection, simulator.screenSize != nil {
+            try await simulator.setScreenSize(nil)
+        }
         try await (connection as? AndroidDeviceConnection)?.restoreRotation()
     }
 
@@ -128,6 +135,36 @@ public final class DeviceSession: @unchecked Sendable {
             throw DeviceHubError.capabilityUnavailable("simulator folding on this connection")
         }
         try await simulator.setPosture(posture)
+    }
+
+    /// Whether `setScreenSize` works here: Android, or an iOS simulator whose runtime can host
+    /// the foreground app in a resizable scene. Physical iOS devices have no such display.
+    public var canResizeScreen: Bool {
+        (connection as? SimulatorDeviceConnection)?.canResizeScreen == true
+            || (connection as? AndroidDeviceConnection)?.display.geometryID != nil
+    }
+
+    /// The size this session chose with `setScreenSize`, or nil for the device's own.
+    public var screenSize: DeviceScreenSize? {
+        if let simulator = connection as? SimulatorDeviceConnection { return simulator.screenSize }
+        return (connection as? AndroidDeviceConnection)?.display.androidScreenSize
+    }
+
+    /// Whether the screen shows the foreground app's resizable scene instead of the device screen.
+    public var showsResizableScene: Bool { simulatorDisplay?.showsResizableScene == true }
+
+    /// See `DeviceScreenSize`. Nil restores the device's own size; closing the session does too.
+    public func setScreenSize(_ size: DeviceScreenSize?) async throws {
+        if let android = connection as? AndroidDeviceConnection {
+            try await android.setScreenSize(size)
+            return
+        }
+        guard let simulator = connection as? SimulatorDeviceConnection, simulator.canResizeScreen else {
+            throw DeviceHubError.capabilityUnavailable(device.isSimulator
+                ? "app resizing on this simulator (needs an iOS 27 or later runtime and Xcode 27)"
+                : "screen resizing on a physical iPhone or iPad")
+        }
+        try await simulator.setScreenSize(size)
     }
     public let services: Set<String>
 

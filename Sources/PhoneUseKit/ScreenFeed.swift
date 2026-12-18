@@ -26,6 +26,10 @@ public struct ScreenFeedGeometry: Equatable, Sendable {
     public let showsInnerPanel: Bool
     /// Punch holes and notches, normalized to the upright screen.
     public let screenCutouts: [CGRect]
+    /// The size chosen with `changeGeometry(.screenSize(_:))`, or nil for the device's own.
+    public let screenSize: DeviceScreenSize?
+    /// Whether the screen is the foreground app's resizable scene rather than the device screen.
+    public let showsResizableScene: Bool
 }
 
 public enum ScreenFeedEvent {
@@ -57,15 +61,28 @@ protocol ScreenFeedSession: AnyObject {
     var showsInnerPanel: Bool { get }
     var canRotate: Bool { get }
     var canFold: Bool { get }
+    var canResizeScreen: Bool { get }
+    var screenSize: DeviceScreenSize? { get }
+    var showsResizableScene: Bool { get }
     var onTouchError: (@Sendable (String) -> Void)? { get set }
     func preparePreviewRotation() async
     func refreshPhysicalDisplay() async -> Bool
     func refreshPreviewOrientation() async -> Bool
     func rotate(_ direction: DeviceRotationDirection) async throws
     func setPosture(_ posture: SimulatorPosture) async throws
+    func setScreenSize(_ size: DeviceScreenSize?) async throws
     func restorePreviewRotation() async throws
     @MainActor func makeFeedStream(captureFrames: Bool) async -> any ScreenStream
     @MainActor func makeFeedVideoStream(captureFrames: Bool) async -> (any ScreenStream)?
+}
+
+extension ScreenFeedSession {
+    var canResizeScreen: Bool { false }
+    var screenSize: DeviceScreenSize? { nil }
+    var showsResizableScene: Bool { false }
+    func setScreenSize(_ size: DeviceScreenSize?) async throws {
+        throw DeviceHubError.capabilityUnavailable("screen resizing")
+    }
 }
 
 extension DeviceSession: ScreenFeedSession {
@@ -214,6 +231,7 @@ public final class ScreenFeed {
     public private(set) var posture: SimulatorPosture?
     public private(set) var canRotate = false
     public private(set) var canFold = false
+    public private(set) var canResizeScreen = false
 
     /// The open session while the feed is live.
     public var session: DeviceSession? { current as? DeviceSession }
@@ -450,6 +468,7 @@ public final class ScreenFeed {
         guard isCurrent(generation) else { return }
         canRotate = session.canRotate
         canFold = session.canFold
+        canResizeScreen = session.canResizeScreen
         updateGeometry()
         setPhase(.startingStream)
         let stream = await session.makeFeedStream(captureFrames: capturesFrames)
@@ -533,7 +552,8 @@ public final class ScreenFeed {
         let orientation = session.previewOrientation
         let next = ScreenFeedGeometry(display: orientation.display(session.display), previewOrientation: orientation,
                                       frameOrientation: session.frameOrientation, showsInnerPanel: session.showsInnerPanel,
-                                      screenCutouts: session.screenCutouts)
+                                      screenCutouts: session.screenCutouts, screenSize: session.screenSize,
+                                      showsResizableScene: session.showsResizableScene)
         guard next != geometry else { return }
         geometry = next
         emit(.geometry(next))
@@ -541,7 +561,7 @@ public final class ScreenFeed {
 
     // MARK: Geometry
 
-    /// Rotates or folds the device for every client. Only one change runs at a time.
+    /// Rotates, folds or resizes the device for every client. Only one change runs at a time.
     public func changeGeometry(_ change: SimulatorGeometryChange) async throws {
         guard let session = current, phase == .live, !isChangingGeometry else {
             throw DeviceHubError.deviceNotReady("Device screen is busy.")
@@ -582,6 +602,18 @@ public final class ScreenFeed {
             if isCurrent(generation), let previous, let next = session.frameOrientation, next != previous {
                 // Keep a continuous angle across the landscape-left / portrait boundary.
                 emit(.orientationTurned(from: previous, to: next, preferring: direction))
+            }
+        case .screenSize(let size):
+            try await session.setScreenSize(size)
+            if session.device.isAndroid {
+                guard isCurrent(generation) else {
+                    try await session.restorePreviewRotation()
+                    throw DeviceHubError.connectionClosed
+                }
+                // Like a turn, a new display size needs a new Android video stream.
+                let captures = capturesFrames
+                let replaced = await replaceStream(with: { await session.makeFeedStream(captureFrames: captures) }, generation: generation)
+                guard replaced, isCurrent(generation) else { throw DeviceHubError.connectionClosed }
             }
         }
         if isCurrent(generation) { updateGeometry() }

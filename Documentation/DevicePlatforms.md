@@ -386,6 +386,58 @@ delivers upright frames that turn with the interface, so only native-orientation
 rotated. The bezel and saved UI screenshot turn together, and manual gestures map back to the
 device’s native touch coordinates.
 
+## Screen size
+
+`DeviceSession.setScreenSize` changes the size apps lay out for, and nil restores the device's
+own. The preview toolbar offers presets and a custom size, and MCP exposes it as
+`set_screen_size`. Physical iPhones and iPads have no equivalent; the capability is reported as
+unavailable there.
+
+- **iOS simulators** (iOS 27 runtimes, Xcode 27) follow Xcode DeviceHub's Resize Mode.
+  `devicectl device appResize start --preferred-size WxH` moves the foreground app onto the
+  simulator's `Resizable` display and keeps it there while the command runs; `appResize set`
+  changes the size in place, and interrupting `start`, as Ctrl+C does, returns the app to the
+  device screen. Sizes are points and the app may clamp them. Right after a launch, `start` can
+  fail with CoreDeviceError 24001 (no foreground application); the session retries for a few
+  seconds. While the scene is shown, the preview, screenshots and touches use the Resizable
+  display, and rotation and posture are refused. Its framebuffer IOSurface keeps the largest
+  size (7680 × 4320); `screenProperties.regionOfInterest` gives the scene's pixel rectangle in
+  its top-left corner. Screenshots copy only those pixels, encoders and the preview show a GPU
+  crop, and touches are mapped back onto the whole display, which the digitizer addresses.
+  Restoring the size, leaving the preview or closing the session ends Resize Mode.
+  On the iOS 27.0 runtime SpringBoard occasionally aborts (an `SBSceneHandle` assertion) while
+  moving an app onto or off the Resizable display, seen when the app was relaunched right after
+  a session ended. The simulator resprings and then ends every new session immediately, with a
+  maximum size of 0 × 0, until it reboots; the session reports that it ended.
+  `DEVICEHUB_RESIZABLE_SIMULATOR_UDID` enables the integration test on a booted iOS 27 simulator.
+- **Android**: the worker applies `wm size WxH` (pixels) to the default display, waits until the
+  input viewport shows the new size and stops changing, and issues a new geometry ID; the
+  preview reopens video as after a turn. The override survives reboots, so the worker records
+  the size it replaced (including an earlier override) and puts it back when its owner resets,
+  restores the preview, or the worker closes. One session owns the override at a time. The
+  panel letterboxes a logical display of another shape, so while overridden the worker reports
+  the panel's natural orientation, which keeps a landscape-shaped size on an upright phone
+  upright, and omits cutouts. `DEVICEHUB_TEST_ANDROID_RESIZE_UDID`, with `DEVICEHUB_SOCKET`
+  naming a daemon that runs this code, enables the live test.
+
+## Performance sampling
+
+`DeviceSummary.performance()` returns one `DevicePerformance` sample; the app's Performance
+panel polls it about once a second and MCP exposes it as `get_performance`. Neither needs the
+screen preview. Whole-device CPU is a share of all cores; process CPU is a share of one core.
+
+- **Android**: the daemon runs one `adb shell` script per sample. `top -n 2 -d 0.5` spans the
+  interval; `/proc/stat`, the foreground app's `/proc/PID/stat` and its `dumpsys gfxinfo` frame
+  counters are read on both sides of it, so CPU and frame rate are differences over about a
+  second. Memory, battery and `thermalservice` status come from the same script.
+- **Physical iOS**: the device worker streams Instruments' `sysmontap` (four process and six
+  system attributes, which keeps `sysmond`'s own load low), the graphics service's Core Animation
+  frame rate and GPU utilization, and the diagnostics relay's `IOPMPowerSource` every five
+  seconds. Requests read the latest values; the channels close 20 seconds after the last one.
+- **Simulators**: sampled in the calling process with libproc: every process below the
+  simulator's `launchd_sim`, CPU time over half a second (converted from Mach ticks) and
+  physical footprint. Simulators have no memory total, battery or thermal data.
+
 ## ADB selection
 
 `DEVICEHUB_ADB` wins when set. Otherwise the daemon prefers a user-installed adb (PATH,

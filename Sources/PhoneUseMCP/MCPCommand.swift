@@ -32,7 +32,7 @@ enum MCPGesture: String, CaseIterable {
 /// Decode once before opening a device. Invalid input must never turn into a default action.
 struct MCPCommand {
     enum Action {
-        case listDevices, selectDevice, connectDevice, releaseDevice, unlockDevice, screenshot
+        case listDevices, selectDevice, connectDevice, releaseDevice, unlockDevice, screenshot, performance
         case listSimulatorOptions, createSimulator(name: String?, deviceType: String, runtime: String)
         case management(MCPManagement, name: String?, directory: URL?)
         case settings(MCPSettingsCommand)
@@ -168,6 +168,29 @@ struct MCPCommand {
                 throw ToolFailure(message: "Unsupported simulator posture.")
             }
             action = .geometry(.posture(posture))
+        case "set_screen_size":
+            let reset: Bool
+            if let value = arguments["reset"] {
+                guard let boolean = value as? NSNumber, CFGetTypeID(boolean) == CFBooleanGetTypeID() else {
+                    throw ToolFailure(message: "'reset' must be a boolean.")
+                }
+                reset = boolean.boolValue
+            } else { reset = false }
+            let sides = ["width", "height"].filter { arguments[$0] != nil }
+            if reset {
+                guard sides.isEmpty else { throw ToolFailure(message: "Use width and height, or reset, not both.") }
+                action = .geometry(.screenSize(nil))
+            } else {
+                guard sides.count == 2 else { throw ToolFailure(message: "Supply width and height, or reset: true.") }
+                func side(_ key: String) throws -> Int {
+                    let number = try Self.number(arguments, key)
+                    guard number.rounded() == number, Double(DeviceScreenSize.sides.lowerBound)...Double(DeviceScreenSize.sides.upperBound) ~= number else {
+                        throw ToolFailure(message: "'\(key)' must be an integer in \(DeviceScreenSize.sides).")
+                    }
+                    return Int(number)
+                }
+                action = .geometry(.screenSize(try DeviceScreenSize(width: side("width"), height: side("height"))))
+            }
         case "touch_path":
             guard let points = arguments["points"] as? [[String: Any]], (2...256).contains(points.count) else {
                 throw ToolFailure(message: "Supply 2 to 256 ordered points.")
@@ -228,6 +251,7 @@ struct MCPCommand {
             }
             action = .stopRecording(id)
         case "screenshot": action = .screenshot
+        case "get_performance": action = .performance
         case "inspect_accessibility", "audit_accessibility", "navigate_accessibility",
              "voiceover_accessibility", "run_accessibility_regression":
             action = .accessibility(try MCPAccessibilityCommand(name, arguments))

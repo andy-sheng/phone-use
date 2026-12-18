@@ -61,6 +61,16 @@ private final class FakeSession: ScreenFeedSession, @unchecked Sendable {
         previewOrientation = frameOrientation!
     }
     func setPosture(_ posture: SimulatorPosture) async throws { log("posture") }
+    var canResizeScreen = true
+    var screenSize: DeviceScreenSize?
+    var showsResizableScene = false
+    func setScreenSize(_ size: DeviceScreenSize?) async throws {
+        log("size " + (size.map { "\($0.width)x\($0.height)" } ?? "reset"))
+        screenSize = size
+        showsResizableScene = size != nil && device.isSimulator
+        display = size.map { DisplayInfo(pixelWidth: Double($0.width * 3), pixelHeight: Double($0.height * 3), pointScale: 3) }
+            ?? DisplayInfo(pixelWidth: 1080, pixelHeight: 2400, pointScale: 3)
+    }
     func restorePreviewRotation() async throws { await restore(); log("restore") }
     @MainActor func makeFeedStream(captureFrames: Bool) async -> any ScreenStream {
         log("stream capture=\(captureFrames)")
@@ -370,6 +380,35 @@ final class ScreenFeedTests: XCTestCase {
         XCTAssertEqual(changing, [true, false])
         XCTAssertEqual(remote.feed.geometry?.display.pixelWidth, 2400, "landscape swaps the upright size")
         XCTAssertEqual(remote.feed.frameRotation, .landscapeRight)
+    }
+
+    func testScreenSizeReplacesOnlyTheAndroidStreamAndReachesEveryClient() async throws {
+        let feeds = center()
+        let android = feeds.acquire(try device())
+        try await android.connect()
+        XCTAssertTrue(android.feed.canResizeScreen)
+        log.removeAll()
+        let size = try DeviceScreenSize(width: 300, height: 600)
+        try await android.feed.changeGeometry(.screenSize(size))
+        XCTAssertEqual(log, ["size 300x600", "stream capture=false"])
+        XCTAssertTrue(streams[0].stopped)
+        XCTAssertTrue(android.feed.stream === streams[1])
+        XCTAssertEqual(android.feed.geometry?.screenSize, size)
+        XCTAssertEqual(android.feed.geometry?.display.pixelWidth, 900)
+        XCTAssertEqual(android.feed.geometry?.showsResizableScene, false)
+
+        let simulator = feeds.acquire(try device("sim", platform: "ios", connection: "simulator"))
+        try await simulator.connect()
+        let streamCount = streams.count
+        log.removeAll()
+        var scenes: [Bool] = []
+        simulator.observe { if case .geometry(let geometry) = $0 { scenes.append(geometry.showsResizableScene) } }
+        try await simulator.feed.changeGeometry(.screenSize(size))
+        try await simulator.feed.changeGeometry(.screenSize(nil))
+        XCTAssertEqual(log, ["size 300x600", "size reset"])
+        XCTAssertEqual(streams.count, streamCount, "the simulator stream follows its framebuffer")
+        XCTAssertEqual(scenes, [true, false])
+        XCTAssertNil(simulator.feed.geometry?.screenSize)
     }
 
     func testTerminateEndsEveryClientAndWaitsForTheStop() async throws {

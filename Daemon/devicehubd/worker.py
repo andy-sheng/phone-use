@@ -34,6 +34,7 @@ from devicehubd.keyboard import preview_keys
 from devicehubd.ios_keyboard import paste_text, read_pasteboard, stage_pasteboard, text_keys, type_keys
 from devicehubd.lifetime import WORKER_EXIT_DEADLINE, exit_after
 from devicehubd.network_condition import NetworkCondition
+from devicehubd.performance import IOSPerformanceMonitor
 from devicehubd.protocol import RpcError
 from devicehubd.sandbox_mounts import SandboxMounts
 from devicehubd.traffic_capture import TrafficCapture
@@ -133,6 +134,7 @@ class Worker:
         self._web_inspector: DeviceWebInspector | None = None
         self._app_icons: AppIcons | None = None
         self._orientation: InterfaceOrientation | None = None
+        self._performance: IOSPerformanceMonitor | None = None
 
     async def emit(self, message: dict[str, Any]) -> None:
         async with self._out_lock:
@@ -486,6 +488,10 @@ class Worker:
                 if self._network_condition is None:
                     self._network_condition = NetworkCondition(self.rsd)
                 result = await self._network_condition.command(method, params)
+            elif method == "performance":
+                if self._performance is None:
+                    self._performance = IOSPerformanceMonitor(self.rsd)
+                result = await self._performance.sample()
             elif method == "trafficCapture":
                 if self._traffic is None:
                     self._traffic = TrafficCapture(self.udid)
@@ -510,6 +516,8 @@ class Worker:
             await asyncio.sleep(1)
 
     async def close(self) -> None:
+        if self._performance:
+            await self._performance.close()
         if self._orientation:
             await self._orientation.close()
         if self._traffic:

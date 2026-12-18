@@ -206,7 +206,7 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
     }
 
     private func frameStyle(for device: DeviceSummary?) -> DeviceFrameStyle {
-        DeviceFrameStyle(device, showsInnerPanel: screen.showsInnerPanel)
+        DeviceFrameStyle(device, showsInnerPanel: screen.showsInnerPanel, showsResizableScene: screen.showsResizableScene)
     }
 
     public var body: some View {
@@ -903,7 +903,8 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
                 }
                 .accessibilityIdentifier("device.rotate.\(primaryRotationDirection.rawValue)")
                 .contextMenu { rotationMenu }
-                .disabled(!canControl)
+                // A resizable scene has no device orientation of its own.
+                .disabled(!canControl || screen.showsResizableScene)
                 .padding(4)
                 .glassCapsule()
             }
@@ -913,9 +914,15 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
                     postureButton(.partiallyOpen, title: "半开", icon: "DuoHalfOpen")
                     postureButton(.openFlat, title: "展开", icon: "DuoOpen")
                 }
-                .disabled(!canControl)
+                .disabled(!canControl || screen.showsResizableScene)
                 .padding(4)
                 .glassCapsule()
+            }
+            if screen.canResizeScreen {
+                ScreenSizeControl(screen: screen, isAndroid: isAndroid)
+                    .disabled(!canControl)
+                    .padding(4)
+                    .glassCapsule()
             }
         }
     }

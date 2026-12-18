@@ -159,20 +159,27 @@ final class SimulatorScreenStream: ScreenStream {
     }
 
     private func show(_ surface: IOSurface) {
+        var contents: AnyObject = surface
+        if display.visibleRegion(of: surface) != nil {
+            // A resizable scene fills only a corner of its surface. Show the cropped copy that
+            // encoders share instead; it stays on the GPU.
+            guard let pixels = latestPixelBuffer(), let cropped = CVPixelBufferGetIOSurface(pixels) else { return }
+            contents = cropped.takeUnretainedValue()
+        }
         frameLock.withLock { initialImage = nil }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let orientation = display.framebufferOrientation
         preview.orientation = orientation
-        refresh(preview.surfaceLayer, with: surface)
+        refresh(preview.surfaceLayer, with: contents)
         if let mirror {
             mirror.orientation = orientation
-            refresh(mirror.surfaceLayer, with: surface)
+            refresh(mirror.surfaceLayer, with: contents)
         }
         CATransaction.commit()
     }
 
-    private func refresh(_ content: CALayer, with surface: IOSurface) {
+    private func refresh(_ content: CALayer, with surface: AnyObject) {
         if (content.contents as AnyObject?) !== surface {
             content.contents = surface
         } else if content.responds(to: Self.contentsChanged) {

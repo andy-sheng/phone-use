@@ -115,6 +115,21 @@ final class CoreSimulatorBridge: @unchecked Sendable {
         return panels
     }
 
+    /// The display that hosts an app in a resizable scene (Xcode 27 runtimes), if this simulator has one.
+    func resizableDisplay(of device: AnyObject) -> SimulatorDisplay.Panel? {
+        guard let renderable = objc_getProtocol("SimDisplayIOSurfaceRenderable"),
+              let io = Self.object(device, "io"),
+              let ports = Self.object(io, "ioPorts") as? [AnyObject] else { return nil }
+        for port in ports {
+            guard let descriptor = Self.object(port, "descriptor"), descriptor.conforms(to: renderable),
+                  let properties = Self.object(descriptor, "screenProperties"),
+                  Self.object(properties, "deviceName") as? String == "resizable",
+                  let uuid = Self.object(port, "uuid") as? NSUUID else { continue }
+            return .init(descriptor: descriptor, identifier: uuid.uuidString)
+        }
+        return nil
+    }
+
     func pointScale(of device: AnyObject) -> Double {
         let type = device.value(forKey: "deviceType") as AnyObject?
         let scale = (type?.value(forKey: "mainScreenScale") as? NSNumber)?.doubleValue ?? 0

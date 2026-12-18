@@ -11,6 +11,9 @@ protocol MCPDeviceSession: Sendable {
     var canFold: Bool { get }
     func rotate(_ direction: DeviceRotationDirection) async throws
     func setPosture(_ posture: SimulatorPosture) async throws
+    var canResizeScreen: Bool { get }
+    var screenSize: DeviceScreenSize? { get }
+    func setScreenSize(_ size: DeviceScreenSize?) async throws
     func sendTouch(_ phase: TouchPhase, x: Double, y: Double) async throws
     func screenshot() async throws -> CGImage
     func tap(x: Double, y: Double) async throws
@@ -30,6 +33,7 @@ struct MCPDeviceAccess: Sendable {
     let session: @Sendable (String) async throws -> any MCPDeviceSession
     var lockStatus: @Sendable (DeviceSummary) async -> DeviceLockStatus = { _ in DeviceLockStatus(.unknown) }
     var files: @Sendable (DeviceSummary) throws -> any DeviceFileAccess = { try DeviceFiles(device: $0) }
+    var performance: @Sendable (DeviceSummary) async throws -> DevicePerformance = { try await $0.performance() }
     var accessibilityTest: @Sendable (String, DaemonClient.AccessibilityRequest) async throws -> Data = { id, request in
         try await DeviceHub.shared.daemon().accessibilityTest(id, request)
     }
@@ -242,15 +246,30 @@ extension MCPCommand {
             result["device"] = selected.udid
             return try mcpObject(result)
         case .settings(let command): return try await command.execute(selected)
+        case .performance:
+            let sample = try await access.performance(selected)
+            guard var output = try JSONSerialization.jsonObject(with: JSONEncoder().encode(sample)) as? [String: Any] else {
+                throw ToolFailure(message: "Could not encode the performance sample.")
+            }
+            output["device"] = selected.udid
+            return try mcpObject(output)
         case .simulatorDeveloper(let command):
             try await access.simulatorDeveloper(command, selected)
             return try mcpObject(["device": selected.udid, "applied": true])
         case .geometry(let change):
-            guard selected.isSimulator else { throw DeviceHubError.capabilityUnavailable("Simulator geometry on this device") }
+            if case .screenSize = change {
+                guard selected.isSimulator || selected.isAndroid else {
+                    throw DeviceHubError.capabilityUnavailable("screen resizing on a physical iPhone or iPad")
+                }
+            } else {
+                guard selected.isSimulator else { throw DeviceHubError.capabilityUnavailable("Simulator geometry on this device") }
+            }
             let session = try await access.session(selected.udid)
             switch change {
             case .rotation where !session.canRotate: throw DeviceHubError.capabilityUnavailable("Rotation on this simulator")
             case .posture where !session.canFold: throw DeviceHubError.capabilityUnavailable("Folding on this simulator")
+            case .screenSize where !session.canResizeScreen:
+                throw DeviceHubError.capabilityUnavailable("app resizing on this simulator (needs an iOS 27 or later runtime and Xcode 27)")
             default: break
             }
             var output: [String: Any] = ["device": selected.udid]
@@ -263,6 +282,20 @@ extension MCPCommand {
             case .posture(let posture):
                 if !handled { try await session.setPosture(posture) }
                 output["posture"] = posture.rawValue
+            case .screenSize(let size):
+                if !handled { try await session.setScreenSize(size) }
+                if let size = session.screenSize ?? size {
+                    output["requested_width"] = size.width
+                    output["requested_height"] = size.height
+                }
+                output["resized"] = session.screenSize != nil
+                if selected.isAndroid {
+                    // Android coordinates and screenshots are display pixels.
+                    output["width"] = session.display.pixelWidth.rounded()
+                    output["height"] = session.display.pixelHeight.rounded()
+                    output["unit"] = "pixels"
+                    return try mcpObject(output)
+                }
             }
             output["width"] = session.display.pointWidth.rounded()
             output["height"] = session.display.pointHeight.rounded()
@@ -474,4 +507,12 @@ extension MCPCommand {
 
 private func json(_ value: Any) throws -> String {
     String(decoding: try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]), as: UTF8.self)
+}
+
+extension MCPDeviceSession {
+    var canResizeScreen: Bool { false }
+    var screenSize: DeviceScreenSize? { nil }
+    func setScreenSize(_ size: DeviceScreenSize?) async throws {
+        throw DeviceHubError.capabilityUnavailable("screen resizing")
+    }
 }

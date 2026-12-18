@@ -253,9 +253,13 @@ private struct PreviewRotation: ViewModifier, Animatable {
 enum DeviceFrameStyle {
     /// A foldable's outer screen, with the hinge along its leading edge, and its inner panel.
     case iPhone, iPad, android, foldableCover, foldableInner
+    /// A simulator app's resizable scene: a window of its own, without a device around it.
+    case resizableScene
 
-    init(_ device: DeviceSummary?, showsInnerPanel: Bool = false) {
-        if device?.isAndroid == true {
+    init(_ device: DeviceSummary?, showsInnerPanel: Bool = false, showsResizableScene: Bool = false) {
+        if showsResizableScene {
+            self = .resizableScene
+        } else if device?.isAndroid == true {
             self = .android
         } else if device?.isPad == true {
             self = .iPad
@@ -273,7 +277,7 @@ enum DeviceFrameStyle {
         // iPhone Duo: a 1398 × 2034 cover and a 2007 × 2853 inner panel, mounted a quarter-turn.
         case .foldableCover: 1398.0 / 2034.0
         case .foldableInner: 2007.0 / 2853.0
-        case .iPhone, .android: 393.0 / 852.0
+        case .iPhone, .android, .resizableScene: 393.0 / 852.0
         }
     }
 
@@ -292,6 +296,7 @@ enum DeviceFrameStyle {
         case .foldableCover: 16 / Self.coverShortSide
         case .foldableInner: 14 / Self.innerShortSide
         case .iPhone, .android: 0.035
+        case .resizableScene: 0
         }
     }
 
@@ -306,6 +311,7 @@ enum DeviceFrameStyle {
         case .iPhone: .uniform(0.13)
         // Android panels vary too much to share the iPhone's curve; keep a modest one.
         case .android: .uniform(0.04)
+        case .resizableScene: .uniform(0.015)
         }
     }
 
@@ -338,7 +344,7 @@ enum DeviceFrameStyle {
         case .foldableCover: .leadingEdge
         // The inner panel's upright pose is its native portrait one, so the hinge crosses it.
         case .foldableInner: .horizontalCenter
-        case .iPhone, .iPad, .android: nil
+        case .iPhone, .iPad, .android, .resizableScene: nil
         }
     }
 
@@ -421,6 +427,7 @@ enum DeviceFrameStyle {
             [.init(edge: .leading, start: 0.13, length: 0.065),
              .init(edge: .leading, start: 0.205, length: 0.065),
              .init(edge: .top, start: 0.285, length: 0.16)]
+        case .resizableScene: []
         }
     }
 }

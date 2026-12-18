@@ -25,6 +25,7 @@ actor AndroidDeviceConnection: DeviceConnection {
     /// The daemon's worker for this device has been replaced since this session opened, so it
     /// rejects this session's screenshots and coordinates. Only a newly opened session works.
     nonisolated var isExpired: Bool { expired.withLock { $0 } }
+    /// Whether the worker holds a rotation or display size of this session to restore.
     private var ownsRotation = false
     private var rotating = false
     private let owner: String
@@ -63,9 +64,34 @@ actor AndroidDeviceConnection: DeviceConnection {
         try adoptGeometry(data)
     }
 
+    /// Overrides the logical display size (`wm size`), or restores it when `size` is nil. The
+    /// worker puts the original size back when this session's rotation is restored or it closes.
+    func setScreenSize(_ size: DeviceScreenSize?) async throws {
+        try requireUsableDisplay()
+        guard let token = display.geometryID else { throw DeviceHubError.capabilityUnavailable("Android display size") }
+        rotating = true
+        defer { rotating = false }
+        var params = ["owner": owner, "geometryID": token]
+        if let size {
+            params["width"] = String(size.width)
+            params["height"] = String(size.height)
+        } else {
+            params["reset"] = "true"
+        }
+        let data = try await request("setDisplaySize", params)
+        // The worker restores the size together with the rotation.
+        if size != nil { ownsRotation = true }
+        try adoptGeometry(data)
+    }
+
     func restoreRotation() async throws {
         guard ownsRotation else { return }
         let data = try await request("restoreRotation", ["owner": owner])
+        // Nothing was left to restore, for example after the display size was reset.
+        if let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any], reply["display"] == nil {
+            ownsRotation = false
+            return
+        }
         try adoptGeometry(data)
         ownsRotation = false
     }

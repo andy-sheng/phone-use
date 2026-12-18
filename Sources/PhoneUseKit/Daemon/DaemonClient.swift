@@ -371,6 +371,11 @@ public actor DaemonClient {
         try await call("trafficCapture", ["udid": udid, "action": action, "after": cursor], as: DeviceTrafficSnapshot.self)
     }
 
+    /// One performance sample of an Android device or a physical iPhone or iPad.
+    func devicePerformance(_ udid: String) async throws -> DevicePerformance {
+        try await call("devicePerformance", ["udid": udid], as: DevicePerformance.self)
+    }
+
     /// The device's accessibility audit settings, such as `REDUCE_MOTION` or `DYNAMIC_TYPE`.
     func accessibilitySettings(_ udid: String) async throws -> [String: Any] {
         try Self.settings(in: await rawCall("accessibilitySettings", ["udid": udid]))
@@ -435,7 +440,7 @@ public actor DaemonClient {
     // MARK: Transport
 
     /// Methods called on a timer; diagnostics keep only their failures.
-    static let polledMethods: Set<String> = ["interfaceOrientation"]
+    static let polledMethods: Set<String> = ["interfaceOrientation", "devicePerformance"]
 
     private func callIgnoringResult(_ method: String, _ params: [String: Any]) async throws {
         _ = try await rawCall(method, params)

@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import os
 
 /// How a shared control maps onto Simulator's Indigo HID messages. Pure, so tests can check it.
 enum SimulatorInput {
@@ -69,13 +70,16 @@ actor SimulatorDeviceConnection: DeviceConnection {
     private var isChangingGeometry = false
     private var heldPoint: CGPoint?
     private var lastMove = ContinuousClock.now
+    private var appResize: (session: SimulatorAppResize, token: UUID)?
+    private let sceneSize = OSAllocatedUnfairLock<DeviceScreenSize?>(initialState: nil)
 
     static func open(_ device: DeviceSummary) async throws -> (SimulatorDeviceConnection, DisplayInfo) {
         let bridge = try CoreSimulatorBridge.shared()
         let simulator = try bridge.bootedDevice(device.deviceIdentifier)
         let modernInput = try await bridge.modernInput(for: simulator)
         let hid = try modernInput == nil ? bridge.hidClient(for: simulator) : nil
-        let display = SimulatorDisplay(panels: try bridge.mainDisplays(of: simulator))
+        let display = SimulatorDisplay(panels: try bridge.mainDisplays(of: simulator),
+                                       scenePanel: bridge.resizableDisplay(of: simulator))
         let parsedOrientation = try? await DeviceOrientation.read(deviceID: device.deviceIdentifier)
         if let parsedOrientation { display.setOrientation(parsedOrientation) }
         let size = try display.pixelSize()
@@ -97,10 +101,21 @@ actor SimulatorDeviceConnection: DeviceConnection {
     }
 
     nonisolated var canFold: Bool { display.isFoldable }
+    /// Whether this runtime can host the foreground app in a resizable scene (Xcode 27 or later).
+    nonisolated var canResizeScreen: Bool { display.hasResizableScene }
+    /// The scene size last requested while the app is in a resizable scene.
+    nonisolated var screenSize: DeviceScreenSize? { sceneSize.withLock { $0 } }
+
+    private func requireDeviceScreen() throws {
+        if display.showsResizableScene {
+            throw DeviceHubError.deviceNotReady("The app is in a resizable scene. Restore the screen size first")
+        }
+    }
 
     func rotate(_ direction: DeviceRotationDirection) async throws {
         guard canRotate else { throw DeviceHubError.capabilityUnavailable("rotation on this simulator") }
         guard !isChangingGeometry else { throw DeviceHubError.deviceNotReady("The simulator is moving") }
+        try requireDeviceScreen()
         isChangingGeometry = true
         defer { isChangingGeometry = false }
         if let held = heldPoint {
@@ -126,6 +141,7 @@ actor SimulatorDeviceConnection: DeviceConnection {
     func setPosture(_ posture: SimulatorPosture) async throws {
         guard canFold else { throw DeviceHubError.capabilityUnavailable("folding on this simulator") }
         guard !isChangingGeometry else { throw DeviceHubError.deviceNotReady("The simulator is moving") }
+        try requireDeviceScreen()
         isChangingGeometry = true
         defer { isChangingGeometry = false }
         if let held = heldPoint {
@@ -140,6 +156,69 @@ actor SimulatorDeviceConnection: DeviceConnection {
         // SpringBoard suppresses interaction until the hinge settles and moves the scene to its panel.
         try await Task.sleep(for: .milliseconds(1200))
         display.select(posture)
+    }
+
+    /// Moves the foreground app into a resizable scene of `size` points, like Resize Mode in
+    /// Xcode's DeviceHub, or returns it to the device screen when `size` is nil. Preview,
+    /// screenshots and touches follow the scene while it lasts.
+    func setScreenSize(_ size: DeviceScreenSize?) async throws {
+        guard canResizeScreen else { throw DeviceHubError.capabilityUnavailable("app resizing on this simulator") }
+        guard !isChangingGeometry else { throw DeviceHubError.deviceNotReady("The simulator is moving") }
+        isChangingGeometry = true
+        defer { isChangingGeometry = false }
+        if let held = heldPoint {
+            heldPoint = nil
+            try await sendTouchMessage(.ended, at: held)
+        }
+        guard let size else {
+            await endResizing()
+            return
+        }
+        let before = display.showsResizableScene ? try? display.pixelSize() : nil
+        if let current = appResize?.session, current.isActive {
+            try await current.resize(to: size)
+        } else {
+            let token = UUID()
+            let session = try await SimulatorAppResize.start(identifier: identifier, size: size) { [weak self] in
+                Task { await self?.resizingEnded(token) }
+            }
+            appResize = (session, token)
+        }
+        sceneSize.withLock { $0 = size }
+        display.showResizableScene(true)
+        await settleScene(changingFrom: before)
+        guard appResize != nil else { throw SimulatorAppResize.endedByDevice }
+    }
+
+    private func endResizing() async {
+        guard let current = appResize else { return }
+        appResize = nil
+        await current.session.stop()
+        sceneSize.withLock { $0 = nil }
+        display.showResizableScene(false)
+        // SpringBoard animates the app back onto the device screen.
+        try? await Task.sleep(for: .milliseconds(600))
+    }
+
+    /// The session ended without being asked, for example because the app quit.
+    private func resizingEnded(_ token: UUID) {
+        guard appResize?.token == token else { return }
+        appResize = nil
+        sceneSize.withLock { $0 = nil }
+        display.showResizableScene(false)
+    }
+
+    /// The scene's framebuffer follows the app's relayout; wait until its size stops changing.
+    private func settleScene(changingFrom before: (width: Int, height: Int)?) async {
+        let start = ContinuousClock.now
+        var previous: (width: Int, height: Int)?
+        while ContinuousClock.now - start < .milliseconds(2500) {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard let current = try? display.pixelSize() else { continue }
+            let changed = before.map { $0 != current } ?? true
+            if let previous, previous == current, changed || ContinuousClock.now - start > .milliseconds(800) { return }
+            previous = current
+        }
     }
 
     // MARK: Touch
@@ -187,7 +266,7 @@ actor SimulatorDeviceConnection: DeviceConnection {
     }
 
     private func sendTouchMessage(_ phase: TouchPhase, at point: CGPoint) async throws {
-        var point = display.framebufferOrientation.nativePoint(point)
+        var point = display.digitizerPoint(display.framebufferOrientation.nativePoint(point))
         if let modernInput {
             try await modernInput.touch(phase, x: point.x, y: point.y, target: display.digitizerTarget)
             if phase == .ended { try await modernInput.drain() }
@@ -391,6 +470,12 @@ actor SimulatorDeviceConnection: DeviceConnection {
         if let held = heldPoint {
             heldPoint = nil
             try? await sendTouchMessage(.ended, at: held)
+        }
+        if let current = appResize {
+            appResize = nil
+            await current.session.stop()
+            sceneSize.withLock { $0 = nil }
+            display.showResizableScene(false)
         }
         vendorInput?.close()
         vendorInput = nil
