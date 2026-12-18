@@ -164,6 +164,16 @@ that ends is restarted on the next input; a failed lift still frees the held tou
 control server is announced and cleaned up exactly like the video server: its own forward,
 temporary jar and PID, killed only while it carries the worker's private marker.
 
+The preview can turn the phone's own panel off while video and input carry on
+(`setDisplayPower`, scrcpy's `SET_DISPLAY_POWER`). Android keeps running as if the display
+were on, so the lock state still reads it as awake. The panel lights again when the user turns
+it back on, the last preview client leaves, the worker closes, or the device sleeps: a wake
+lights it anyway, so the preview stops keeping it off and the worker ends that control channel
+without lighting a sleeping display (scrcpy would otherwise turn the panel off again after
+every POWER or WAKEUP key it injects). The control server runs with `cleanup=true`, so
+scrcpy's clean-up process lights an awake panel if the server dies while it is off. iPhones
+and iPads cannot do this: their capture stops sending frames once the display sleeps.
+
 Screenshots use `adb exec-out screencap` (raw RGBA/BGRA, 12- or 16-byte header) encoded as
 PNG on the Mac; app launches use `monkey` for packages and `am start -n` for activities, so
 neither needs input permission.

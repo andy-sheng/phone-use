@@ -896,6 +896,19 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
             .disabled(!canControl)
             .padding(4)
             .glassCapsule()
+            if screen.canTurnOffDisplay {
+                // The phone's own panel goes dark while the preview and its input carry on.
+                ControlBarButton(screen.isDisplayPanelOff ? "点亮手机屏幕" : "关闭手机屏幕（投屏继续）",
+                                 systemImage: "iphone.slash") {
+                    screen.setDisplayPanelOff(!screen.isDisplayPanelOff)
+                }
+                .foregroundStyle(screen.isDisplayPanelOff ? Color.accentColor : Color.primary)
+                .accessibilityIdentifier("device.displayPanel")
+                // A sleeping display has nothing to turn off; waking it lights the panel anyway.
+                .disabled(!canControl || screen.isChangingDisplayPanel || screen.isScreenOff)
+                .padding(4)
+                .glassCapsule()
+            }
             if screen.canRotate {
                 ControlBarButton(screen.canFold ? "向右旋转 90°" : "向左旋转 90°",
                                  assetImage: screen.canFold ? "DeviceRotateRight" : "DeviceRotateLeft") {

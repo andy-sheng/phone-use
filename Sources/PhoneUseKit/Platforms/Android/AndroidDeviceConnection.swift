@@ -27,6 +27,8 @@ actor AndroidDeviceConnection: DeviceConnection {
     nonisolated var isExpired: Bool { expired.withLock { $0 } }
     /// Whether the worker holds a rotation or display size of this session to restore.
     private var ownsRotation = false
+    /// Whether this session turned the panel off and lights it again when it is restored or closes.
+    private var turnedDisplayOff = false
     private var rotating = false
     private let owner: String
     private let request: Request
@@ -95,6 +97,25 @@ actor AndroidDeviceConnection: DeviceConnection {
         try adoptGeometry(data)
         ownsRotation = false
     }
+
+    /// Turns the device's own panel off, or back on, while video and input continue (scrcpy's
+    /// SET_DISPLAY_POWER). Android keeps running as if the display were on. Returns whether the
+    /// panel is off. Lighting a panel while the device sleeps leaves it to light when it wakes.
+    func setDisplayPanelOff(_ off: Bool) async throws -> Bool {
+        try requireOpen()
+        let data = try await request("setDisplayPower", ["owner": owner, "on": off ? "false" : "true"])
+        let reply = try JSONDecoder().decode(DisplayPowerReply.self, from: data)
+        turnedDisplayOff = reply.displayOff
+        return reply.displayOff
+    }
+
+    func restoreDisplayPanel() async throws {
+        guard turnedDisplayOff else { return }
+        _ = try await request("setDisplayPower", ["owner": owner, "on": "true"])
+        turnedDisplayOff = false
+    }
+
+    private struct DisplayPowerReply: Decodable { let displayOff: Bool }
 
     private func adoptGeometry(_ data: Data) throws {
         let next = try JSONDecoder().decode(GeometryReply.self, from: data).display
@@ -257,6 +278,7 @@ actor AndroidDeviceConnection: DeviceConnection {
         guard !closed else { return }
         closed = true
         try? await touchRequest("release", [:])
+        try? await restoreDisplayPanel()
         try? await restoreRotation()
     }
 

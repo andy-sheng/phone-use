@@ -36,6 +36,10 @@ class MessageTests(unittest.TestCase):
         self.assertEqual(message[14:].decode(), "你好")
         self.assertEqual(control.get_clipboard_message(), bytes([8, 0]))
 
+    def test_display_power_message_matches_scrcpy_set_display_power(self):
+        self.assertEqual(control.display_power_message(False), bytes([10, 0]))
+        self.assertEqual(control.display_power_message(True), bytes([10, 1]))
+
     def test_device_messages_are_framed_across_reads_and_unknown_types_stop_parsing(self):
         parser = control.DeviceMessages()
         stream = (bytes([1]) + struct.pack(">Q", 9) + bytes([2]) + struct.pack(">HH", 1, 2) + b"xy"
@@ -145,6 +149,56 @@ class DriverTests(unittest.TestCase):
         driver.close()
         self.assertTrue(started[1].closed)
 
+    def test_display_power_belongs_to_the_channel_that_turned_the_panel_off(self):
+        started = []
+
+        class FakeControl:
+            def __init__(self, *_):
+                self.alive = False
+                self.sent = []
+                started.append(self)
+
+            def start(self):
+                self.alive = True
+
+            def send(self, message):
+                self.sent.append(message)
+
+            def close(self):
+                self.alive = False
+
+        driver = control.AdbDriver("/adb", "serial", control_factory=FakeControl)
+        with self.assertRaises(RpcError):
+            driver.set_display_power(False)
+        driver.start_input()
+        self.assertFalse(driver.display_off)
+        driver.set_display_power(False)
+        self.assertTrue(driver.display_off)
+        driver.set_display_power(True)
+        self.assertFalse(driver.display_off)
+        self.assertEqual(started[0].sent, [bytes([10, 0]), bytes([10, 1])])
+
+        # A channel that ended has lit the panel through its clean-up.
+        driver.set_display_power(False)
+        started[0].alive = False
+        self.assertFalse(driver.display_off)
+        driver.start_input()
+        self.assertFalse(driver.display_off)
+
+        # Forgetting ends the channel without sending anything; the next input starts another.
+        driver.set_display_power(False)
+        driver.forget_display_power()
+        self.assertFalse(driver.display_off)
+        self.assertFalse(started[1].alive)
+        self.assertEqual(started[1].sent, [bytes([10, 0])])
+        with self.assertRaises(RpcError):
+            driver.key(control.KEY_DOWN, 3)
+        driver.start_input()
+        self.assertEqual(len(started), 3)
+        driver.forget_display_power()
+        self.assertTrue(started[2].alive, "a channel that did not turn the panel off stays")
+        driver.close()
+
 
 class FakeShell:
     """Stands in for `adb shell <script>`: announces the PID line the real script echoes."""
@@ -239,6 +293,7 @@ class ControlChannelTests(unittest.TestCase):
             script = channel.process.args[-1]
             self.assertIn("video=false", script)
             self.assertIn("control=true", script)
+            self.assertIn("cleanup=true", script)
             self.assertIn(f"scid={channel.scid}", script)
             channel.send(control.key_message(control.KEY_DOWN, 3))
             marker, remote = channel.marker, channel.remote

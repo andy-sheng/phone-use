@@ -23,7 +23,9 @@ from devicehubd.android_control import ACTION_DOWN, ACTION_MOVE, ACTION_UP, KEY_
 from devicehubd.android_display import read_display_geometry, read_screen_cutouts
 from devicehubd.android_display_size import AndroidDisplaySize
 from devicehubd.android_rotation import AndroidRotation
-from devicehubd.android_video import AndroidVideoManager
+from devicehubd.android_video import (
+    WAKEFULNESS_COMMAND, WAKEFULNESS_TIMEOUT, AndroidVideoManager, parse_display_on,
+)
 from devicehubd.keyboard import preview_keys
 from devicehubd.lifetime import WORKER_EXIT_DEADLINE, exit_after
 from devicehubd.protocol import RpcError
@@ -80,6 +82,17 @@ def check_input_permission(adb_path: str, serial: str) -> None:
         raise RpcError("inputCheckFailed", f"Cannot verify Android input permission: {detail[:2000] or 'ADB command failed'}")
 
 
+def read_display_awake(adb_path: str, serial: str) -> bool | None:
+    """Whether Android considers the default display on, from the power service; None when unknown.
+    A panel turned off with SET_DISPLAY_POWER still counts as on."""
+    try:
+        result = subprocess.run([adb_path, "-s", serial, "shell", WAKEFULNESS_COMMAND], capture_output=True,
+                                timeout=WAKEFULNESS_TIMEOUT, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return parse_display_on(result.stdout)
+
+
 def clipboard_text(text: Any) -> tuple[str, list[int]]:
     """Splits text into the part pasted in one go and the Enter/Tab keys pressed after it.
 
@@ -106,6 +119,7 @@ class AndroidDevice:
                  permission_checker=check_input_permission,
                  geometry_reader=read_display_geometry,
                  cutout_reader=read_screen_cutouts,
+                 awake_reader=read_display_awake,
                  stopped: threading.Event | None = None,
                  tap_hold: float = TAP_HOLD, swipe_step: float = SWIPE_STEP) -> None:
         self.adb_path, self.serial = adb_path, serial
@@ -113,6 +127,7 @@ class AndroidDevice:
         self._permission_checker = permission_checker
         self._geometry_reader = geometry_reader
         self._cutout_reader = cutout_reader
+        self._awake_reader = awake_reader
         self.screen_cutouts: list[list[float]] = []
         self._tap_hold, self._swipe_step = tap_hold, swipe_step
         self._rotation: int | None = None
@@ -353,7 +368,7 @@ class AndroidDevice:
             "swipe": self._swipe, "press": self._press, "keyboardInput": self._keyboard_input, "launch": self._launch,
             "typeText": self._type_text, "readClipboard": self._read_clipboard,
             "rotate": self._rotate, "restoreRotation": self._restore_rotation,
-            "setDisplaySize": self._set_display_size,
+            "setDisplaySize": self._set_display_size, "setDisplayPower": self._set_display_power,
         }.get(action)
         if handler is None:
             raise RpcError("unknownMethod", f"Unknown Android action: {action}")
@@ -555,6 +570,29 @@ class AndroidDevice:
         self._check_input()
         return {"text": self.driver.read_clipboard()}
 
+    def _set_display_power(self, params, owner):
+        """Turns the panel off, or back on, while video and input continue. Any session may light
+        it; the worker also lights it when it closes."""
+        on = params.get("on")
+        if on not in ("true", "false"):
+            raise RpcError("invalidParams", "on must be true or false")
+        if on == "true":
+            self._light_display()
+        else:
+            self._check_input()
+            self.driver.set_display_power(False)
+        return {"displayOff": self.driver.display_off}
+
+    def _light_display(self) -> None:
+        """Lights the panel this worker turned off. A device that slept since lights its panel when
+        it wakes, and powering the panel now would light a display Android considers off."""
+        if self.driver is None or not self.driver.display_off:
+            return
+        if self._awake_reader(self.adb_path, self.serial) is False:
+            self.driver.forget_display_power()
+        else:
+            self.driver.set_display_power(True)
+
     def _launch(self, params: dict[str, str], owner: str) -> None:
         bundle = params.get("bundleID", "")
         if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.]*(?:/[A-Za-z0-9_.]+)?", bundle):
@@ -564,6 +602,11 @@ class AndroidDevice:
     def close(self) -> None:
         with contextlib.suppress(Exception):
             self.release()
+        try:
+            # The input channel's clean-up would light it too, once its server is gone.
+            self._light_display()
+        except Exception as error:
+            logger.warning("Could not turn the Android display back on: %s", error)
         try:
             self.rotation_control.restore()
         except RpcError as error:

@@ -47,6 +47,8 @@ public enum ScreenFeedEvent {
     case postureWillChange(SimulatorPosture)
     case posture(SimulatorPosture)
     case touchError(String)
+    /// The device's own display was turned off or back on while the feed keeps showing it.
+    case displayPanel(off: Bool)
     /// The feed was terminated for everyone, such as before the device is erased.
     case ended
 }
@@ -71,6 +73,8 @@ protocol ScreenFeedSession: AnyObject {
     func rotate(_ direction: DeviceRotationDirection) async throws
     func setPosture(_ posture: SimulatorPosture) async throws
     func setScreenSize(_ size: DeviceScreenSize?) async throws
+    var canTurnOffDisplay: Bool { get }
+    func setDisplayPanelOff(_ off: Bool) async throws -> Bool
     func restorePreviewRotation() async throws
     @MainActor func makeFeedStream(captureFrames: Bool) async -> any ScreenStream
     @MainActor func makeFeedVideoStream(captureFrames: Bool) async -> (any ScreenStream)?
@@ -82,6 +86,10 @@ extension ScreenFeedSession {
     var showsResizableScene: Bool { false }
     func setScreenSize(_ size: DeviceScreenSize?) async throws {
         throw DeviceHubError.capabilityUnavailable("screen resizing")
+    }
+    var canTurnOffDisplay: Bool { false }
+    func setDisplayPanelOff(_ off: Bool) async throws -> Bool {
+        throw DeviceHubError.capabilityUnavailable("turning off the device display")
     }
 }
 
@@ -232,6 +240,10 @@ public final class ScreenFeed {
     public private(set) var canRotate = false
     public private(set) var canFold = false
     public private(set) var canResizeScreen = false
+    public private(set) var canTurnOffDisplay = false
+    /// The device's own display is off while the feed shows it. It comes back on when the last
+    /// client leaves or the feed starts over.
+    public private(set) var isDisplayPanelOff = false
 
     /// The open session while the feed is live.
     public var session: DeviceSession? { current as? DeviceSession }
@@ -341,6 +353,7 @@ public final class ScreenFeed {
         isChangingGeometry = false
         streamError = nil
         posture = nil
+        isDisplayPanelOff = false
         Diagnostics.record("feed.stop", ["device": Diagnostics.deviceID(device.udid)])
     }
 
@@ -348,6 +361,8 @@ public final class ScreenFeed {
         guard let session = current else { return }
         current = nil
         session.onTouchError = nil
+        // Restoring lights the panel; a reset closes the worker, which lights it too.
+        updateDisplayPanel(off: false)
         guard restoreRotation else { return }
         let previous = teardown
         teardown = Task {
@@ -469,6 +484,7 @@ public final class ScreenFeed {
         canRotate = session.canRotate
         canFold = session.canFold
         canResizeScreen = session.canResizeScreen
+        canTurnOffDisplay = session.canTurnOffDisplay
         updateGeometry()
         setPhase(.startingStream)
         let stream = await session.makeFeedStream(captureFrames: capturesFrames)
@@ -557,6 +573,26 @@ public final class ScreenFeed {
         guard next != geometry else { return }
         geometry = next
         emit(.geometry(next))
+    }
+
+    // MARK: Display power
+
+    /// Turns the device's own display off, or back on, for every client while the stream and
+    /// input carry on. Lighting it while the device sleeps leaves it to light when it wakes.
+    public func setDisplayPanelOff(_ off: Bool) async throws {
+        guard let session = current, phase == .live else {
+            throw DeviceHubError.deviceNotReady("Device screen is busy.")
+        }
+        let generation = self.generation
+        let isOff = try await session.setDisplayPanelOff(off)
+        guard generation == self.generation, current === session else { return }
+        updateDisplayPanel(off: isOff)
+    }
+
+    private func updateDisplayPanel(off: Bool) {
+        guard isDisplayPanelOff != off else { return }
+        isDisplayPanelOff = off
+        emit(.displayPanel(off: off))
     }
 
     // MARK: Geometry

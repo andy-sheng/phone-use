@@ -121,13 +121,33 @@ public final class DeviceSession: @unchecked Sendable {
         try await simulator.rotate(direction)
     }
 
-    /// Undoes what the preview changed for the time it was open: Android's rotation and display
-    /// size, and a simulator app's resizable scene.
+    /// Undoes what the preview changed for the time it was open: Android's rotation, display
+    /// size and panel power, and a simulator app's resizable scene.
     public func restorePreviewRotation() async throws {
         if let simulator = connection as? SimulatorDeviceConnection, simulator.screenSize != nil {
             try await simulator.setScreenSize(nil)
         }
-        try await (connection as? AndroidDeviceConnection)?.restoreRotation()
+        guard let android = connection as? AndroidDeviceConnection else { return }
+        // Light the panel even when the rotation cannot be restored.
+        var panelError: Error?
+        do { try await android.restoreDisplayPanel() } catch { panelError = error }
+        try await android.restoreRotation()
+        if let panelError { throw panelError }
+    }
+
+    /// Whether the device's own display can be turned off while its screen is shown and controlled
+    /// here. Only Android can: an iPhone stops sending frames once its display sleeps.
+    public var canTurnOffDisplay: Bool { connection is AndroidDeviceConnection }
+
+    /// Turns the device's own display off, or back on, while the preview, video and input carry on.
+    /// Returns whether it is off. `restorePreviewRotation` and closing the session light it again.
+    public func setDisplayPanelOff(_ off: Bool) async throws -> Bool {
+        guard let android = connection as? AndroidDeviceConnection else {
+            throw DeviceHubError.capabilityUnavailable(device.isSimulator
+                ? "turning off a simulator's display"
+                : "turning off an iPhone or iPad display while its screen is shown")
+        }
+        return try await android.setDisplayPanelOff(off)
     }
 
     public func setPosture(_ posture: SimulatorPosture) async throws {

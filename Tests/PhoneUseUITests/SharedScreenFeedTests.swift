@@ -43,6 +43,12 @@ private final class SharedSession: ScreenFeedSession, @unchecked Sendable {
         previewOrientation = frameOrientation!
     }
     func setPosture(_ posture: SimulatorPosture) async throws {}
+    var canTurnOffDisplay: Bool { true }
+    private(set) var panelRequests: [Bool] = []
+    func setDisplayPanelOff(_ off: Bool) async throws -> Bool {
+        panelRequests.append(off)
+        return off
+    }
     func restorePreviewRotation() async throws {}
     @MainActor func makeFeedStream(captureFrames: Bool) async -> any ScreenStream { makeStream() }
     @MainActor func makeFeedVideoStream(captureFrames: Bool) async -> (any ScreenStream)? { nil }
@@ -152,6 +158,35 @@ final class SharedScreenFeedTests: XCTestCase {
         XCTAssertFalse(model.isScreenOff, "frames come again once the display is on")
         model.cancelConnection()
         await task.value
+    }
+
+    func testPanelTurnedOffInThePreviewReachesOtherClientsAndLightsOnceTheDeviceSleeps() async throws {
+        let feeds = feeds()
+        let target = try device()
+        let remote = feeds.acquire(target)
+        try await remote.connect()
+        let model = ScreenModel(feeds: feeds)
+        model.requestConnection(to: target)
+        let task = Task { await model.run(device: target) }
+        try await waitUntil { model.stream != nil && !model.isConnecting }
+        XCTAssertTrue(model.canTurnOffDisplay)
+
+        model.setDisplayPanelOff(true)
+        try await waitUntil { model.isDisplayPanelOff && !model.isChangingDisplayPanel }
+        XCTAssertTrue(remote.feed.isDisplayPanelOff)
+
+        // The panel stays off while the device is awake. Once it sleeps, waking lights the panel.
+        model.observeLockState(for: target)
+        await model.refreshLockState(for: target) { _ in DeviceScreenState(lock: .unlocked, displayOn: true) }
+        XCTAssertTrue(model.isDisplayPanelOff)
+        await model.refreshLockState(for: target) { _ in DeviceScreenState(lock: .locked, displayOn: false) }
+        try await waitUntil { !model.isDisplayPanelOff && !model.isChangingDisplayPanel }
+        XCTAssertFalse(remote.feed.isDisplayPanelOff)
+        let session = try XCTUnwrap(remote.feed.current as? SharedSession)
+        XCTAssertEqual(session.panelRequests, [true, false])
+        model.cancelConnection()
+        await task.value
+        remote.release()
     }
 
     func testTerminatingTheFeedEndsThePreview() async throws {

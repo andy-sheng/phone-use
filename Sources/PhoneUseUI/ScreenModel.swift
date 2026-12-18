@@ -33,6 +33,11 @@ public final class ScreenModel: ObservableObject {
     @Published private(set) var canFold = false
     @Published private(set) var canRotate = false
     @Published private(set) var canResizeScreen = false
+    /// Whether the phone's own display can be turned off while the preview keeps showing it.
+    @Published private(set) var canTurnOffDisplay = false
+    /// The phone's own display is off; the preview, video and input carry on.
+    @Published private(set) var isDisplayPanelOff = false
+    @Published private(set) var isChangingDisplayPanel = false
     /// The size chosen for the screen, or nil for the device's own.
     @Published private(set) var screenSize: DeviceScreenSize?
     /// The preview shows the foreground app's resizable scene rather than the device screen.
@@ -185,6 +190,9 @@ public final class ScreenModel: ObservableObject {
         canFold = false
         canRotate = false
         canResizeScreen = false
+        canTurnOffDisplay = false
+        isDisplayPanelOff = false
+        isChangingDisplayPanel = false
         screenSize = nil
         showsResizableScene = false
         previewOrientation = .portrait
@@ -293,6 +301,8 @@ public final class ScreenModel: ObservableObject {
         canFold = feed.canFold
         canRotate = feed.canRotate
         canResizeScreen = feed.canResizeScreen
+        canTurnOffDisplay = feed.canTurnOffDisplay
+        if isDisplayPanelOff != feed.isDisplayPanelOff { isDisplayPanelOff = feed.isDisplayPanelOff }
         if posture != feed.posture { posture = feed.posture }
         if let geometry = feed.geometry { apply(geometry) }
         if isChangingGeometry != feed.isChangingGeometry { isChangingGeometry = feed.isChangingGeometry }
@@ -314,6 +324,7 @@ public final class ScreenModel: ObservableObject {
                 canFold = feed.canFold
                 canRotate = feed.canRotate
                 canResizeScreen = feed.canResizeScreen
+                canTurnOffDisplay = feed.canTurnOffDisplay
             case .live:
                 adopt(feed)
                 status = nil
@@ -360,6 +371,8 @@ public final class ScreenModel: ObservableObject {
             posture = next
         case .touchError(let message):
             show(message)
+        case .displayPanel(let off):
+            isDisplayPanelOff = off
         case .ended:
             // The device's session is closing for everyone, for example before it is erased.
             finishRecording()
@@ -408,7 +421,11 @@ public final class ScreenModel: ObservableObject {
         guard read > lastPublishedLockRead else { return lockState }
         lastPublishedLockRead = read
         if lockState != state.lock { lockState = state.lock }
-        if state.displayOn == false { displayTurnedOff() }
+        if state.displayOn == false {
+            displayTurnedOff()
+            // Waking lights the panel again, so it is no longer kept off once the device sleeps.
+            if isDisplayPanelOff { changeDisplayPanel(off: false, reportsErrors: false) }
+        }
         return state.lock
     }
 
@@ -598,6 +615,28 @@ public final class ScreenModel: ObservableObject {
                 try await session.wakeScreen()
             } catch {
                 show("\(error)")
+            }
+        }
+    }
+
+    /// Turns the phone's own display off, or back on, for every client of the device's feed. Android
+    /// keeps running as if it were on, so the preview and its input carry on. It lights again when
+    /// the device sleeps, the preview ends or the device disconnects.
+    func setDisplayPanelOff(_ off: Bool) { changeDisplayPanel(off: off, reportsErrors: true) }
+
+    private func changeDisplayPanel(off: Bool, reportsErrors: Bool) {
+        guard let feed = lease?.feed, stream != nil, !isChangingDisplayPanel else { return }
+        isChangingDisplayPanel = true
+        let generation = runGeneration
+        Task {
+            defer { if generation == runGeneration { isChangingDisplayPanel = false } }
+            do {
+                try await feed.setDisplayPanelOff(off)
+                if off, generation == runGeneration, feed.isDisplayPanelOff {
+                    show("手机屏幕已关闭，投屏和操作不受影响")
+                }
+            } catch {
+                if reportsErrors, generation == runGeneration { show(String(describing: error)) }
             }
         }
     }

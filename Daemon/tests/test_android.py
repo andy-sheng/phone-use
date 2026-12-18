@@ -137,6 +137,7 @@ class FakeDriver:
         self.closed = False
         self.sdk = 35
         self.clipboard_text = ""
+        self.display_off = False
 
     def _maybe_fail(self, name):
         if self.fail == name:
@@ -175,6 +176,15 @@ class FakeDriver:
         self.calls.append(("read_clipboard",))
         self._maybe_fail("read_clipboard")
         return self.clipboard_text
+
+    def set_display_power(self, on):
+        self.calls.append(("display_power", on))
+        self._maybe_fail("display_power")
+        self.display_off = not on
+
+    def forget_display_power(self):
+        self.calls.append(("forget_display_power",))
+        self.display_off = False
 
     def sdk_version(self):
         return self.sdk
@@ -237,6 +247,33 @@ class DeviceTests(unittest.TestCase):
 
     def test_input_channel_starts_with_the_session(self):
         self.assertGreaterEqual(self.driver.inputs_started, 1)
+
+    def test_display_power_turns_the_panel_off_and_lights_it_while_awake(self):
+        awake = MagicMock(return_value=True)
+        self.device._awake_reader = awake
+        self.assertEqual(self.device.command({"action": "setDisplayPower", "on": "false"}), {"displayOff": True})
+        self.permission_checker.assert_called_once_with("/adb", "serial")
+        self.assertEqual(self.device.command({"action": "setDisplayPower", "on": "true"}), {"displayOff": False})
+        self.assertEqual(self.driver.calls, [("display_power", False), ("display_power", True)])
+        awake.assert_called_once_with("/adb", "serial")
+        # Nothing to light: no read and nothing sent.
+        self.assertEqual(self.device.command({"action": "setDisplayPower", "on": "true"}), {"displayOff": False})
+        self.assertEqual(len(self.driver.calls), 2)
+        with self.assertRaises(RpcError):
+            self.device.command({"action": "setDisplayPower", "on": "off"})
+
+    def test_display_power_is_not_restored_on_a_sleeping_device(self):
+        self.device._awake_reader = MagicMock(return_value=False)
+        self.device.command({"action": "setDisplayPower", "on": "false"})
+        self.assertEqual(self.device.command({"action": "setDisplayPower", "on": "true"}), {"displayOff": False})
+        self.assertEqual(self.driver.calls, [("display_power", False), ("forget_display_power",)])
+
+    def test_closing_lights_the_panel(self):
+        self.device._awake_reader = MagicMock(return_value=None)
+        self.device.command({"action": "setDisplayPower", "on": "false"})
+        self.device.close()
+        self.assertIn(("display_power", True), self.driver.calls)
+        self.assertTrue(self.driver.closed)
 
     def test_normalized_coordinates_preserve_native_pixels_and_edges(self):
         self.device.command({"action": "tap", "x": "0.5", "y": "1"})

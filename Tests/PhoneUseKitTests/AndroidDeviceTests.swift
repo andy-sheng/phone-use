@@ -218,6 +218,18 @@ final class AndroidDeviceTests: XCTestCase {
         XCTAssertEqual(calls.filter { $0.action == "readClipboard" }.count, 1)
     }
 
+    func testATurnedOffPanelIsLitWhenTheSessionCloses() async throws {
+        let backend = FakeAndroidBackend(response: Data(#"{"displayOff":true}"#.utf8))
+        let connection = try makeConnection(backend)
+        let off = try await connection.setDisplayPanelOff(true)
+        XCTAssertTrue(off)
+        await connection.close()
+        let calls = await backend.calls
+        XCTAssertEqual(calls.map(\.action), ["setDisplayPower", "release", "setDisplayPower"])
+        XCTAssertEqual(calls.map { $0.params["on"] }, ["false", nil, "true"])
+        XCTAssertEqual(calls.first?.params["owner"], "preview")
+    }
+
     func testGestureIsNotRetriedAfterFailure() async throws {
         let backend = FakeAndroidBackend(fail: true)
         let connection = try makeConnection(backend)

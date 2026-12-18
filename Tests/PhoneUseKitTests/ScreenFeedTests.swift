@@ -71,6 +71,11 @@ private final class FakeSession: ScreenFeedSession, @unchecked Sendable {
         display = size.map { DisplayInfo(pixelWidth: Double($0.width * 3), pixelHeight: Double($0.height * 3), pointScale: 3) }
             ?? DisplayInfo(pixelWidth: 1080, pixelHeight: 2400, pointScale: 3)
     }
+    var canTurnOffDisplay = true
+    func setDisplayPanelOff(_ off: Bool) async throws -> Bool {
+        log("display \(off ? "off" : "on")")
+        return off
+    }
     func restorePreviewRotation() async throws { await restore(); log("restore") }
     @MainActor func makeFeedStream(captureFrames: Bool) async -> any ScreenStream {
         log("stream capture=\(captureFrames)")
@@ -409,6 +414,33 @@ final class ScreenFeedTests: XCTestCase {
         XCTAssertEqual(streams.count, streamCount, "the simulator stream follows its framebuffer")
         XCTAssertEqual(scenes, [true, false])
         XCTAssertNil(simulator.feed.geometry?.screenSize)
+    }
+
+    func testDisplayPanelStateReachesEveryClientAndClearsWhenTheFeedStartsOver() async throws {
+        let feeds = center()
+        let target = try device()
+        let first = feeds.acquire(target), second = feeds.acquire(target)
+        try await first.connect()
+        try await second.connect()
+        XCTAssertTrue(second.feed.canTurnOffDisplay)
+        var seen: [Bool] = []
+        second.observe { if case .displayPanel(let off) = $0 { seen.append(off) } }
+        log.removeAll()
+        try await first.feed.setDisplayPanelOff(true)
+        XCTAssertTrue(second.feed.isDisplayPanelOff)
+        try await first.feed.setDisplayPanelOff(false)
+        try await first.feed.setDisplayPanelOff(true)
+        XCTAssertEqual(log, ["display off", "display on", "display off"])
+        XCTAssertEqual(seen, [true, false, true])
+        // A reset closes the device's worker, which lights the panel for every client.
+        try await first.feed.reset()
+        XCTAssertFalse(first.feed.isDisplayPanelOff)
+        XCTAssertEqual(seen, [true, false, true, false])
+        for _ in 0..<100 where first.feed.phase != .live { await Task.yield() }
+        first.release()
+        second.release()
+        await settle()
+        XCTAssertFalse(first.feed.isDisplayPanelOff)
     }
 
     func testTerminateEndsEveryClientAndWaitsForTheStop() async throws {

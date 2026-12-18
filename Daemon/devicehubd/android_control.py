@@ -9,6 +9,10 @@ worker checks input permission and display geometry itself before sending.
 Text goes through the same socket: ``SET_CLIPBOARD`` with an acknowledgement, ``GET_CLIPBOARD``
 to read it back, then the PASTE key. The server answers both on the socket as device messages.
 
+``SET_DISPLAY_POWER`` turns the panel off while Android keeps running as if it were on, so video
+and input continue. ``cleanup=true`` starts scrcpy's clean-up process, which lights the panel again
+if the server dies while it is off and the device is still awake.
+
 Screenshots use ``adb exec-out screencap`` (raw pixels, no on-device PNG encoding); app
 launches use ``am``/``monkey`` and need no input permission.
 """
@@ -31,7 +35,7 @@ logger = logging.getLogger("devicehubd.android.control")
 CONTROL_OPTIONS = (
     "video=false", "audio=false", "control=true", "tunnel_forward=true",
     "send_device_meta=false", "send_dummy_byte=true", "power_on=false",
-    "clipboard_autosync=false", "cleanup=false", "log_level=warn",
+    "clipboard_autosync=false", "cleanup=true", "log_level=warn",
 )
 START_TIMEOUT = 15
 SEND_TIMEOUT = 2
@@ -44,6 +48,7 @@ TYPE_INJECT_KEYCODE = 0
 TYPE_INJECT_TOUCH_EVENT = 2
 TYPE_GET_CLIPBOARD = 8
 TYPE_SET_CLIPBOARD = 9
+TYPE_SET_DISPLAY_POWER = 10
 COPY_KEY_NONE = 0
 ACTION_DOWN, ACTION_UP, ACTION_MOVE = 0, 1, 2
 KEY_DOWN, KEY_UP = 0, 1
@@ -83,6 +88,11 @@ def set_clipboard_message(sequence: int, text: str) -> bytes:
 def get_clipboard_message() -> bytes:
     """GET_CLIPBOARD without pressing COPY or CUT first."""
     return struct.pack(">BB", TYPE_GET_CLIPBOARD, COPY_KEY_NONE)
+
+
+def display_power_message(on: bool) -> bytes:
+    """SET_DISPLAY_POWER: type, on. Only the panel changes; Android stays awake and keeps drawing."""
+    return struct.pack(">BB", TYPE_SET_DISPLAY_POWER, 1 if on else 0)
 
 
 class DeviceMessages:
@@ -364,6 +374,8 @@ class AdbDriver:
         self.adb_path, self.serial = adb_path, serial
         self._control_factory = control_factory
         self._control: AndroidControl | None = None
+        # The channel whose server turned the panel off. Its clean-up lights the panel when it ends.
+        self._display_off_control: AndroidControl | None = None
         self._lock = threading.Lock()
         self._sdk: int | None = None
 
@@ -420,6 +432,30 @@ class AdbDriver:
 
     def key(self, action: int, keycode: int, meta_state: int = 0) -> None:
         self._send(key_message(action, keycode, meta_state))
+
+    @property
+    def display_off(self) -> bool:
+        """Whether the running input channel turned the panel off. A channel that ended has lit it
+        again, or the device slept and lights it when it wakes."""
+        control = self._display_off_control
+        return control is not None and control is self._control and control.alive
+
+    def set_display_power(self, on: bool) -> None:
+        control = self._control
+        if control is None:
+            raise RpcError("androidInputUnavailable", "The Android input channel is not running")
+        control.send(display_power_message(on))
+        self._display_off_control = None if on else control
+
+    def forget_display_power(self) -> None:
+        """Ends the channel that turned the panel off while the device sleeps, without lighting
+        the panel: scrcpy would otherwise turn it off again after every POWER or WAKEUP key it
+        injects. Its clean-up leaves a sleeping display alone; the next input starts a new channel."""
+        with self._lock:
+            control, self._display_off_control = self._display_off_control, None
+            if control is not None and control is self._control:
+                self._control = None
+                control.close()
 
     def stage_clipboard(self, text: str) -> None:
         """Puts text on the device clipboard and reads it back, so a paste inserts exactly this text."""
