@@ -5,7 +5,7 @@
 ## 结论
 
 - **RocketSim 提供按应用的弱网模拟。** 它能在 Mac 保持联网时，让指定模拟器应用断网、丢包或使用较慢的网络。按应用限定影响范围，是迁移时最需要验证的部分。[弱网文档](https://www.rocketsim.app/docs/features/networking/network-speed-control/)
-- **与 PhoneUse 重叠最多的是设备预览、输入、截图、录屏和部分设置。** 当前工作树还实现了模拟器 9:41 状态栏、打开 URL、发送模拟推送。RocketSim 在这些动作之上提供了可复用的测试数据、画面标注、条件等待和素材后期。[PhoneUse 模拟器入口](../README.md#ios-模拟器) · [PhoneUse MCP 约定](MCP.md) · [RocketSim 功能目录](https://www.rocketsim.app/features/)
+- **与 PhoneUse 重叠最多的是设备预览、输入、截图、录屏和部分设置。** 当前工作树还实现了模拟器 9:41 状态栏、打开 URL、发送模拟推送。RocketSim 在这些动作之上提供了可复用的测试数据、画面标注、条件等待和素材后期。[PhoneUse 模拟器入口](UserGuide.md#ios-模拟器) · [PhoneUse MCP 约定](MCP.md) · [RocketSim 功能目录](https://www.rocketsim.app/features/)
 - **迁移可分两条线。** PhoneUse 已验证调试会话的限速、应用隔离和停止恢复，免接入弱网仍需评估系统扩展。标注截图、等待某个元素、按应用保存测试动作，可以复用已有设备会话，更适合先交付给 CLI 和 MCP 用户。以下迁移判断以当前仓库为基准。
 
 ## 一、网络调试
@@ -29,7 +29,7 @@ rocketsim network set 100-loss --bundle-id com.example.shop
 rocketsim network off
 ```
 
-**PhoneUse 已实现的部分。** 「网络请求」支持为单个模拟器、单个 Bundle ID 中主动接入的前台 URLSession 限速，并显示 HTTP/HTTPS 请求元数据。上下行分别限速，结束后重新启动应用恢复。RocketSim 的断网、丢包以及免接入的应用级流量整形仍是后续候选。[使用步骤](../README.md#模拟器网络请求与限速)
+**PhoneUse 已实现的部分。** 「网络请求」支持为单个模拟器、单个 Bundle ID 中主动接入的前台 URLSession 限速，并显示 HTTP/HTTPS 请求元数据。上下行分别限速，结束后重新启动应用恢复。RocketSim 的断网、丢包以及免接入的应用级流量整形仍是后续候选。[使用步骤](UserGuide.md#模拟器网络请求与限速)
 
 **RocketSim 仍待实测的部分。** 官方说明其实现针对 URLSession 做过优化，公开资料不足以保证任意网络库、后台代理流量或每个协议都有相同表现。CLI 的 Bundle ID 过滤也不能直接证明两台模拟器内同名应用可以独立限速。本次未启用扩展，未测异常退出后的恢复；16.9.0 的随包说明要求测试结束后执行关闭操作。[官方 FAQ](https://www.rocketsim.app/docs/features/networking/network-speed-control/) · [版本记录](https://www.rocketsim.app/changelog/)
 

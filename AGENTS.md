@@ -14,7 +14,7 @@
 - 开发环境：Apple silicon Mac、macOS 15+、Xcode、Python 3.13；生成 Xcode 工程需要 XcodeGen。
 - Swift 工具版本为 6.0，代码语言模式为 Swift 5，以 `Package.swift` 和 `project.yml` 为准。
 - Android 功能需要 ADB，可通过 `DEVICEHUB_ADB` 指定路径。
-- 主要文档：`README.md`、`Documentation/DevicePlatforms.md`。
+- 主要文档：`README.md`、`Documentation/UserGuide.md`、`Documentation/Development.md`、`Documentation/DevicePlatforms.md`。
 
 ## 目录与边界
 
