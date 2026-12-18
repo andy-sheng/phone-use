@@ -1,0 +1,243 @@
+import Foundation
+import SwiftUI
+import XCTest
+import PhoneUseKit
+@testable import PhoneUseUI
+
+@MainActor
+final class DeviceStageTests: XCTestCase {
+    private func device(_ id: String, state: String = "ready") throws -> DeviceSummary {
+        try JSONDecoder().decode(DeviceSummary.self, from: JSONSerialization.data(withJSONObject: [
+            "udid": id, "name": id, "connection": "usb", "state": state, "session": "closed"
+        ]))
+    }
+
+    private func model(_ ids: [String]) throws -> DeviceListModel {
+        let model = DeviceListModel(connectSession: { _ in XCTFail("The stage must not connect") })
+        model.apply(try ids.map { try device($0) })
+        return model
+    }
+
+    func testSelectionShowsOneDeviceUntilSeveralAreStaged() throws {
+        let model = try model(["a", "b", "c"])
+        XCTAssertEqual(model.stage, ["a"], "Discovery selects and shows the first ready device")
+        model.selection = "b"
+        XCTAssertEqual(model.stage, ["b"], "Selecting elsewhere, such as from MCP, replaces a single device")
+        model.setStage(["a", "b"])
+        XCTAssertEqual(model.stage, ["b", "a"])
+        XCTAssertEqual(model.selection, "a", "A device added by itself takes control")
+        model.selection = "c"
+        XCTAssertEqual(model.stage, ["b", "a", "c"], "Selecting a device off a stage of several adds it")
+        model.setStage(["c"])
+        XCTAssertEqual(model.stage, ["c"], "Clicking a row shows that device alone")
+        XCTAssertEqual(model.selection, "c")
+    }
+
+    func testRemovingTheDeviceInControlMovesControlToTheLastLeft() throws {
+        let model = try model(["a", "b", "c"])
+        model.setStage(["a", "b", "c"])
+        XCTAssertEqual(model.stage, ["a", "b", "c"])
+        XCTAssertEqual(model.selection, "a", "Control stays when several are added at once")
+        model.removeFromStage("a")
+        XCTAssertEqual(model.stage, ["b", "c"])
+        XCTAssertEqual(model.selection, "c")
+        model.addToStage("a")
+        XCTAssertEqual(model.stage, ["b", "c", "a"])
+        XCTAssertEqual(model.selection, "a")
+        model.setStage([])
+        XCTAssertEqual(model.stage, [])
+        XCTAssertNil(model.selection)
+    }
+
+    func testCycleControlWrapsAroundStagedDevices() throws {
+        let model = try model(["a", "b", "c"])
+        model.setStage(["a", "b", "c"])
+        model.cycleControl(by: 1)
+        XCTAssertEqual(model.selection, "b")
+        model.cycleControl(by: 1)
+        model.cycleControl(by: 1)
+        XCTAssertEqual(model.selection, "a")
+        model.cycleControl(by: -1)
+        XCTAssertEqual(model.selection, "c")
+        XCTAssertEqual(model.stage, ["a", "b", "c"])
+    }
+
+    func testRemovedSimulatorLeavesTheStageAndItsSnapshotKeepsItsPlace() throws {
+        let model = try model(["a", "b", "c"])
+        model.setStage(["a", "b", "c"])
+        model.selection = "b"
+        model.didRemoveSimulator("b", replacement: "snapshot-b")
+        XCTAssertEqual(model.stage, ["a", "snapshot-b", "c"])
+        XCTAssertEqual(model.selection, "snapshot-b")
+        model.didRemoveSimulator("snapshot-b")
+        XCTAssertEqual(model.stage, ["a", "c"])
+        XCTAssertEqual(model.selection, "c")
+    }
+
+    func testLeavingTheStageEndsOnlyThatDevicesPreview() throws {
+        let screens = StageScreens()
+        let first = try device("a")
+        let second = try device("b")
+        screens.model(for: "a").requestConnection(to: first)
+        screens.model(for: "b").requestConnection(to: second)
+        screens.endPreviews(except: ["a"])
+        XCTAssertEqual(screens.existingModel(for: "a")?.requestedDeviceID, "a")
+        XCTAssertNil(screens.existingModel(for: "b")?.requestedDeviceID,
+                     "Selecting the device again must wait for an explicit connection")
+        XCTAssertTrue(screens.model(for: "a") === screens.model(for: "a"))
+    }
+
+    // MARK: Free stage
+
+    private let chrome = StageTile.chrome
+    private let phone = CGSize(width: 440, height: 912)
+    private let tablet = CGSize(width: 860, height: 1172)
+
+    private func tiles(_ frames: [CGSize]) -> [StageCanvasTile] {
+        frames.enumerated().map { StageCanvasTile(id: "d\($0.offset)", frame: $0.element) }
+    }
+
+    func testTidyShowsEveryDeviceAtOneScaleSoATabletStaysLarger() {
+        let size = CGSize(width: 1300, height: 760)
+        let tiles = tiles([phone, tablet])
+        let layout = StageArrangement.tidy(tiles, chrome: chrome, in: size)
+        assertLaidOut(layout, tiles, in: size)
+        XCTAssertEqual(layout["d0"]?.scale, layout["d1"]?.scale)
+        let phoneCard = layout["d0"]!.cardSize(frame: phone, chrome: chrome)
+        let tabletCard = layout["d1"]!.cardSize(frame: tablet, chrome: chrome)
+        XCTAssertGreaterThan(tabletCard.height, phoneCard.height)
+    }
+
+    func testTidyPicksRowsAndColumnsByHowManyDevicesThereAre() {
+        let wide = CGSize(width: 1500, height: 760)
+        let four = tiles(Array(repeating: phone, count: 4))
+        let row = StageArrangement.tidy(four, chrome: chrome, in: wide)
+        assertLaidOut(row, four, in: wide)
+        XCTAssertEqual(Set(row.values.map { $0.center.y.rounded() }).count, 1, "Four phones fit one row")
+
+        let narrow = CGSize(width: 600, height: 1000)
+        let three = tiles(Array(repeating: phone, count: 3))
+        let stacked = StageArrangement.tidy(three, chrome: chrome, in: narrow)
+        assertLaidOut(stacked, three, in: narrow)
+        XCTAssertGreaterThan(stacked["d2"]!.center.y, stacked["d0"]!.center.y, "A third phone wraps to a new row")
+        XCTAssertEqual(stacked["d2"]!.center.x, 0, accuracy: 0.5, "A short last row is centered")
+    }
+
+    func testTidyNeverEnlargesPastActualSizeAndToleratesNoRoom() {
+        let huge = StageArrangement.tidy(tiles([phone]), chrome: chrome, in: CGSize(width: 5000, height: 5000))
+        XCTAssertEqual(huge["d0"]?.scale, 1)
+        let none = StageArrangement.tidy(tiles([phone, phone]), chrome: chrome, in: .zero)
+        XCTAssertEqual(none.count, 2)
+        XCTAssertTrue(none.values.allSatisfy { $0.scale > 0 })
+    }
+
+    func testMovingOneDeviceKeepsTheOthersAndTidyingReturns() {
+        let canvas = StageCanvas()
+        let size = CGSize(width: 1300, height: 760)
+        let tiles = tiles([phone, phone, tablet])
+        let tidy = canvas.layout(tiles, chrome: chrome, in: size)
+        XCTAssertFalse(canvas.isArrangedByUser)
+
+        canvas.hold(tidy)
+        var moved = tidy["d0"]!
+        moved.center.x += 120
+        canvas.place("d0", at: moved)
+        let layout = canvas.layout(tiles, chrome: chrome, in: size)
+        XCTAssertTrue(canvas.isArrangedByUser)
+        XCTAssertEqual(layout["d0"], moved)
+        XCTAssertEqual(layout["d1"], tidy["d1"])
+        XCTAssertEqual(layout["d2"], tidy["d2"])
+        XCTAssertEqual(canvas.layout(tiles, chrome: chrome, in: CGSize(width: 1600, height: 900))["d1"], tidy["d1"],
+                       "A device the user placed stays put as the window grows")
+
+        canvas.tidy()
+        XCTAssertEqual(canvas.layout(tiles, chrome: chrome, in: size), tidy)
+    }
+
+    func testADeviceJoiningTheUsersArrangementGoesBesideItOrCascades() {
+        let canvas = StageCanvas()
+        let size = CGSize(width: 1600, height: 800)
+        let two = tiles([phone, phone])
+        canvas.hold(StageArrangement.tidy(two, chrome: chrome, in: CGSize(width: 900, height: 800)))
+        let three = two + [StageCanvasTile(id: "new", frame: phone)]
+        let layout = canvas.layout(three, chrome: chrome, in: size)
+        let placed = layout["new"]!
+        XCTAssertEqual(placed.scale, layout["d0"]!.scale, accuracy: 0.0001)
+        XCTAssertGreaterThan(placed.cardRect(frame: phone, chrome: chrome).minX,
+                             layout["d1"]!.cardRect(frame: phone, chrome: chrome).maxX)
+
+        let crowded = canvas.layout(three, chrome: chrome, in: CGSize(width: 900, height: 800))["new"]!
+        XCTAssertEqual(crowded.center, .zero, "Without room beside the others it starts at the stage's center")
+
+        canvas.keep(only: ["new"])
+        XCTAssertFalse(canvas.isArrangedByUser, "Once the placed devices leave, the stage tidies itself again")
+    }
+
+    func testResizingAnEdgeScalesTheDeviceAndKeepsTheOppositeEdge() {
+        let start = StagePlacement(center: CGPoint(x: 100, y: 50), scale: 0.5)
+        let before = start.cardRect(frame: phone, chrome: chrome)
+        let wider = StageArrangement.resized(start, frame: phone, chrome: chrome, edge: .trailing,
+                                             by: CGSize(width: 110, height: 0))
+        let after = wider.cardRect(frame: phone, chrome: chrome)
+        XCTAssertEqual(wider.scale, 0.75, accuracy: 0.0001)
+        XCTAssertEqual(after.minX, before.minX, accuracy: 0.001)
+        XCTAssertEqual(after.minY, before.minY, accuracy: 0.001)
+
+        let corner = StageArrangement.resized(start, frame: phone, chrome: chrome, edge: .topLeading,
+                                              by: CGSize(width: -44, height: -10))
+        let cornerRect = corner.cardRect(frame: phone, chrome: chrome)
+        XCTAssertGreaterThan(corner.scale, start.scale)
+        XCTAssertEqual(cornerRect.maxX, before.maxX, accuracy: 0.001)
+        XCTAssertEqual(cornerRect.maxY, before.maxY, accuracy: 0.001)
+
+        let tiny = StageArrangement.resized(start, frame: phone, chrome: chrome, edge: .bottom,
+                                            by: CGSize(width: 0, height: -2000))
+        XCTAssertEqual(tiny.scale, StageArrangement.scaleRange(for: phone).lowerBound, accuracy: 0.0001)
+    }
+
+    func testADraggedCardKeepsItsTitleBarOnTheStage() {
+        let size = CGSize(width: 1000, height: 700)
+        let card = CGSize(width: 300, height: 600)
+        let far = StagePlacement(center: CGPoint(x: 2000, y: -2000), scale: 0.5)
+        let kept = StageArrangement.keepingVisible(far, card: card, in: size)
+        let rect = CGRect(x: kept.center.x - card.width / 2, y: kept.center.y - card.height / 2,
+                          width: card.width, height: card.height)
+        XCTAssertEqual(rect.minY, -size.height / 2, accuracy: 0.001, "The title bar stays below the stage's top")
+        XCTAssertEqual(size.width / 2 - rect.minX, StageArrangement.visibleReach, accuracy: 0.001)
+    }
+
+    func testZoomingTheDeviceInControlFreezesTheRest() {
+        let canvas = StageCanvas()
+        let size = CGSize(width: 1300, height: 760)
+        let tiles = tiles([phone, phone])
+        let tidy = canvas.layout(tiles, chrome: chrome, in: size)
+        canvas.didShow(tiles, chrome: chrome, in: size)
+        canvas.scale("d1", by: 1.25)
+        let layout = canvas.layout(tiles, chrome: chrome, in: size)
+        XCTAssertEqual(layout["d1"]!.scale, tidy["d1"]!.scale * 1.25, accuracy: 0.0001)
+        XCTAssertEqual(layout["d0"], tidy["d0"])
+        XCTAssertEqual(canvas.order.last, "d1")
+        canvas.showActualSize("d0")
+        XCTAssertEqual(canvas.layout(tiles, chrome: chrome, in: size)["d0"]?.scale, 1)
+    }
+
+    func testCompactRowKeepsItsShapeWithAGapBetweenDevices() {
+        let ratio = StageRow<EmptyView>.aspectRatio(of: [phone, tablet])
+        let gap = StageRow<EmptyView>.gapFraction * tablet.height
+        XCTAssertEqual(ratio, (phone.width + tablet.width + gap) / tablet.height, accuracy: 0.0001)
+        XCTAssertEqual(StageRow<EmptyView>.aspectRatio(of: [phone]), phone.width / phone.height, accuracy: 0.0001)
+    }
+
+    private func assertLaidOut(_ layout: [String: StagePlacement], _ tiles: [StageCanvasTile], in size: CGSize,
+                               file: StaticString = #filePath, line: UInt = #line) {
+        let bounds = CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height)
+            .insetBy(dx: -0.5, dy: -0.5)
+        let rects = tiles.map { layout[$0.id]!.cardRect(frame: $0.frame, chrome: chrome) }
+        for (index, rect) in rects.enumerated() {
+            XCTAssertTrue(bounds.contains(rect), "Card \(index) \(rect) leaves \(size)", file: file, line: line)
+            for other in rects[(index + 1)...] {
+                XCTAssertFalse(rect.insetBy(dx: 0.5, dy: 0.5).intersects(other), "Cards overlap", file: file, line: line)
+            }
+        }
+    }
+}

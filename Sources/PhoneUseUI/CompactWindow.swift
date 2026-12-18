@@ -30,11 +30,14 @@ enum CompactLayout {
     /// with `available` visible points, where `chromeHeight` is the title bar and toolbar.
     /// `frameLength` is the longest side the user chose for the frame, or nil for the default.
     /// `sidePanelWidth` is the width of a panel beside the device, or zero without one.
+    /// A row of several devices measures its length as its height instead, and may grow as wide
+    /// as the screen allows.
     static func stageSize(frameAspectRatio: CGFloat, available: CGSize, chromeHeight: CGFloat,
-                          frameLength: CGFloat? = nil, sidePanelWidth: CGFloat = 0) -> CGSize {
+                          frameLength: CGFloat? = nil, sidePanelWidth: CGFloat = 0, isRow: Bool = false) -> CGSize {
         let inset = insetSize
         let longest = frameLength ?? maximumFrameLength
-        let maxFrameWidth = min(longest, available.width * screenFraction - inset.width - sidePanelWidth)
+        let maxFrameWidth = min(isRow ? .greatestFiniteMagnitude : longest,
+                                available.width * screenFraction - inset.width - sidePanelWidth)
         let maxFrameHeight = min(longest, available.height * screenFraction - chromeHeight - inset.height)
         var frameHeight = max(maxFrameHeight, 1)
         var frameWidth = frameHeight * frameAspectRatio
@@ -47,11 +50,12 @@ enum CompactLayout {
                       height: max(minimumSize.height - chromeHeight, (frameHeight + inset.height).rounded(.up)))
     }
 
-    /// The longest side of the device frame that the stage fits into `stage`.
-    static func frameLength(inStage stage: CGSize, frameAspectRatio: CGFloat, sidePanelWidth: CGFloat = 0) -> CGFloat {
+    /// The longest side of the device frame that the stage fits into `stage`, or the height of a row.
+    static func frameLength(inStage stage: CGSize, frameAspectRatio: CGFloat, sidePanelWidth: CGFloat = 0,
+                            isRow: Bool = false) -> CGFloat {
         let inset = insetSize
         let width = max(min(stage.width - sidePanelWidth - inset.width, (stage.height - inset.height) * frameAspectRatio), 1)
-        return max(width, width / frameAspectRatio)
+        return isRow ? width / frameAspectRatio : max(width, width / frameAspectRatio)
     }
 }
 
@@ -76,6 +80,9 @@ final class CompactWindowController: ObservableObject {
     @Published private(set) var sidePanel = CompactSidePanelPlacement()
     /// True when the app provides a side panel for the compact window.
     var supportsSidePanel = false
+    /// True while the compact window shows several devices side by side. The size the user
+    /// chooses is then the row's height, so the same size suits one phone or a row of them.
+    var showsRow = false
     @Published private var unpinnedOrdering: (level: NSWindow.Level, behavior: NSWindow.CollectionBehavior)?
     var isPinned: Bool { unpinnedOrdering != nil }
     private var fullscreenExit: AnyCancellable?
@@ -171,12 +178,11 @@ final class CompactWindowController: ObservableObject {
         return sidePanel.edge == .leading ? frame.maxX - column / 2 : frame.minX + column / 2
     }
 
-    func togglePin(frameAspectRatio: CGFloat, reduceMotion: Bool) {
-        if isCompact, let window = stage?.window {
-            setPinned(!isPinned, in: window)
-        } else {
-            setCompact(true, frameAspectRatio: frameAspectRatio, reduceMotion: reduceMotion, pinOnEntry: true)
-        }
+    /// Keeps the window in front of other apps' windows, whether it is full or compact. Pinning
+    /// leaves the window's size and mode alone, and the window stays pinned across both.
+    func togglePin() {
+        guard let window = stage?.window, !window.styleMask.contains(.fullScreen) else { return }
+        setPinned(!isPinned, in: window)
     }
 
     private func setPinned(_ pinned: Bool, in window: NSWindow) {
@@ -195,7 +201,7 @@ final class CompactWindowController: ObservableObject {
         }
     }
 
-    func setCompact(_ compact: Bool, frameAspectRatio: CGFloat, reduceMotion: Bool, pinOnEntry: Bool = false) {
+    func setCompact(_ compact: Bool, frameAspectRatio: CGFloat, reduceMotion: Bool) {
         guard compact != isCompact, let stage, let window = stage.window else { return }
         if compact, window.styleMask.contains(.fullScreen) {
             guard fullscreenExit == nil else { return }
@@ -203,7 +209,7 @@ final class CompactWindowController: ObservableObject {
                 .first()
                 .sink { [weak self] _ in
                     self?.fullscreenExit = nil
-                    self?.setCompact(true, frameAspectRatio: frameAspectRatio, reduceMotion: reduceMotion, pinOnEntry: pinOnEntry)
+                    self?.setCompact(true, frameAspectRatio: frameAspectRatio, reduceMotion: reduceMotion)
                 }
             window.toggleFullScreen(nil)
             return
@@ -226,7 +232,6 @@ final class CompactWindowController: ObservableObject {
             ? compactFrame(in: window, ratio: frameAspectRatio, centerX: centerX, sidePanel: nextSidePanel)
             : expandedFrame
         updateAppearance(in: window, compact: compact)
-        setPinned(compact && pinOnEntry, in: window)
         liveResizeEnd = compact
             ? NotificationCenter.default.publisher(for: NSWindow.didEndLiveResizeNotification, object: window)
                 .sink { [weak self] _ in self?.windowDidEndLiveResize() }
@@ -298,7 +303,7 @@ final class CompactWindowController: ObservableObject {
         if edge.horizontal != 0 { heights.append((start.frameSize.width + edge.horizontal * (mouse.x - start.mouse.x)) / ratio) }
         if edge.vertical != 0 { heights.append(startHeight + edge.vertical * (mouse.y - start.mouse.y)) }
         let height = heights.max { abs($0 - startHeight) < abs($1 - startHeight) } ?? startHeight
-        preferredFrameLength = max(height, 1) * max(ratio, 1)
+        preferredFrameLength = showsRow ? max(height, 1) : max(height, 1) * max(ratio, 1)
         // The screen and the minimum window size may not allow the requested size.
         let size = compactFrame(in: window, ratio: ratio, centerX: start.centerX).size
         let width = deviceFrameSize(inWindow: size, ratio: ratio).width
@@ -342,14 +347,17 @@ final class CompactWindowController: ObservableObject {
 
     private func fittedFrameLength(in window: NSWindow, ratio: CGFloat) -> CGFloat {
         let size = deviceFrameSize(inWindow: window.frame.size, ratio: ratio)
-        return max(size.width, size.height)
+        return showsRow ? size.height : max(size.width, size.height)
     }
 
-    /// The device frame a compact window of `size` fits around.
+    /// The device frame, or row of frames, a compact window of `size` fits around.
     private func deviceFrameSize(inWindow size: CGSize, ratio: CGFloat) -> CGSize {
         let stage = CGSize(width: size.width, height: size.height - CompactLayout.navigationHeight)
-        let length = CompactLayout.frameLength(inStage: stage, frameAspectRatio: ratio, sidePanelWidth: sidePanel.width)
-        return ratio >= 1 ? CGSize(width: length, height: length / ratio) : CGSize(width: length * ratio, height: length)
+        let length = CompactLayout.frameLength(inStage: stage, frameAspectRatio: ratio, sidePanelWidth: sidePanel.width,
+                                               isRow: showsRow)
+        return ratio >= 1 && !showsRow
+            ? CGSize(width: length, height: length / ratio)
+            : CGSize(width: length * ratio, height: length)
     }
 
     private func visibleFrame(of window: NSWindow) -> NSRect {
@@ -363,7 +371,8 @@ final class CompactWindowController: ObservableObject {
         let visible = visibleFrame(of: window)
         let chrome = CompactLayout.navigationHeight
         let stageSize = CompactLayout.stageSize(frameAspectRatio: ratio, available: visible.size, chromeHeight: chrome,
-                                                frameLength: preferredFrameLength, sidePanelWidth: panel.width)
+                                                frameLength: preferredFrameLength, sidePanelWidth: panel.width,
+                                                isRow: showsRow)
         let size = CGSize(width: stageSize.width, height: stageSize.height + chrome)
         let column = size.width - panel.width
         let minX = centerX - column / 2 - (panel.isVisible && panel.edge == .leading ? panel.width : 0)

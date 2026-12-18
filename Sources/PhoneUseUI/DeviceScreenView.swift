@@ -7,6 +7,9 @@ struct DeviceScreenView<Standby: View>: View {
     @ObservedObject var screen: ScreenModel
     let stream: (any ScreenStream)?
     var allowsInput = true
+    /// False for a device on a multi-device stage that is not in control: its first click only
+    /// moves control to it, so no touch or key reaches it.
+    var isFocused = true
     var frameStyle = DeviceFrameStyle.iPhone
     /// Screen points per view point, or nil to fit the window.
     var zoom: CGFloat?
@@ -17,9 +20,11 @@ struct DeviceScreenView<Standby: View>: View {
     var isCompact = false
     /// The compact window, whose device frame scales when its border is dragged.
     var compactWindow: CompactWindowController?
+    /// Space around the frame in place of the window's, such as none in a stage tile.
+    var frameInsets: EdgeInsets?
     @ViewBuilder var standby: Standby
     private var insets: EdgeInsets {
-        isCompact ? CompactLayout.screenInsets : EdgeInsets(top: 32, leading: 32, bottom: 12, trailing: 32)
+        frameInsets ?? (isCompact ? CompactLayout.screenInsets : EdgeInsets(top: 32, leading: 32, bottom: 12, trailing: 32))
     }
 
     var body: some View {
@@ -167,7 +172,7 @@ struct DeviceScreenView<Standby: View>: View {
     }
 
     private var acceptsTouches: Bool {
-        allowsInput && screen.streamError == nil && !screen.isReconnecting && !screen.isChangingGeometry
+        allowsInput && isFocused && screen.streamError == nil && !screen.isReconnecting && !screen.isChangingGeometry
     }
 
     private func liveSurface(_ stream: any ScreenStream) -> some View {
@@ -180,7 +185,7 @@ struct DeviceScreenView<Standby: View>: View {
             onKey: screen.sendKeystroke, onKeyboardBlur: screen.discardPendingKeystrokes
         )
         .overlay {
-            if screen.isScreenOff { ScreenOffCover(screen: screen, allowsInput: allowsInput) }
+            if screen.isScreenOff { ScreenOffCover(screen: screen, allowsInput: allowsInput && isFocused) }
         }
         .animation(.smooth(duration: 0.3), value: screen.isScreenOff)
         .overlay {

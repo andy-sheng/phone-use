@@ -9,14 +9,19 @@ public final class DeviceListModel: ObservableObject {
     /// Discovery's own list, before hibernated simulators are added.
     private var discovered: [DeviceSummary] = []
     private var snapshotObserver: NSObjectProtocol?
+    /// The device in control, shared with MCP clients: input, the controls and the side panel act on it.
     @Published public var selection: DeviceSummary.ID? {
         didSet {
             if selection != oldValue {
                 selectionGeneration = UUID()
                 previewRequest = nil
+                keepSelectionOnStage()
             }
         }
     }
+    /// The devices the window shows, in order; one entry is the usual single-device window. The
+    /// selection is always among them.
+    @Published public private(set) var stage: [DeviceSummary.ID] = []
     /// Agents or tasks driving each device, keyed by device ID. The app decides who occupies what.
     @Published public private(set) var occupants: [DeviceSummary.ID: DeviceOccupant] = [:]
     /// Ends an occupant's claim at the user's request; nil hides the release action.
@@ -28,18 +33,18 @@ public final class DeviceListModel: ObservableObject {
 
     /// Consumed by a workspace when visible; retained while the app has no window.
     @Published private(set) var previewRequest: DeviceSummary.ID?
-    weak var visibleScreen: ScreenModel?
+    weak var visibleScreens: StageScreens?
 
     public func endPreview(for device: DeviceSummary) async {
         if previewRequest == device.id { previewRequest = nil }
-        guard let screen = visibleScreen, screen.requestedDeviceID == device.id else { return }
+        guard let screen = visibleScreens?.existingModel(for: device.id), screen.requestedDeviceID == device.id else { return }
         await screen.endPreview()
     }
 
     /// Rotates or folds through the device's shared screen feed, so every client showing it
     /// follows. Returns false when no feed is live and the caller changes the device directly.
     public func changeGeometry(for device: DeviceSummary, change: SimulatorGeometryChange) async throws -> Bool {
-        if let screen = visibleScreen, screen.requestedDeviceID == device.id,
+        if let screen = visibleScreens?.existingModel(for: device.id), screen.requestedDeviceID == device.id,
            screen.isShowingDevice(device.id), screen.stream != nil {
             try await screen.changeGeometry(change)
             return true
@@ -133,6 +138,67 @@ public final class DeviceListModel: ObservableObject {
         devices.first { $0.id == selection }
     }
 
+    // MARK: Stage
+
+    /// The listed devices on the stage, in stage order. Devices discovery has lost keep their
+    /// place and show again when they return.
+    var stagedDevices: [DeviceSummary] {
+        stage.compactMap { id in devices.first { $0.id == id } }
+    }
+
+    /// A selection made elsewhere, such as by an MCP client, shows that device alone, or joins
+    /// the others when several are on the stage.
+    private func keepSelectionOnStage() {
+        guard let selection else {
+            if stage.count <= 1 { stage = [] }
+            return
+        }
+        guard !stage.contains(selection) else { return }
+        stage = stage.count > 1 ? stage + [selection] : [selection]
+    }
+
+    /// Follows the sidebar's selection: clicking a row shows that device alone, ⌘-clicking adds
+    /// or removes one. A device added by itself takes control; otherwise control stays where it
+    /// was, or moves to the last device left.
+    func setStage(_ ids: Set<DeviceSummary.ID>) {
+        let kept = stage.filter(ids.contains)
+        let listed = devices.map(\.id).filter { ids.contains($0) && !kept.contains($0) }
+        let added = listed + ids.filter { !kept.contains($0) && !listed.contains($0) }.sorted()
+        let next = kept + added
+        let control: DeviceSummary.ID?
+        if added.count == 1 { control = added[0] }
+        else if let selection, next.contains(selection) { control = selection }
+        else { control = added.first ?? next.last }
+        if stage != next { stage = next }
+        if selection != control { selection = control }
+    }
+
+    func addToStage(_ id: DeviceSummary.ID) {
+        guard !stage.contains(id) else { return }
+        setStage(Set(stage + [id]))
+    }
+
+    func removeFromStage(_ id: DeviceSummary.ID) {
+        guard stage.contains(id) else { return }
+        setStage(Set(stage.filter { $0 != id }))
+    }
+
+    /// Moves control to the next or previous device on the stage.
+    func cycleControl(by offset: Int) {
+        let staged = stagedDevices.map(\.id)
+        guard staged.count > 1 else { return }
+        let index = selection.flatMap { staged.firstIndex(of: $0) } ?? 0
+        selection = staged[((index + offset) % staged.count + staged.count) % staged.count]
+    }
+
+    /// A simulator that hibernated or resumed under a new identifier keeps its place.
+    func replaceOnStage(_ id: DeviceSummary.ID, with replacement: DeviceSummary.ID) {
+        if let index = stage.firstIndex(of: id) {
+            if stage.contains(replacement) { stage.remove(at: index) } else { stage[index] = replacement }
+        }
+        if selection == id { selection = replacement }
+    }
+
     var availableDevices: [DeviceSummary] { devices.filter(\.isAvailable) }
     var hibernatedDevices: [DeviceSummary] { devices.filter(\.isHibernated) }
     var unavailableDevices: [DeviceSummary] { devices.filter { !$0.isAvailable && !$0.isHibernated } }
@@ -170,8 +236,15 @@ public final class DeviceListModel: ObservableObject {
         }
     }
 
-    func didRemoveSimulator(_ id: String) {
-        if selection == id { selection = nil }
+    /// A hibernated simulator's snapshot takes its place as `replacement`.
+    func didRemoveSimulator(_ id: String, replacement: String? = nil) {
+        if let replacement {
+            replaceOnStage(id, with: replacement)
+        } else {
+            let wasSelected = selection == id
+            stage.removeAll { $0 == id }
+            if wasSelected { selection = stage.last }
+        }
         apply(discovered.filter { $0.id != id })
     }
 

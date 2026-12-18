@@ -268,7 +268,7 @@ final class CompactLayoutTests: XCTestCase {
         XCTAssertFalse(controller.isCompact)
     }
 
-    func testPinCompactsWindowAndRestoresItsPresentationOnUnpinOrExpand() async throws {
+    func testPinKeepsTheWindowInFrontWithoutChangingItsSizeOrCompactMode() async throws {
         _ = NSApplication.shared
         let controller = CompactWindowController()
         let host = NSHostingController(rootView: CompactFixture(controller: controller, layer: CALayer()))
@@ -281,26 +281,16 @@ final class CompactLayoutTests: XCTestCase {
         try await waitForResize(controller)
         let originalFrame = window.frame
         let originalLevel = window.level
-        let originalStyle = window.styleMask
-        let originalOpacity = window.isOpaque
-        let originalShadow = window.hasShadow
         let originalBehavior = window.collectionBehavior
-        controller.togglePin(frameAspectRatio: 0.5, reduceMotion: true)
-        try await waitForResize(controller)
-        let compactFrame = window.frame
-        XCTAssertLessThan(compactFrame.width, originalFrame.width)
-        XCTAssertTrue(controller.isCompact)
+
+        controller.togglePin()
         XCTAssertTrue(controller.isPinned)
+        XCTAssertFalse(controller.isCompact, "Pinning is not the compact window")
+        XCTAssertEqual(window.frame, originalFrame)
         XCTAssertEqual(window.level, .floating)
-        XCTAssertEqual(window.titleVisibility, .hidden)
-        XCTAssertTrue(window.standardWindowButton(.closeButton)?.isHidden == true)
-        XCTAssertFalse(window.isOpaque)
-        XCTAssertFalse(window.hasShadow)
-        XCTAssertTrue(window.canBecomeKey)
-        try assertTransparentCompactWindow(window)
         XCTAssertTrue(window.collectionBehavior.contains([.canJoinAllSpaces, .fullScreenAuxiliary, .canJoinAllApplications]))
 
-        let other = NSWindow(contentRect: compactFrame, styleMask: [.titled], backing: .buffered, defer: false)
+        let other = NSWindow(contentRect: originalFrame, styleMask: [.titled], backing: .buffered, defer: false)
         other.isReleasedWhenClosed = false
         defer { other.close() }
         other.makeKeyAndOrderFront(nil)
@@ -308,30 +298,40 @@ final class CompactLayoutTests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(order.firstIndex(of: NSNumber(value: window.windowNumber))),
                           try XCTUnwrap(order.firstIndex(of: NSNumber(value: other.windowNumber))))
 
-        let compactStage = try XCTUnwrap(controller.stage)
-        controller.togglePin(frameAspectRatio: 0.5, reduceMotion: true)
+        controller.setCompact(true, frameAspectRatio: 0.5, reduceMotion: true)
         try await waitForResize(controller)
-        try assertTransparentCompactWindow(window)
-        XCTAssertTrue(controller.stage === compactStage)
+        XCTAssertTrue(controller.isPinned, "The compact window keeps the pin")
+        XCTAssertEqual(window.level, .floating)
+        controller.setCompact(false, frameAspectRatio: 0.5, reduceMotion: true)
+        try await waitForResize(controller)
+        XCTAssertTrue(controller.isPinned, "Expanding keeps the pin")
+        XCTAssertEqual(window.frame, originalFrame)
+
+        controller.togglePin()
         XCTAssertFalse(controller.isPinned)
-        XCTAssertTrue(controller.isCompact)
-        XCTAssertEqual(window.frame, compactFrame)
         XCTAssertEqual(window.level, originalLevel)
         XCTAssertEqual(window.collectionBehavior, originalBehavior)
 
-        controller.togglePin(frameAspectRatio: 0.5, reduceMotion: true)
-        XCTAssertTrue(controller.isPinned)
-        XCTAssertEqual(window.frame, compactFrame)
+        controller.setCompact(true, frameAspectRatio: 0.5, reduceMotion: true)
+        try await waitForResize(controller)
+        XCTAssertFalse(controller.isPinned, "The compact window does not pin itself")
+        XCTAssertEqual(window.level, originalLevel)
         controller.setCompact(false, frameAspectRatio: 0.5, reduceMotion: true)
         try await waitForResize(controller)
-        XCTAssertFalse(controller.isCompact)
-        XCTAssertFalse(controller.isPinned)
-        XCTAssertEqual(window.frame, originalFrame)
-        XCTAssertEqual(window.styleMask, originalStyle)
-        XCTAssertEqual(window.isOpaque, originalOpacity)
-        XCTAssertEqual(window.hasShadow, originalShadow)
-        XCTAssertEqual(window.level, originalLevel)
-        XCTAssertEqual(window.collectionBehavior, originalBehavior)
+    }
+
+    func testARowOfDevicesMeasuresItsSizeByHeightAndMayBeWide() {
+        let available = CGSize(width: 2560, height: 1400)
+        let chrome = CompactLayout.navigationHeight
+        let ratio: CGFloat = 2.2
+        let single = CompactLayout.stageSize(frameAspectRatio: ratio, available: available, chromeHeight: chrome)
+        let row = CompactLayout.stageSize(frameAspectRatio: ratio, available: available, chromeHeight: chrome, isRow: true)
+        XCTAssertGreaterThan(row.width, single.width, "A row is not limited to one device's longest side")
+        XCTAssertEqual(CompactLayout.frameLength(inStage: row, frameAspectRatio: ratio, isRow: true),
+                       CompactLayout.maximumFrameLength, accuracy: 1, "A row's length is its height")
+        let chosen = CompactLayout.stageSize(frameAspectRatio: ratio, available: available, chromeHeight: chrome,
+                                             frameLength: 500, isRow: true)
+        XCTAssertEqual(CompactLayout.frameLength(inStage: chosen, frameAspectRatio: ratio, isRow: true), 500, accuracy: 1)
     }
 
     func testChosenFrameLengthSizesTheStageBeyondTheDefaultCap() {

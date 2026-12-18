@@ -56,7 +56,63 @@ extension View {
 
 public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
     @EnvironmentObject private var model: DeviceListModel
-    @StateObject private var screen = ScreenModel()
+    /// One screen per device on the stage; the selected device's drives the toolbar, controls
+    /// and side panel.
+    @StateObject private var screens = StageScreens()
+    private let content: (ScreenModel, StageScreens) -> DeviceWorkspaceContent<Panel, CompactPanel>
+
+    /// - Parameters:
+    ///   - title: the window title while no device is selected.
+    ///   - allowsInput: false while something else drives the selected device, such as a task.
+    ///   - badgedTabs: tab IDs whose toolbar button shows an activity dot.
+    ///   - panel: the side panel's content for the selected tab.
+    ///   - compactPanel: the content of a translucent panel the compact window can show beside
+    ///     the device. A close button in it can use `dismissCompactPanel` from the environment.
+    public init(title: String, tabs: [WorkspaceTab], selectedTab: Binding<String>, showsPanel: Binding<Bool>,
+                showPanelWindow: @escaping () -> Void = {}, allowsInput: Bool = true, badgedTabs: Set<String> = [],
+                devicesWithPasscode: Set<String> = [], configurePasscode: ((DeviceSummary) -> Void)? = nil,
+                unlockDevice: ((DeviceSummary) async throws -> DeviceUnlockResult)? = nil,
+                browseSandbox: ((DeviceSummary) -> Void)? = nil,
+                @ViewBuilder panel: @escaping (WorkspaceTab, ScreenModel) -> Panel,
+                @ViewBuilder compactPanel: @escaping (ScreenModel) -> CompactPanel) {
+        self.init(title: title, tabs: tabs, selectedTab: selectedTab, showsPanel: showsPanel,
+                  showPanelWindow: showPanelWindow, allowsInput: allowsInput, badgedTabs: badgedTabs,
+                  devicesWithPasscode: devicesWithPasscode, configurePasscode: configurePasscode,
+                  unlockDevice: unlockDevice, browseSandbox: browseSandbox, panel: panel,
+                  optionalCompactPanel: compactPanel)
+    }
+
+    fileprivate init(title: String, tabs: [WorkspaceTab], selectedTab: Binding<String>, showsPanel: Binding<Bool>,
+                     showPanelWindow: @escaping () -> Void, allowsInput: Bool, badgedTabs: Set<String>,
+                     devicesWithPasscode: Set<String>, configurePasscode: ((DeviceSummary) -> Void)?,
+                     unlockDevice: ((DeviceSummary) async throws -> DeviceUnlockResult)?,
+                     browseSandbox: ((DeviceSummary) -> Void)?,
+                     panel: @escaping (WorkspaceTab, ScreenModel) -> Panel,
+                     optionalCompactPanel compactPanel: ((ScreenModel) -> CompactPanel)?) {
+        content = { screen, screens in
+            DeviceWorkspaceContent(screen: screen, screens: screens, title: title, tabs: tabs,
+                                   selectedTab: selectedTab, showsPanel: showsPanel,
+                                   showPanelWindow: showPanelWindow, allowsInput: allowsInput,
+                                   badgedTabs: badgedTabs, devicesWithPasscode: devicesWithPasscode,
+                                   configurePasscode: configurePasscode, unlockDevice: unlockDevice,
+                                   browseSandbox: browseSandbox, panel: panel, compactPanel: compactPanel)
+        }
+    }
+
+    public var body: some View {
+        content(screens.model(for: model.selection), screens)
+    }
+}
+
+struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
+    @EnvironmentObject private var model: DeviceListModel
+    /// The device in control: the toolbar, controls and side panel act on it.
+    @ObservedObject private var screen: ScreenModel
+    private let screens: StageScreens
+    /// Shows the device in control by itself while several are on the stage.
+    @State private var showsAlone = false
+    /// Where each of several devices sits on the stage.
+    @StateObject private var canvas = StageCanvas()
     @State private var search = ""
     @AppStorage("sidebar.platformFilter") private var platformFilter: PlatformFilter = .all
     @AppStorage("sidebar.showsUnavailable") private var showsUnavailable = true
@@ -96,34 +152,16 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
     private let panel: (WorkspaceTab, ScreenModel) -> Panel
     private let compactPanel: ((ScreenModel) -> CompactPanel)?
 
-    /// - Parameters:
-    ///   - title: the window title while no device is selected.
-    ///   - allowsInput: false while something else drives the selected device, such as a task.
-    ///   - badgedTabs: tab IDs whose toolbar button shows an activity dot.
-    ///   - panel: the side panel's content for the selected tab.
-    ///   - compactPanel: the content of a translucent panel the compact window can show beside
-    ///     the device. A close button in it can use `dismissCompactPanel` from the environment.
-    public init(title: String, tabs: [WorkspaceTab], selectedTab: Binding<String>, showsPanel: Binding<Bool>,
-                showPanelWindow: @escaping () -> Void = {}, allowsInput: Bool = true, badgedTabs: Set<String> = [],
-                devicesWithPasscode: Set<String> = [], configurePasscode: ((DeviceSummary) -> Void)? = nil,
-                unlockDevice: ((DeviceSummary) async throws -> DeviceUnlockResult)? = nil,
-                browseSandbox: ((DeviceSummary) -> Void)? = nil,
-                @ViewBuilder panel: @escaping (WorkspaceTab, ScreenModel) -> Panel,
-                @ViewBuilder compactPanel: @escaping (ScreenModel) -> CompactPanel) {
-        self.init(title: title, tabs: tabs, selectedTab: selectedTab, showsPanel: showsPanel,
-                  showPanelWindow: showPanelWindow, allowsInput: allowsInput, badgedTabs: badgedTabs,
-                  devicesWithPasscode: devicesWithPasscode, configurePasscode: configurePasscode,
-                  unlockDevice: unlockDevice, browseSandbox: browseSandbox, panel: panel,
-                  optionalCompactPanel: compactPanel)
-    }
-
-    fileprivate init(title: String, tabs: [WorkspaceTab], selectedTab: Binding<String>, showsPanel: Binding<Bool>,
+    fileprivate init(screen: ScreenModel, screens: StageScreens, title: String, tabs: [WorkspaceTab],
+                     selectedTab: Binding<String>, showsPanel: Binding<Bool>,
                      showPanelWindow: @escaping () -> Void, allowsInput: Bool, badgedTabs: Set<String>,
                      devicesWithPasscode: Set<String>, configurePasscode: ((DeviceSummary) -> Void)?,
                      unlockDevice: ((DeviceSummary) async throws -> DeviceUnlockResult)?,
                      browseSandbox: ((DeviceSummary) -> Void)?,
                      panel: @escaping (WorkspaceTab, ScreenModel) -> Panel,
-                     optionalCompactPanel compactPanel: ((ScreenModel) -> CompactPanel)?) {
+                     compactPanel: ((ScreenModel) -> CompactPanel)?) {
+        _screen = ObservedObject(wrappedValue: screen)
+        self.screens = screens
         self.showPanelWindow = showPanelWindow
         self.title = title
         self.tabs = tabs
@@ -137,13 +175,6 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
         self.browseSandbox = browseSandbox
         self.panel = panel
         self.compactPanel = compactPanel
-    }
-
-    /// The screen restarts only when the device changes, switches link or becomes (un)ready, not on
-    /// every status update.
-    private var screenKey: String {
-        guard let device = model.selectedDevice else { return "" }
-        return "\(device.udid)|\(device.connection)|\(device.isReady)|\(screen.requestedDeviceID ?? "")|\(screen.reconnectGeneration)"
     }
 
     private var liveStream: (any ScreenStream)? {
@@ -174,7 +205,8 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
     private var windowSubtitle: String {
         guard let device = model.selectedDevice else { return "" }
         let frameRate = liveStream == nil ? nil : screen.framesPerSecond.map { String(format: "%.0f fps", $0) }
-        return [device.osDescription, device.connectionDescription, frameRate].compactMap { $0 }.joined(separator: " · ")
+        let staged = stagedDevices.count > 1 ? "画面中 \(stagedDevices.count) 台" : nil
+        return [device.osDescription, device.connectionDescription, frameRate, staged].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var isFiltering: Bool { platformFilter != .all || !showsUnavailable || !showsHibernated }
@@ -198,11 +230,45 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
     private var selectedPanel: WorkspaceTab? { tabs.first { $0.id == selectedTab } ?? tabs.first }
 
     private var frameAspectRatio: CGFloat {
-        let style = frameStyle(for: model.selectedDevice)
-        let flat = style.outerSize(screenWidth: 1, screenAspectRatio: screen.aspectRatio)
-        let halfOpen = liveStream != nil && style == .foldableInner && screen.panelMirror != nil
-        let size = halfOpen ? DuoPose.halfOpenSize(flat) : flat
-        return size.width / size.height
+        screen.frameAspectRatio(for: model.selectedDevice, live: liveStream != nil)
+    }
+
+    private var stagedDevices: [DeviceSummary] { model.stagedDevices }
+
+    private enum StageMode {
+        /// The device in control by itself.
+        case single
+        /// Several devices placed freely in the full window.
+        case canvas
+        /// Several devices side by side in the compact window.
+        case row
+    }
+
+    private var stageMode: StageMode {
+        guard stagedDevices.count > 1, !showsAlone else { return .single }
+        return isCompact ? .row : .canvas
+    }
+
+    /// Each staged device with its frame in its own points, so all show at one scale.
+    private var stageTiles: [StageCanvasTile] {
+        stagedDevices.map { device in
+            let tileScreen = screens.model(for: device.id)
+            let frame = canvas.frameSizes[device.id]
+                ?? tileScreen.naturalFrameSize(for: device, live: tileScreen.liveStream(for: device) != nil)
+            return StageCanvasTile(id: device.id, frame: frame)
+        }
+    }
+
+    /// What the compact window fits around: the device in control, or the row of devices.
+    private var compactFit: CompactFit {
+        let row = stagedDevices.count > 1 && !showsAlone
+        return CompactFit(isRow: row,
+                          frameAspectRatio: row ? StageRow<EmptyView>.aspectRatio(of: stageTiles.map(\.frame)) : frameAspectRatio)
+    }
+
+    private struct CompactFit: Equatable {
+        var isRow: Bool
+        var frameAspectRatio: CGFloat
     }
 
     private func frameStyle(for device: DeviceSummary?) -> DeviceFrameStyle {
@@ -224,13 +290,21 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
         // The toolbar belongs to the whole split view, including while the sidebar collapses.
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .toolbar(removing: isCompact ? .sidebarToggle : nil)
-        .onChange(of: frameAspectRatio) { _, ratio in
-            compactWindow.fit(frameAspectRatio: ratio, reduceMotion: reduceMotion)
+        .onChange(of: compactFit) { _, fit in
+            compactWindow.showsRow = fit.isRow
+            compactWindow.fit(frameAspectRatio: fit.frameAspectRatio, reduceMotion: reduceMotion)
         }
         .onAppear { compactWindow.supportsSidePanel = compactPanel != nil }
+        .background {
+            ForEach(stagedDevices) { device in
+                StageScreenRunner(device: device, screen: screens.model(for: device.id),
+                                  isActive: device.id == model.selection,
+                                  reportFrame: { canvas.setFrameSize($0, for: device.id) })
+            }
+        }
         .task {
-            model.visibleScreen = screen
-            defer { if model.visibleScreen === screen { model.visibleScreen = nil } }
+            model.visibleScreens = screens
+            defer { if model.visibleScreens === screens { model.visibleScreens = nil } }
             await model.run()
         }
         .onChange(of: tabs) { previous, current in
@@ -240,29 +314,19 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: DeviceSession.didUnlockNotification)) { notification in
-            if let id = notification.object as? String { screen.didUnlock(deviceID: id) }
-        }
-        .task(id: managementKey) {
-            guard !Task.isCancelled else { return }
-            let device = model.selectedDevice
-            screen.observeLockState(for: device)
-            guard let device, device.isReady else { return }
-            while !Task.isCancelled {
-                await screen.refreshLockState(for: device)
-                do { try await Task.sleep(for: .milliseconds(750)) } catch { return }
-            }
+            if let id = notification.object as? String { screens.existingModel(for: id)?.didUnlock(deviceID: id) }
         }
         .task(id: managementKey) { await readManagementAvailability() }
-        .task(id: screenKey) {
-            await screen.run(device: model.selectedDevice)
-        }
-        .onChange(of: model.selection) { _, selectedID in
-            screen.selectionChanged(to: selectedID)
+        .onChange(of: model.selection) { _, _ in
             zoom = nil
+        }
+        .onChange(of: model.stage) { _, staged in
+            // Adding a device shows it without connecting; its screen opens when asked, as with one device.
+            screens.endPreviews(except: Set(staged))
+            showsAlone = false
         }
         .onChange(of: model.previewRequest, initial: true) { _, _ in
             if let device = model.consumePreviewRequest() {
-                screen.selectionChanged(to: device.id)
                 requestPreview(device)
             }
         }
@@ -290,8 +354,13 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
 
     // MARK: Sidebar
 
+    /// The sidebar's selection is the stage: clicking shows one device, ⌘-clicking adds or removes one.
+    private var stageSelection: Binding<Set<DeviceSummary.ID>> {
+        Binding(get: { Set(model.stage) }, set: { model.setStage($0) })
+    }
+
     private var sidebar: some View {
-        List(selection: $model.selection) {
+        List(selection: stageSelection) {
             let available = matching(model.availableDevices)
             let unavailable = showsUnavailable ? matching(model.unavailableDevices) : []
             Section("Available") {
@@ -318,7 +387,21 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
         }
         .searchable(text: $search, placement: .sidebar, prompt: "Search")
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let sidebarFooter { sidebarFooter }
+            VStack(spacing: 0) {
+                if stagedDevices.count > 1 {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("画面中 \(stagedDevices.count) 台设备")
+                            .font(.callout.weight(.semibold))
+                        Text("点按只看一台，⌘-点按添加或移除")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                }
+                if let sidebarFooter { sidebarFooter }
+            }
         }
         .toolbar {
             ToolbarItemGroup {
@@ -359,15 +442,36 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
     }
 
     private func deviceRow(_ device: DeviceSummary) -> some View {
-        let previewRequested = screen.requestedDeviceID == device.id && screen.isShowingDevice(device.id)
+        let rowScreen = screens.existingModel(for: device.id)
+        let previewRequested = rowScreen.map { $0.requestedDeviceID == device.id && $0.isShowingDevice(device.id) } ?? false
         let androidStatus = device.isAndroid ? AndroidSidebarStatus(
-            device: device, connecting: previewRequested && (screen.isConnecting || screen.isReconnecting),
-            failed: previewRequested && screen.connectionError != nil
+            device: device, connecting: previewRequested && (rowScreen?.isConnecting == true || rowScreen?.isReconnecting == true),
+            failed: previewRequested && rowScreen?.connectionError != nil
         ) : nil
         let occupant = model.occupants[device.id]
+        let staged = model.stage.contains(device.id)
+        let several = model.stage.count > 1
+        var stageButton: DeviceRow.StageButton?
+        if staged, several {
+            stageButton = .remove { model.removeFromStage(device.id) }
+        } else if !staged, !model.stage.isEmpty {
+            stageButton = .add { model.addToStage(device.id) }
+        }
         return DeviceRow(device: device, hasPasscode: devicesWithPasscode.contains(device.id), androidStatus: androidStatus,
-                         snapshot: model.snapshot(for: device), occupant: occupant)
+                         snapshot: model.snapshot(for: device), occupant: occupant,
+                         isInControl: several && model.selection == device.id, stageButton: stageButton)
             .contextMenu {
+                if staged {
+                    if several {
+                        Button("控制此设备", systemImage: "cursorarrow.click") { model.selection = device.id }
+                            .disabled(model.selection == device.id)
+                        Button("从画面移除", systemImage: "rectangle.badge.minus") { model.removeFromStage(device.id) }
+                        Divider()
+                    }
+                } else if !model.stage.isEmpty {
+                    Button("加入画面", systemImage: "rectangle.badge.plus") { model.addToStage(device.id) }
+                    Divider()
+                }
                 if occupant != nil, let release = model.releaseOccupant {
                     Button("清除使用提示", systemImage: "person.crop.circle.badge.xmark") { release(device.id) }
                     Divider()
@@ -444,7 +548,7 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
     }
 
     private var measuredDeviceStage: some View {
-        deviceStage
+        stageContent
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(WindowStageReader { compactWindow.stage = $0 })
     }
@@ -456,9 +560,11 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
                 .ignoresSafeArea()
             measuredDeviceStage
         }
-        // An inset rather than an overlay, so the banner never covers the device frame.
+        .background { stageShortcuts }
+        // An inset rather than an overlay, so the banner never covers the device frame. Cards
+        // on the equal-size stage show their own.
         .safeAreaInset(edge: .top, spacing: 0) {
-            if let device = model.selectedDevice, let occupant = model.occupants[device.id] {
+            if stageMode == .single, let device = model.selectedDevice, let occupant = model.occupants[device.id] {
                 OccupantBanner(occupant: occupant, release: model.releaseOccupant.map { release in { release(device.id) } })
                     .padding(.top, 8)
                     .padding(.bottom, 4)
@@ -477,6 +583,94 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
         .navigationTitle(model.selectedDevice?.name ?? title)
         .navigationSubtitle(windowSubtitle)
         .toolbar { detailToolbar }
+    }
+
+    @ViewBuilder
+    private var stageContent: some View {
+        switch stageMode {
+        case .single: deviceStage
+        case .canvas: canvasStage
+        case .row: rowStage
+        }
+    }
+
+    /// Several devices placed freely: tidy at one scale until the user drags or scales one.
+    private var canvasStage: some View {
+        StageCanvasView(canvas: canvas, tiles: stageTiles, selection: model.selection,
+                        activate: { model.selection = $0 }) { id, drag in
+            if let device = stagedDevices.first(where: { $0.id == id }) {
+                stageTile(device, style: .card, drag: drag)
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 16)
+        .padding(.bottom, 4)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: model.stage)
+    }
+
+    /// Several devices side by side in the compact window.
+    private var rowStage: some View {
+        StageRow(tiles: stageTiles, compactWindow: compactWindow) { id in
+            if let device = stagedDevices.first(where: { $0.id == id }) {
+                stageTile(device, style: .bare)
+            }
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: model.stage)
+    }
+
+    private func stageTile(_ device: DeviceSummary, style: StageTile.Style, drag: StageCardDrag? = nil) -> some View {
+        let tileScreen = screens.model(for: device.id)
+        return StageTile(device: device, screen: tileScreen, style: style, isActive: device.id == model.selection,
+                         allowsInput: allowsInput, occupant: model.occupants[device.id],
+                         status: tileStatus(device, screen: tileScreen),
+                         actions: StageTileActions(
+                            activate: { model.selection = device.id },
+                            enlarge: { showAlone(device) },
+                            remove: { model.removeFromStage(device.id) },
+                            connect: { requestPreview(device) },
+                            cancel: { tileScreen.cancelConnection() }),
+                         drag: drag)
+    }
+
+    private func showAlone(_ device: DeviceSummary) {
+        model.selection = device.id
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { showsAlone = true }
+    }
+
+    private func tidyStage() {
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { canvas.tidy() }
+    }
+
+    /// What a tile shows instead of the device's frame, as the single stage does in full.
+    private func tileStatus(_ device: DeviceSummary, screen tileScreen: ScreenModel) -> StageTileStatus? {
+        if tileScreen.liveStream(for: device) != nil { return nil }
+        if let stage = model.snapshotStage(for: device) { return .progress(stage.title) }
+        if let request = managingDevice, request.device.id == device.id,
+           request.action.interruptsPreview || request.action == .resume {
+            return .progress(request.action.title + "…")
+        }
+        if device.isHibernated {
+            return StageTileStatus(systemImage: "moon.zzz", title: "已休眠", detail: resumeErrors[device.id],
+                                   action: ("恢复", { performManagement(DeviceManagementRequest(action: .resume, device: device)) }))
+        }
+        if device.isReady || device.canStartSimulator { return nil }
+        return StageTileStatus(systemImage: "exclamationmark.circle", title: "设备尚未就绪",
+                               action: ("查看", { showAlone(device) }))
+    }
+
+    /// Moves control among several devices, or which one shows alone.
+    private var stageShortcuts: some View {
+        ZStack {
+            Button("控制下一台设备") { model.cycleControl(by: 1) }
+                .keyboardShortcut(.tab, modifiers: .control)
+            Button("控制上一台设备") { model.cycleControl(by: -1) }
+                .keyboardShortcut(.tab, modifiers: [.control, .shift])
+        }
+        .disabled(stagedDevices.count < 2)
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -519,23 +713,49 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
 
     @ToolbarContentBuilder
     private var detailToolbar: some ToolbarContent {
+        if !isCompact && stagedDevices.count > 1 {
+            ToolbarItem(placement: .primaryAction) {
+                if showsAlone {
+                    Button {
+                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { showsAlone = false }
+                    } label: {
+                        Label("显示全部 \(stagedDevices.count) 台", systemImage: "rectangle.grid.2x2")
+                            .labelStyle(.titleAndIcon)
+                    }
+                    .help("返回同时显示的 \(stagedDevices.count) 台设备 (Esc)")
+                    .keyboardShortcut(.escape, modifiers: [])
+                } else {
+                    Button(action: tidyStage) {
+                        Label("整理布局", systemImage: "rectangle.3.group")
+                            .labelStyle(.titleAndIcon)
+                    }
+                    .help("按设备数量重新排列，所有设备统一比例 (⌘0)")
+                }
+            }
+
+            groupSpacer
+        }
+
         if !isCompact {
             ToolbarItemGroup(placement: .primaryAction) {
+                let onCanvas = stageMode == .canvas
                 Group {
                     Button(action: zoomOut) { Label("缩小", systemImage: "minus.magnifyingglass") }
-                        .help("缩小 (⌘-)")
+                        .help(onCanvas ? "缩小控制中的设备 (⌘-)" : "缩小 (⌘-)")
                         .keyboardShortcut("-", modifiers: .command)
-                    Button { zoom = nil } label: { Label("适合窗口", systemImage: "arrow.up.left.and.down.right.magnifyingglass") }
-                        .help("适合窗口 (⌘0)")
-                        .keyboardShortcut("0", modifiers: .command)
-                    Button { zoom = 1 } label: { Label("实际大小", systemImage: "1.magnifyingglass") }
-                        .help("实际大小 (⌘1)")
+                    Button(action: fitToWindow) {
+                        Label(onCanvas ? "整理布局" : "适合窗口", systemImage: "arrow.up.left.and.down.right.magnifyingglass")
+                    }
+                    .help(onCanvas ? "整理布局 (⌘0)" : "适合窗口 (⌘0)")
+                    .keyboardShortcut("0", modifiers: .command)
+                    Button(action: showActualSize) { Label("实际大小", systemImage: "1.magnifyingglass") }
+                        .help(onCanvas ? "控制中的设备显示为实际大小 (⌘1)" : "实际大小 (⌘1)")
                         .keyboardShortcut("1", modifiers: .command)
                     Button(action: zoomIn) { Label("放大", systemImage: "plus.magnifyingglass") }
-                        .help("放大 (⌘+)")
+                        .help(onCanvas ? "放大控制中的设备 (⌘+)" : "放大 (⌘+)")
                         .keyboardShortcut("=", modifiers: .command)
                 }
-                .disabled(liveStream == nil)
+                .disabled(!onCanvas && liveStream == nil)
             }
 
             groupSpacer
@@ -568,16 +788,16 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
         .disabled(!isCompact && model.selectedDevice == nil)
     }
 
+    /// Keeps the window in front of other apps' windows. It is separate from the compact window:
+    /// pinning neither shrinks the window nor leaves it when the window expands.
     private var pinToggle: some View {
         Button {
-            showingLaunch = false
-            compactWindow.togglePin(frameAspectRatio: frameAspectRatio, reduceMotion: reduceMotion)
+            compactWindow.togglePin()
         } label: {
-            Label(compactWindow.isPinned ? "取消置顶" : "置顶小窗",
+            Label(compactWindow.isPinned ? "取消置顶" : "置顶窗口",
                   systemImage: compactWindow.isPinned ? "pin.fill" : "pin")
         }
-        .help(compactWindow.isPinned ? "取消置顶，保留小窗" : (isCompact ? "将当前小窗置顶" : "缩小并置顶"))
-        .disabled(!isCompact && model.selectedDevice == nil)
+        .help(compactWindow.isPinned ? "取消置顶" : "让窗口保持在其他窗口前面")
     }
 
     /// Less frequent device actions, shared by the full and compact toolbars.
@@ -705,7 +925,7 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
 
     private func requestPreview(_ device: DeviceSummary) {
         guard managingDevice?.device.id != device.id else { return }
-        screen.requestConnection(to: device)
+        screens.model(for: device.id).requestConnection(to: device)
     }
 
     private func canRemoveSimulator(_ device: DeviceSummary) -> Bool {
@@ -767,7 +987,9 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
                 managementTask = nil
             }
             if request.action.interruptsPreview {
-                if screen.requestedDeviceID == device.id { screen.cancelConnection() }
+                if let deviceScreen = screens.existingModel(for: device.id), deviceScreen.requestedDeviceID == device.id {
+                    deviceScreen.cancelConnection()
+                }
                 await ScreenFeedCenter.shared.terminate(deviceID: device.id)
                 await DeviceHub.shared.closeSession(for: device.id)
             }
@@ -795,16 +1017,15 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
                     else { try await IOSDeviceManagement.rename(device, to: name) }
                 case .erase: try await SimulatorLifecycle.erase(device)
                 case .hibernate:
-                    let wasSelected = model.selection == device.id
                     let result = try await SimulatorSnapshots.hibernate(device, name: name)
-                    model.didRemoveSimulator(device.id)
-                    if wasSelected { model.selection = result.snapshot.deviceID }
+                    model.didRemoveSimulator(device.id, replacement: result.snapshot.deviceID)
                 case .resume:
+                    let wasStaged = model.stage.contains(device.id)
                     let result = try await SimulatorSnapshots.resume(device)
                     model.refreshSnapshots()
-                    if model.selection == device.id || model.selection == nil,
-                       let resumed = await model.select(result.device) {
-                        requestPreview(resumed)
+                    if wasStaged || model.selection == nil {
+                        model.replaceOnStage(device.id, with: result.device)
+                        if let resumed = await model.select(result.device) { requestPreview(resumed) }
                     }
                 case .deleteSnapshot:
                     try await SimulatorSnapshots.delete(device)
@@ -841,13 +1062,19 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
 
     private func setCompact(_ compact: Bool) {
         showingLaunch = false
-        compactWindow.setCompact(compact, frameAspectRatio: frameAspectRatio, reduceMotion: reduceMotion)
+        let fit = compactFit
+        compactWindow.showsRow = compact && fit.isRow
+        compactWindow.setCompact(compact, frameAspectRatio: compact ? fit.frameAspectRatio : frameAspectRatio,
+                                 reduceMotion: reduceMotion)
     }
 
     /// Keep each group of related controls together when the window gets narrow.
     private var controlBar: some View {
         let isAndroid = model.selectedDevice?.isAndroid ?? false
         return DeviceControlBarLayout(spacing: isCompact ? 6 : 10) {
+            if stageMode == .canvas {
+                controlTargetMenu
+            }
             HStack(spacing: 2) {
                 Group {
                     if isAndroid {
@@ -940,6 +1167,29 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
         }
     }
 
+    /// Names the device the controls act on among several, and moves control to another.
+    private var controlTargetMenu: some View {
+        Menu {
+            ForEach(stagedDevices) { device in
+                Toggle(device.name, isOn: Binding(get: { model.selection == device.id },
+                                                  set: { if $0 { model.selection = device.id } }))
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Circle().fill(Color.accentColor).frame(width: 7, height: 7)
+                Text(model.selectedDevice?.name ?? "")
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .padding(.horizontal, 12)
+        .frame(height: 40)
+        .glassCapsule()
+        .help("控制栏作用于此设备；切换控制 (⌃Tab)")
+    }
+
     private func hardwareControls(_ title: String, _ icon: String, _ busy: Bool,
                                   _ action: @escaping () -> Void) -> some View {
         HStack(spacing: 2) {
@@ -1011,14 +1261,35 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
         showingLaunch = false
     }
 
+    /// On a stage of several devices the zoom buttons scale the device in control.
     private func zoomIn() {
+        if stageMode == .canvas {
+            if let id = model.selection { withAnimation(.smooth(duration: 0.2)) { canvas.scale(id, by: 1.25) } }
+            return
+        }
         let current = zoom ?? fitScale
         zoom = zoomSteps.first { $0 > current * 1.01 } ?? zoomSteps.last
     }
 
     private func zoomOut() {
+        if stageMode == .canvas {
+            if let id = model.selection { withAnimation(.smooth(duration: 0.2)) { canvas.scale(id, by: 1 / 1.25) } }
+            return
+        }
         let current = zoom ?? fitScale
         zoom = zoomSteps.last { $0 < current * 0.99 } ?? zoomSteps.first
+    }
+
+    private func fitToWindow() {
+        if stageMode == .canvas { tidyStage() } else { zoom = nil }
+    }
+
+    private func showActualSize() {
+        if stageMode == .canvas {
+            if let id = model.selection { withAnimation(.smooth(duration: 0.2)) { canvas.showActualSize(id) } }
+        } else {
+            zoom = 1
+        }
     }
 
     private var placeholder: some View {
@@ -1127,13 +1398,52 @@ private struct ControlBarButton: View {
 }
 
 private struct DeviceRow: View {
+    /// Shown while the pointer is over the row, for people who don't know ⌘-click.
+    enum StageButton {
+        case add(() -> Void)
+        case remove(() -> Void)
+    }
+
     let device: DeviceSummary
     let hasPasscode: Bool
     let androidStatus: AndroidSidebarStatus?
     var snapshot: SimulatorSnapshot?
     var occupant: DeviceOccupant?
+    /// The device in control among several on the stage.
+    var isInControl = false
+    var stageButton: StageButton?
+    @State private var isHovered = false
+    @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
+        content
+            .overlay(alignment: .topTrailing) {
+                if isHovered, let stageButton { stageControl(stageButton) }
+            }
+            .onHover { isHovered = $0 }
+            .tag(device.id)
+    }
+
+    private func stageControl(_ button: StageButton) -> some View {
+        let (title, image, action): (String, String, () -> Void) = switch button {
+        case .add(let action): ("添加到画面（⌘-点按）", "plus.circle.fill", action)
+        case .remove(let action): ("从画面移除（⌘-点按）", "minus.circle.fill", action)
+        }
+        return Button(action: action) {
+            Image(systemName: image)
+                .font(.system(size: 15))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(prominence == .increased ? Color.white : Color.primary)
+                .padding(2)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(title)
+        .accessibilityLabel(title)
+        .padding(.top, 3)
+    }
+
+    private var content: some View {
         HStack(alignment: occupant == nil ? .center : .top, spacing: 10) {
             SidebarDeviceIcon(device: device, androidStatus: androidStatus)
                 .overlay {
@@ -1164,11 +1474,22 @@ private struct DeviceRow: View {
                             .help("已保存解锁密码")
                             .accessibilityLabel("已保存解锁密码")
                     }
+                    if isInControl {
+                        Text("控制中")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(prominence == .increased ? Color.white : Color.accentColor)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background((prominence == .increased ? Color.white : Color.accentColor).opacity(0.2), in: Capsule())
+                            .fixedSize()
+                    }
                     Spacer(minLength: 4)
                     Text(device.productVersion ?? "")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .fixedSize()
+                        // The stage button takes its place while the pointer is over the row.
+                        .opacity(isHovered && stageButton != nil ? 0 : 1)
                 }
                 Text(subtitle)
                     .font(.caption)
@@ -1181,7 +1502,6 @@ private struct DeviceRow: View {
             }
         }
         .padding(.vertical, 3)
-        .tag(device.id)
     }
 
     private var platformIconBundle: Bundle {
@@ -1273,7 +1593,7 @@ private extension Color {
 }
 
 /// The agent's name on a solid label in its brand color.
-private struct AgentBadge: View {
+struct AgentBadge: View {
     let occupant: DeviceOccupant
     /// Separates the label from a selected row's accent background.
     var outlined = false
