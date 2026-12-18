@@ -44,7 +44,7 @@ def download(asset: dict, destination: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--download", action="store_true", help="explicitly allow downloading the official server to the development cache")
-    parser.add_argument("--server", type=Path, help="use this local server (same pinned version and SHA256 required); otherwise DEVICEHUB_SCRCPY_SERVER is honored")
+    parser.add_argument("--server", type=Path, help="use this local server (same pinned version and SHA256 required); otherwise PHONEUSE_SCRCPY_SERVER is honored")
     parser.add_argument("--cache-dir", type=Path, default=ROOT / ".build" / "android")
     parser.add_argument("--bundle-dir", type=Path, help="verify and copy the server, license, notice and manifest here, without downloading")
     args = parser.parse_args()
@@ -58,7 +58,7 @@ def main() -> None:
     if not notice_file.is_file():
         raise ValueError(f"Missing scrcpy attribution notice: {notice_file}")
 
-    override = args.server or os.environ.get("DEVICEHUB_SCRCPY_SERVER")
+    override = args.server or os.environ.get("PHONEUSE_SCRCPY_SERVER")
     source = Path(override).expanduser() if override else args.cache_dir / asset["filename"]
     try:
         verify(source, asset["sha256"])
@@ -67,7 +67,7 @@ def main() -> None:
             raise ValueError(
                 f"{error}\nOnly the official scrcpy {asset['version']} server is accepted. "
                 "Run python3 scripts/prepare-android-video.py --download before building, "
-                "or set DEVICEHUB_SCRCPY_SERVER to a verified local copy."
+                "or set PHONEUSE_SCRCPY_SERVER to a verified local copy."
             ) from error
         download(asset, source)
 

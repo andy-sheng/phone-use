@@ -1,11 +1,11 @@
 #!/bin/zsh
-# Bundle prepared, pinned platform-tools (or an explicit DEVICEHUB_ADB override), offline.
+# Bundle prepared, pinned platform-tools (or an explicit PHONEUSE_ADB override), offline.
 # Usage: embed-android-tools.sh <PhoneUse.app> [codesign identity]
 set -euo pipefail
 ROOT=${0:A:h:h}
 APP=${1:?usage: embed-android-tools.sh <app> [identity]}
 IDENTITY=${2:--}
-ADB=${DEVICEHUB_ADB:-}
+ADB=${PHONEUSE_ADB:-}
 ASSET_PYTHON="$APP/Contents/Resources/python/bin/python3"
 if [[ ! -x "$ASSET_PYTHON" ]]; then ASSET_PYTHON=${PYTHON:-python3}; fi
 # Assets are prepared explicitly by setup-dev.sh. Release packaging only verifies/copies.
@@ -17,7 +17,7 @@ else
     # Preserve the explicit local-tool override for custom SDK installations.
     if [[ ! -x "$ADB" ]]; then ADB=$(command -v "$ADB" || true); fi
     if [[ ! -x "$ADB" ]]; then
-        echo "error: DEVICEHUB_ADB must name an executable adb." >&2
+        echo "error: PHONEUSE_ADB must name an executable adb." >&2
         exit 1
     fi
     ADB=${ADB:A}

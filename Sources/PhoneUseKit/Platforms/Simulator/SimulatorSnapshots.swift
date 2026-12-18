@@ -94,7 +94,7 @@ public enum SimulatorSnapshots {
 
     // MARK: Location
 
-    static let locationVariable = "DEVICEHUB_SIMULATOR_SNAPSHOT_DIR"
+    static let locationVariable = "PHONEUSE_SIMULATOR_SNAPSHOT_DIR"
     private static let settingsFile = "simulator-snapshots.json"
 
     private struct Settings: Codable { var directory: String }

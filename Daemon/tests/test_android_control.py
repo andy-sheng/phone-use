@@ -304,7 +304,7 @@ class ControlChannelTests(unittest.TestCase):
         self.assertEqual(self.adb_calls[1], ("forward", "tcp:0", f"localabstract:scrcpy_{channel.scid}"))
         self.assertIn(("forward", "--remove", f"tcp:{self.port}"), self.adb_calls)
         cleanup = self.adb_calls[-1][1]
-        self.assertIn(f"DEVICEHUB_CONTROL_OWNER={marker}", cleanup)
+        self.assertIn(f"PHONEUSE_CONTROL_OWNER={marker}", cleanup)
         self.assertIn("kill -9 4242", cleanup)
         self.assertFalse(channel.alive)
         with self.assertRaises(RpcError):

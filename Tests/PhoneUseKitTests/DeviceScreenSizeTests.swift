@@ -96,8 +96,8 @@ final class DeviceScreenSizeTests: XCTestCase {
     /// Opt-in integration check on a booted iOS 27 simulator. Launches Settings, moves it into a
     /// resizable scene, resizes it, then returns it to the device screen.
     func testBootedSimulatorResizesItsForegroundApp() async throws {
-        guard let id = ProcessInfo.processInfo.environment["DEVICEHUB_RESIZABLE_SIMULATOR_UDID"] else {
-            throw XCTSkip("Set DEVICEHUB_RESIZABLE_SIMULATOR_UDID to exercise app resizing")
+        guard let id = ProcessInfo.processInfo.environment["PHONEUSE_RESIZABLE_SIMULATOR_UDID"] else {
+            throw XCTSkip("Set PHONEUSE_RESIZABLE_SIMULATOR_UDID to exercise app resizing")
         }
         let values = ["udid": "simulator:\(id)", "platform": "ios", "connection": "simulator",
                       "name": "Simulator", "state": "ready", "session": "closed"]
@@ -141,11 +141,11 @@ final class DeviceScreenSizeTests: XCTestCase {
     }
 
     /// Opt-in integration check on an Android device or emulator through the daemon that
-    /// `DEVICEHUB_SOCKET` names. Overrides the display size, streams it, then restores it.
+    /// `PHONEUSE_SOCKET` names. Overrides the display size, streams it, then restores it.
     @MainActor
     func testAndroidDisplaySizeWhenExplicitlyEnabled() async throws {
-        guard let device = ProcessInfo.processInfo.environment["DEVICEHUB_TEST_ANDROID_RESIZE_UDID"], !device.isEmpty else {
-            throw XCTSkip("Set DEVICEHUB_TEST_ANDROID_RESIZE_UDID to change an Android display size")
+        guard let device = ProcessInfo.processInfo.environment["PHONEUSE_TEST_ANDROID_RESIZE_UDID"], !device.isEmpty else {
+            throw XCTSkip("Set PHONEUSE_TEST_ANDROID_RESIZE_UDID to change an Android display size")
         }
         let session = try await DeviceHub.shared.session(for: device)
         XCTAssertTrue(session.canResizeScreen)

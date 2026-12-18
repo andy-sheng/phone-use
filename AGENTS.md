@@ -13,7 +13,7 @@
 
 - 开发环境：Apple silicon Mac、macOS 15+、Xcode、Python 3.13；生成 Xcode 工程需要 XcodeGen。
 - Swift 工具版本为 6.0，代码语言模式为 Swift 5，以 `Package.swift` 和 `project.yml` 为准。
-- Android 功能需要 ADB，可通过 `DEVICEHUB_ADB` 指定路径。
+- Android 功能需要 ADB，可通过 `PHONEUSE_ADB` 指定路径。
 - 主要文档：`README.md`、`Documentation/UserGuide.md`、`Documentation/Development.md`、`Documentation/DevicePlatforms.md`。
 
 ## 目录与边界
@@ -33,13 +33,13 @@
 
 - 依赖方向只能是应用 → framework。framework 不引用 MCP、插件或 MaaFramework 相关代码。
   新增代码先判断所属层；可复用的设备能力放进 framework。
-- 应用在启动时设置 `PhoneUseConfiguration.current`，守护进程和辅助进程通过 `DEVICEHUB_HOME`、
-  `DEVICEHUB_LOG_DIR`、`DEVICEHUB_DISPLAY_NAME` 继承同一身份。framework 内不写死应用名称或数据目录。
+- 应用在启动时设置 `PhoneUseConfiguration.current`，守护进程和辅助进程通过 `PHONEUSE_HOME`、
+  `PHONEUSE_LOG_DIR`、`PHONEUSE_DISPLAY_NAME` 继承同一身份。framework 内不写死应用名称或数据目录。
 
 - App、CLI 和 MCP通过共享设备会话工作；iOS / Android 的连接、输入和视频实现保持分离。
 - UI 屏幕模型不直接操作 ADB、CoreMediaIO 或视频 socket；平台准备与恢复由对应 provider 负责。
 - MCP 等协议使用的 stdout 不得混入诊断文本；诊断信息走日志或 stderr。
-- 应用名为 PhoneUse，标识为 `cn.andysheng.phoneuse`。CLI 与 MCP 使用 `phone-use` 名称，保留 `DEVICEHUB_*`、`~/Library/Application Support/DeviceHub` 与 Python 模块名 `devicehubd`。
+- 应用名为 PhoneUse，标识为 `cn.andysheng.phoneuse`。CLI 与 MCP 使用 `phone-use` 名称；环境变量使用 `PHONEUSE_*` 前缀，数据与日志目录为 `~/Library/Application Support/PhoneUse`、`~/Library/Logs/PhoneUse`。不为旧名称 DeviceHub 保留兼容。
 
 ## 开发与构建
 

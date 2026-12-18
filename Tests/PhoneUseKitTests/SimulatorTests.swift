@@ -117,10 +117,10 @@ final class SimulatorTests: XCTestCase {
         }
     }
 
-    /// Read-only check against a booted simulator; set DEVICEHUB_SIMULATOR_UDID to run it.
+    /// Read-only check against a booted simulator; set PHONEUSE_SIMULATOR_UDID to run it.
     func testBootedSimulatorDisplayAndScreenshot() async throws {
-        guard let udid = ProcessInfo.processInfo.environment["DEVICEHUB_SIMULATOR_UDID"], !udid.isEmpty else {
-            throw XCTSkip("Set DEVICEHUB_SIMULATOR_UDID to a booted simulator to run this check")
+        guard let udid = ProcessInfo.processInfo.environment["PHONEUSE_SIMULATOR_UDID"], !udid.isEmpty else {
+            throw XCTSkip("Set PHONEUSE_SIMULATOR_UDID to a booted simulator to run this check")
         }
         let device = try decodeDevice(["udid": "simulator:\(udid)"])
         let (connection, display) = try await SimulatorDeviceConnection.open(device)

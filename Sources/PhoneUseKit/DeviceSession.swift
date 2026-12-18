@@ -195,7 +195,7 @@ public final class DeviceSession: @unchecked Sendable {
     private let touchTask: Task<Void, Never>
 
     /// Interactive queued touch failures. Called off the main actor; UI owners should hop to it.
-    /// Automation's awaited `sendTouch` continues to propagate its errors directly.
+    /// Callers that await `sendTouch` still receive its errors directly.
     public var onTouchError: (@Sendable (String) -> Void)? {
         get { touchErrors.handler }
         set { touchErrors.handler = newValue }
@@ -293,7 +293,7 @@ public final class DeviceSession: @unchecked Sendable {
         touches.discardKeystrokes()
     }
 
-    /// Sends a touch and waits for delivery. Automation callers need failures to propagate,
+    /// Sends a touch and waits for delivery. Scripted callers need failures to propagate,
     /// rather than enqueueing events through the interactive preview's fire-and-forget API.
     public func sendTouch(_ phase: TouchPhase, x: Double, y: Double) async throws {
         try await connection.sendTouch(phase, x: x, y: y)

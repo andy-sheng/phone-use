@@ -23,10 +23,10 @@ APP=$ROOT/dist/$APP_NAME.app
 # never download them; setup-dev.sh owns dependency preparation.
 ASSET_PYTHON=${PYTHON:-python3}
 if [[ -x "$ROOT/.venv-daemon/bin/python" ]]; then ASSET_PYTHON="$ROOT/.venv-daemon/bin/python"; fi
-if [[ -z "${DEVICEHUB_ADB:-}" ]]; then
+if [[ -z "${PHONEUSE_ADB:-}" ]]; then
     "$ASSET_PYTHON" "$ROOT/scripts/prepare-android-tools.py"
-elif [[ ! -x "$DEVICEHUB_ADB" ]] && ! command -v "$DEVICEHUB_ADB" >/dev/null 2>&1; then
-    echo "error: DEVICEHUB_ADB must name an executable adb." >&2
+elif [[ ! -x "$PHONEUSE_ADB" ]] && ! command -v "$PHONEUSE_ADB" >/dev/null 2>&1; then
+    echo "error: PHONEUSE_ADB must name an executable adb." >&2
     exit 1
 fi
 "$ASSET_PYTHON" "$ROOT/scripts/prepare-android-video.py"

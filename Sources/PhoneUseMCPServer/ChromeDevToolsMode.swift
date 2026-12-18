@@ -25,7 +25,7 @@ func startChromeDevTools(arguments: [String]) async throws -> Never {
     guard fileManager.isExecutableFile(atPath: python.path), fileManager.fileExists(atPath: script.path) else {
         throw CocoaError(.fileNoSuchFile)
     }
-    if !arguments.contains("--help") && ProcessInfo.processInfo.environment["DEVICEHUB_SOCKET"] == nil {
+    if !arguments.contains("--help") && ProcessInfo.processInfo.environment["PHONEUSE_SOCKET"] == nil {
         if !(await DaemonClient.isReachable()) {
             try await AppLauncher.launch()
             for _ in 0..<60 {

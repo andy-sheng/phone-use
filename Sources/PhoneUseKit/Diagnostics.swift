@@ -26,7 +26,7 @@ public enum Diagnostics {
         entry["pid"] = String(ProcessInfo.processInfo.processIdentifier)
         entry["process"] = ProcessInfo.processInfo.processName
         entry["session"] = processSession
-        entry["run"] = ProcessInfo.processInfo.environment["DEVICEHUB_RUN_ID"] ?? fields["run"]
+        entry["run"] = ProcessInfo.processInfo.environment["PHONEUSE_RUN_ID"] ?? fields["run"]
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         entry = entry.mapValues { String($0.replacingOccurrences(of: home, with: "~").prefix(8192)) }
         writers[key]?.append(entry)

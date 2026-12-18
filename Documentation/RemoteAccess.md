@@ -159,7 +159,7 @@ queued. Without it, a touch's end could overtake its start.
 
 Storage:
 
-- **Mac:** `~/Library/Application Support/DeviceHub/Remote/remote-host.json` holds the Mac
+- **Mac:** `~/Library/Application Support/PhoneUse/Remote/remote-host.json` holds the Mac
   ID, the last port and the port the user fixed, if any. `remote-clients.json` holds paired iPhones and their keys. The directory is
   0700 and the files are 0600. Files are used instead of the Keychain so that rebuilt,
   unsigned copies can read them without a prompt.

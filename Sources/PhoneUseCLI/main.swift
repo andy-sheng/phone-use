@@ -30,7 +30,7 @@ usage: phone-use [--device <name|udid|android:serial|simulator:udid>] <command>
   bench                            screenshot polling rate
   serve [port]                     local web video preview (default: 8765)
 
-Needs a running phone-use (or a daemon at $DEVICEHUB_SOCKET).
+Needs a running phone-use (or a daemon at $PHONEUSE_SOCKET).
 """
 
 var arguments = Array(CommandLine.arguments.dropFirst())

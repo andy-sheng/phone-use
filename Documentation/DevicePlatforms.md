@@ -210,7 +210,7 @@ upright one. Reading the cutouts is best effort: failing to read them never bloc
 ## iOS Simulator
 
 Custom, active or previously used available iOS and iPadOS simulators join the shared device list
-with `platform: ios`, `connection: simulator` and a `simulator:<UDID>` identifier, so plugins and automation see
+with `platform: ios`, `connection: simulator` and a `simulator:<UDID>` identifier, so the app, CLI and MCP see
 an iOS device. `simulator.py` lists them with `xcrun simctl list devices available -j`, at most
 every three seconds; a few consecutive `simctl` failures are tolerated before simulators are
 removed from the list. Custom simulators appear before first boot. Discovery reads the device set’s
@@ -306,7 +306,7 @@ polling or selectors.
 
 Release builds keep library validation; both frameworks are signed by Apple (`anchor apple`).
 Offline tests cover discovery parsing, supervisor routing and input mapping;
-`DEVICEHUB_SIMULATOR_UDID` enables a read-only display and screenshot check against a booted
+`PHONEUSE_SIMULATOR_UDID` enables a read-only display and screenshot check against a booted
 simulator. Touch delivery and the live preview were checked by hand on an iOS 27 simulator.
 
 ## App sandbox files
@@ -333,11 +333,11 @@ clean partial copies on failure. No device-side mutation commands are exposed.
 
 Offline tests cover path parsing, reported permissions, preview limits, download cleanup,
 MCP validation/dispatch/pagination. Read-only
-integration tests can be enabled with `DEVICEHUB_SANDBOX_DEVICE`, `DEVICEHUB_SANDBOX_APP`
-and `DEVICEHUB_SANDBOX_FILE`; they list the app/container and download the chosen file to
+integration tests can be enabled with `PHONEUSE_SANDBOX_DEVICE`, `PHONEUSE_SANDBOX_APP`
+and `PHONEUSE_SANDBOX_FILE`; they list the app/container and download the chosen file to
 a temporary location, without launching or modifying the app. For Android, supply the full
 `android:<serial>` identifier and the debuggable package name. An optional
-`DEVICEHUB_SANDBOX_SHA256` checks the downloaded bytes. With no device, set
+`PHONEUSE_SANDBOX_SHA256` checks the downloaded bytes. With no device, set
 `PHONEUSE_TEST_ANDROID_FINDER=1` to exercise a real read-only macOS mount against the
 local ADB fixture in `test_android_sandbox.py`.
 
@@ -383,7 +383,7 @@ Input pauses while SpringBoard settles the hinge, and changing posture finalizes
 The preview animates the hinge and camera back during this interval unless Reduce Motion is on.
 At 90°, both halves project the same live framebuffer. Pointer input crosses the hinge in
 one continuous gesture and is mapped back to the flat display. Screenshots and recordings
-keep the original panel geometry. `DEVICEHUB_FOLDABLE_SIMULATOR_UDID`
+keep the original panel geometry. `PHONEUSE_FOLDABLE_SIMULATOR_UDID`
 enables the integration test that exercises all three postures on a booted Duo.
 
 On physical iPhones and iPads, the native preview enables the same rotation controls when
@@ -419,7 +419,7 @@ unavailable there.
   moving an app onto or off the Resizable display, seen when the app was relaunched right after
   a session ended. The simulator resprings and then ends every new session immediately, with a
   maximum size of 0 × 0, until it reboots; the session reports that it ended.
-  `DEVICEHUB_RESIZABLE_SIMULATOR_UDID` enables the integration test on a booted iOS 27 simulator.
+  `PHONEUSE_RESIZABLE_SIMULATOR_UDID` enables the integration test on a booted iOS 27 simulator.
 - **Android**: the worker applies `wm size WxH` (pixels) to the default display, waits until the
   input viewport shows the new size and stops changing, and issues a new geometry ID; the
   preview reopens video as after a turn. The override survives reboots, so the worker records
@@ -427,7 +427,7 @@ unavailable there.
   restores the preview, or the worker closes. One session owns the override at a time. The
   panel letterboxes a logical display of another shape, so while overridden the worker reports
   the panel's natural orientation, which keeps a landscape-shaped size on an upright phone
-  upright, and omits cutouts. `DEVICEHUB_TEST_ANDROID_RESIZE_UDID`, with `DEVICEHUB_SOCKET`
+  upright, and omits cutouts. `PHONEUSE_TEST_ANDROID_RESIZE_UDID`, with `PHONEUSE_SOCKET`
   naming a daemon that runs this code, enables the live test.
 
 ## Performance sampling
@@ -450,8 +450,8 @@ screen preview. Whole-device CPU is a share of all cores; process CPU is a share
 
 ## ADB selection
 
-`DEVICEHUB_ADB` wins when set. Otherwise the daemon prefers a user-installed adb (PATH,
-Android SDK, Homebrew) and uses the copy bundled under `DEVICEHUB_ANDROID_ASSETS` only as
+`PHONEUSE_ADB` wins when set. Otherwise the daemon prefers a user-installed adb (PATH,
+Android SDK, Homebrew) and uses the copy bundled under `PHONEUSE_ANDROID_ASSETS` only as
 a fallback: adb clients restart a server of a different version, so a bundled adb that
 differs from Android Studio's would keep dropping every device connection. ADB discovery
 tolerates a few consecutive failures before treating Android devices as detached.
@@ -506,7 +506,7 @@ upstream `NOTICE.txt` and `source.properties` are checked against pinned SHA-256
 `build-app.sh` checks Android assets before starting Xcode. Release embedding stays
 offline and copies only ADB, its runtime library and upstream notices, then signs the
 Mach-O files. The default build uses the prepared pinned copy rather than whichever
-SDK happens to be installed. An explicit `DEVICEHUB_ADB` preserves the custom-tool
+SDK happens to be installed. An explicit `PHONEUSE_ADB` preserves the custom-tool
 build override (including its adjacent library and notice files); this override is
 outside the pinned asset checks. Runtime ADB selection still prefers the user's SDK
 to avoid restarting an existing ADB server with a different version.
@@ -542,7 +542,7 @@ installed. Finder may cache data; eject/remount to refresh files changed by the 
 
 Tests cover the HTTP guard, mount reuse/failure/cancellation/shutdown, Finder eject detection,
 RPC routing and late UI results after dismissing/changing devices. The Python opt-in test
-uses the same `DEVICEHUB_SANDBOX_DEVICE`, `DEVICEHUB_SANDBOX_APP`, `DEVICEHUB_SANDBOX_FILE`
+uses the same `PHONEUSE_SANDBOX_DEVICE`, `PHONEUSE_SANDBOX_APP`, `PHONEUSE_SANDBOX_FILE`
 variables to mount through RSD, list/read a real file, check the filesystem read-only flag,
 and unmount. Run it with `PYTHONPATH=Daemon .venv-daemon/bin/python -m unittest discover
 -s Daemon/tests -p test_sandbox_mounts.py -v`.

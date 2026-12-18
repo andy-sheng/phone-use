@@ -112,8 +112,8 @@ final class UIAutomationTests: XCTestCase {
 
     /// Opt-in read against an already-open simulator. Ordinary swift test is device-independent.
     func testLiveSimulatorAccessibility() async throws {
-        guard let udid = ProcessInfo.processInfo.environment["DEVICEHUB_SIMULATOR_UDID"] else {
-            throw XCTSkip("Set DEVICEHUB_SIMULATOR_UDID for the live accessibility check")
+        guard let udid = ProcessInfo.processInfo.environment["PHONEUSE_SIMULATOR_UDID"] else {
+            throw XCTSkip("Set PHONEUSE_SIMULATOR_UDID for the live accessibility check")
         }
         let tree = try await CoreSimulatorBridge.shared().accessibility(udid)
         XCTAssertGreaterThan(tree.elements.count, 1, "The foreground app should expose controls, not just an empty shell")
@@ -126,7 +126,7 @@ final class UIAutomationTests: XCTestCase {
     /// Run with Settings open at its root and an empty search field on a test simulator.
     func testLiveSimulatorUnicodeTextInput() async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard environment["PHONEUSE_LIVE_UI_ACTIONS"] == "1", let udid = environment["DEVICEHUB_SIMULATOR_UDID"] else {
+        guard environment["PHONEUSE_LIVE_UI_ACTIONS"] == "1", let udid = environment["PHONEUSE_SIMULATOR_UDID"] else {
             throw XCTSkip("Opt in on a Settings test simulator")
         }
         let device = try JSONDecoder().decode(DeviceSummary.self, from: JSONSerialization.data(withJSONObject: [
@@ -153,7 +153,7 @@ final class UIAutomationTests: XCTestCase {
     /// Explicitly opt in to input; never runs during the ordinary regression suite.
     func testLiveSimulatorInteractions() async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard environment["PHONEUSE_LIVE_UI_ACTIONS"] == "1", let udid = environment["DEVICEHUB_SIMULATOR_UDID"] else {
+        guard environment["PHONEUSE_LIVE_UI_ACTIONS"] == "1", let udid = environment["PHONEUSE_SIMULATOR_UDID"] else {
             throw XCTSkip("Opt in with PHONEUSE_LIVE_UI_ACTIONS=1 on a Settings test simulator")
         }
         let device = try JSONDecoder().decode(DeviceSummary.self, from: JSONSerialization.data(withJSONObject: [

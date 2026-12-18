@@ -24,7 +24,7 @@ enum AppLauncher {
 
         var description: String {
             switch self {
-            case .notFound: "PhoneUse.app could not be found. Install it or set DEVICEHUB_APP to its path."
+            case .notFound: "PhoneUse.app could not be found. Install it or set PHONEUSE_APP to its path."
             case .spawnFailed(let code): "Starting phone-use-app failed (\(String(cString: strerror(code))))."
             }
         }
@@ -32,18 +32,18 @@ enum AppLauncher {
 
     /// Starts the app this bridge belongs to without a window: the enclosing .app bundle when
     /// installed, the `phone-use-app` next to this executable in a SwiftPM build, or the app
-    /// LaunchServices knows by bundle identifier. `DEVICEHUB_APP` names either kind explicitly.
+    /// LaunchServices knows by bundle identifier. `PHONEUSE_APP` names either kind explicitly.
     static func launch() async throws {
         let environment = ProcessInfo.processInfo.environment
         let target: URL
-        if let override = environment["DEVICEHUB_APP"], !override.isEmpty {
+        if let override = environment["PHONEUSE_APP"], !override.isEmpty {
             target = URL(fileURLWithPath: override)
         } else if let found = located() {
             target = found
         } else {
             throw LaunchError.notFound
         }
-        let passed = environment.filter { $0.key.hasPrefix("DEVICEHUB_") && $0.key != "DEVICEHUB_APP" }
+        let passed = environment.filter { $0.key.hasPrefix("PHONEUSE_") && $0.key != "PHONEUSE_APP" }
         if target.pathExtension == "app" {
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = false

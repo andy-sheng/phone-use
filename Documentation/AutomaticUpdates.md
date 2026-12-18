@@ -2,7 +2,7 @@
 
 PhoneUse 使用 Sparkle 2。应用菜单中的「检查更新…」会下载并验证更新，用户确认后替换整个应用并重启。后台自动检查遵循 Sparkle 保存的用户偏好，静默安装已关闭。
 
-应用标识为 `cn.andysheng.phoneuse`（原为 `dev.devicehub.app`；标识变更后，应用偏好与摄像头等系统授权需要重新设置）。设备记录、设置、已安装插件和任务保留在应用包外，更新不会将它们作为应用资源替换。外部插件不随发布包附带。
+应用标识为 `cn.andysheng.phoneuse`。设备记录和设置保留在应用包外，更新不会将它们作为应用资源替换。
 
 ## 地址与密钥
 
@@ -72,7 +72,7 @@ python3 scripts/release.py --version 0.3.1 --build-number 1004 \
 
 ## 旧客户端迁移
 
-已发布的旧版仍访问 `https://andy-sheng.github.io/phone-use-releases/appcast.xml`。首次发布到新仓库时，工作流在 Release 公开后将已签名的 `appcast.xml` 原样复制到旧发布仓库 `gh-pages` 的根目录。手动发布时，在发布成功后以旧仓库的授权运行 `python3 scripts/publish-release.py --migrate-legacy-feed`。后续版本跳过此步骤。旧客户端升级一次后即使用新地址。此迁移只涉及根目录清单，保留 Automation 的 `automation/`。用户也可以直接安装新仓库发布的 DMG。
+已发布的旧版仍访问 `https://andy-sheng.github.io/phone-use-releases/appcast.xml`。首次发布到新仓库时，工作流在 Release 公开后将已签名的 `appcast.xml` 原样复制到旧发布仓库 `gh-pages` 的根目录。手动发布时，在发布成功后以旧仓库的授权运行 `python3 scripts/publish-release.py --migrate-legacy-feed`。后续版本跳过此步骤。旧客户端升级一次后即使用新地址。此迁移只替换根目录的清单，不改动其他目录。用户也可以直接安装新仓库发布的 DMG。
 
 ## 验证边界
 

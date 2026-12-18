@@ -160,12 +160,6 @@ scripts/build-app.sh                     # 打包到 dist/PhoneUse.app
 
 遇到连接、截图或超时问题时，在应用中选择 **帮助 → 导出诊断日志…**，把 ZIP 连同发生时间、连接方式（USB / Wi-Fi）和操作步骤一起提交到 [Issues](https://github.com/andy-sheng/phone-use/issues)。诊断包不包含截图、配对凭据或环境变量，导出不会自动发送任何数据，详见 [诊断日志](Documentation/UserGuide.md#诊断日志)。
 
-## 相关项目
-
-- [Automation](https://github.com/andy-sheng/Automation)：插件与任务宿主，原 DeviceHub 中的插件功能已迁移到这里。
-
-PhoneUse 由 DeviceHub 改名而来，数据目录 `~/Library/Application Support/DeviceHub` 与 `DEVICEHUB_*` 环境变量保持不变，见 [改名兼容](Documentation/UserGuide.md#改名兼容)。
-
 ## 许可证
 
 Copyright © 2026 andysheng

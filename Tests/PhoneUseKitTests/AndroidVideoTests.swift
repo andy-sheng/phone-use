@@ -208,8 +208,8 @@ final class AndroidVideoTests: XCTestCase {
     }
 
     func testRecordedScrcpyVideoWhenExplicitlyEnabled() async throws {
-        guard let path = ProcessInfo.processInfo.environment["DEVICEHUB_TEST_SCRCPY_CAPTURE"] else {
-            throw XCTSkip("Set DEVICEHUB_TEST_SCRCPY_CAPTURE to validate a local recorded scrcpy stream")
+        guard let path = ProcessInfo.processInfo.environment["PHONEUSE_TEST_SCRCPY_CAPTURE"] else {
+            throw XCTSkip("Set PHONEUSE_TEST_SCRCPY_CAPTURE to validate a local recorded scrcpy stream")
         }
         let data = try Data(contentsOf: URL(fileURLWithPath: path))
         let metadata = try ScrcpyVideoMetadata(Data(data.prefix(12)))
@@ -243,8 +243,8 @@ final class AndroidVideoTests: XCTestCase {
     }
 
     func testLiveAndroidVideoWhenExplicitlyEnabled() async throws {
-        guard let device = ProcessInfo.processInfo.environment["DEVICEHUB_TEST_ANDROID_VIDEO_UDID"], !device.isEmpty else {
-            throw XCTSkip("Set DEVICEHUB_TEST_ANDROID_VIDEO_UDID to run read-only live video verification")
+        guard let device = ProcessInfo.processInfo.environment["PHONEUSE_TEST_ANDROID_VIDEO_UDID"], !device.isEmpty else {
+            throw XCTSkip("Set PHONEUSE_TEST_ANDROID_VIDEO_UDID to run read-only live video verification")
         }
         let session = try await DeviceHub.shared.session(for: device)
         let stream = AndroidScrcpyScreenStream(session: session)

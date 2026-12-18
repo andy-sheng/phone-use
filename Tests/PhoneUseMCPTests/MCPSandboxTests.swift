@@ -89,8 +89,8 @@ final class MCPSandboxTests: XCTestCase {
 
     func testConnectedDeviceThroughMCPDispatch() async throws {
         let env = ProcessInfo.processInfo.environment
-        guard let udid = env["DEVICEHUB_SANDBOX_DEVICE"], let bundle = env["DEVICEHUB_SANDBOX_APP"],
-              let path = env["DEVICEHUB_SANDBOX_FILE"] else { throw XCTSkip("Set DEVICEHUB_SANDBOX_DEVICE/APP/FILE") }
+        guard let udid = env["PHONEUSE_SANDBOX_DEVICE"], let bundle = env["PHONEUSE_SANDBOX_APP"],
+              let path = env["PHONEUSE_SANDBOX_FILE"] else { throw XCTSkip("Set PHONEUSE_SANDBOX_DEVICE/APP/FILE") }
         let device = try device(platform: udid.hasPrefix("android:") ? "android" : "ios", id: udid)
         let access = MCPDeviceAccess(devices: { [device] }, session: { _ in
             XCTFail("Sandbox access must not open a screen"); throw DeviceHubError.connectionClosed

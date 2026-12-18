@@ -61,7 +61,7 @@ AUDIO_FAILED = b"\0\0\0\1"
 
 
 def server_path() -> Path:
-    if override := os.environ.get("DEVICEHUB_SCRCPY_SERVER"):
+    if override := os.environ.get("PHONEUSE_SCRCPY_SERVER"):
         path = Path(override).expanduser()
     elif bundled := android_assets_dir():
         path = bundled / SERVER_FILENAME
@@ -124,7 +124,7 @@ class AndroidVideoSession:
         self.token = secrets.token_urlsafe(32)
         self.scid = f"{secrets.randbelow(0x7fffffff) + 1:08x}"
         self.remote = f"/data/local/tmp/devicehub-scrcpy-{self.scid}-{secrets.token_hex(8)}.jar"
-        self.marker = "DEVICEHUB_VIDEO_" + secrets.token_hex(16)
+        self.marker = "PHONEUSE_VIDEO_" + secrets.token_hex(16)
         self.forward_port: int | None = None
         self.remote_pid: int | None = None
         self.process = None
@@ -199,7 +199,7 @@ class AndroidVideoSession:
         # exec keeps the announced PID, while the unique environment marker lets
         # cleanup verify ownership before killing that PID (including PID reuse).
         script = (f"echo {self.marker}:$$; "
-                  f"CLASSPATH={self.remote} DEVICEHUB_VIDEO_OWNER={self.marker} "
+                  f"CLASSPATH={self.remote} PHONEUSE_VIDEO_OWNER={self.marker} "
                   f"exec app_process / com.genymobile.scrcpy.Server {SERVER_VERSION} "
                   f"scid={self.scid} " + " ".join(AUDIO_SERVER_OPTIONS if self.media == "audio" else SERVER_OPTIONS))
         self.process = await asyncio.create_subprocess_exec(
@@ -379,7 +379,7 @@ class AndroidVideoSession:
         # marker. No process-name matching, global forward removal, or pkill.
         if self.remote_pid is not None:
             script = (f"case \"$(tr '\\000' '\\n' < /proc/{self.remote_pid}/environ 2>/dev/null)\" in "
-                      f"*DEVICEHUB_VIDEO_OWNER={self.marker}*) kill -9 {self.remote_pid};; esac; "
+                      f"*PHONEUSE_VIDEO_OWNER={self.marker}*) kill -9 {self.remote_pid};; esac; "
                       f"rm -f {self.remote}")
             cleanup.append(self._adb("shell", script, timeout=1.5))
         elif self._upload_attempted:

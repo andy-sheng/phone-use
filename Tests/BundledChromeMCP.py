@@ -23,9 +23,9 @@ async def native(reader, writer):
 async def check(executable, directory, full):
     path = "/usr/bin:/bin:/usr/sbin:/sbin"
     assert all(shutil.which(tool, path=path) is None for tool in ("node", "npx", "npm"))
-    env = {"PATH": path, "HOME": directory, "TMPDIR": directory, "DEVICEHUB_SOCKET": directory + "/unused",
-           "DEVICEHUB_MCP_SOCKET": directory + "/native.sock"}
-    async with await asyncio.start_unix_server(native, env["DEVICEHUB_MCP_SOCKET"]):
+    env = {"PATH": path, "HOME": directory, "TMPDIR": directory, "PHONEUSE_SOCKET": directory + "/unused",
+           "PHONEUSE_MCP_SOCKET": directory + "/native.sock"}
+    async with await asyncio.start_unix_server(native, env["PHONEUSE_MCP_SOCKET"]):
         server = await asyncio.create_subprocess_exec(executable, *(["--all-tools"] if full else []), env=env, stdin=-1, stdout=-1, limit=2 << 20)
         async def send(method, params, req_id=None):
             msg = {"jsonrpc": "2.0", "method": method, "params": params}

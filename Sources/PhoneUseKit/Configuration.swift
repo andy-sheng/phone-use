@@ -5,7 +5,7 @@ import Foundation
 ///
 /// Every app sets `current` once at launch, before anything talks to the daemon, so two apps built
 /// on the kit keep separate daemons. Helper processes inherit the choice through `environment`;
-/// without an explicit setting a process reads `DEVICEHUB_HOME` (and the matching display name and
+/// without an explicit setting a process reads `PHONEUSE_HOME` (and the matching display name and
 /// log variables), falling back to phone-use's identity.
 public struct PhoneUseConfiguration: Sendable, Equatable {
     /// Daemon state: its socket, device cache and anything else the daemon persists.
@@ -24,10 +24,10 @@ public struct PhoneUseConfiguration: Sendable, Equatable {
         self.simulatorSnapshots = simulatorSnapshots
     }
 
-    /// phone-use keeps the DeviceHub locations so existing installs retain their state.
+    /// phone-use keeps its state and logs in folders named after the app.
     public static let phoneUse = PhoneUseConfiguration(
-        supportDirectory: library("Application Support/DeviceHub"),
-        logDirectory: library("Logs/DeviceHub"),
+        supportDirectory: library("Application Support/PhoneUse"),
+        logDirectory: library("Logs/PhoneUse"),
         displayName: "PhoneUse",
         simulatorSnapshots: true
     )
@@ -39,9 +39,9 @@ public struct PhoneUseConfiguration: Sendable, Equatable {
                               displayName: displayName)
     }
 
-    /// Where the daemon listens. `DEVICEHUB_SOCKET` still overrides it, for tests and debugging.
+    /// Where the daemon listens. `PHONEUSE_SOCKET` still overrides it, for tests and debugging.
     public var socketPath: String {
-        if let override = ProcessInfo.processInfo.environment["DEVICEHUB_SOCKET"], !override.isEmpty {
+        if let override = ProcessInfo.processInfo.environment["PHONEUSE_SOCKET"], !override.isEmpty {
             return override
         }
         return supportDirectory.appendingPathComponent("devicehubd.sock").path
@@ -58,10 +58,10 @@ public struct PhoneUseConfiguration: Sendable, Equatable {
         return variables
     }
 
-    static let homeVariable = "DEVICEHUB_HOME"
-    static let logVariable = "DEVICEHUB_LOG_DIR"
-    static let displayNameVariable = "DEVICEHUB_DISPLAY_NAME"
-    static let snapshotsVariable = "DEVICEHUB_SIMULATOR_SNAPSHOTS"
+    static let homeVariable = "PHONEUSE_HOME"
+    static let logVariable = "PHONEUSE_LOG_DIR"
+    static let displayNameVariable = "PHONEUSE_DISPLAY_NAME"
+    static let snapshotsVariable = "PHONEUSE_SIMULATOR_SNAPSHOTS"
 
     /// Reads an identity a parent process passed through `environment`, if any.
     public static func inherited(from environment: [String: String] = ProcessInfo.processInfo.environment)

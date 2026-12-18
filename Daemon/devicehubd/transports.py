@@ -87,7 +87,7 @@ REACHABILITY_TIMEOUT = 1.5
 REMOTE_REACHABILITY_TIMEOUT = 5.0
 # The supervisor hands a Wi-Fi worker the peer's last advertised addresses, so a device
 # that is asleep (and silent on Bonjour) can still be opened.
-ENDPOINTS_ENV = "DEVICEHUB_NETWORK_ENDPOINTS"
+ENDPOINTS_ENV = "PHONEUSE_NETWORK_ENDPOINTS"
 NETWORK_CONNECT_TIMEOUT = 10.0
 
 

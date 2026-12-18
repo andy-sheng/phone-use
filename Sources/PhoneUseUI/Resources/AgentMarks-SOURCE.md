@@ -1,6 +1,6 @@
 # Agent marks
 
-These monochrome marks identify the client using the selected device. PhoneUse and Automation are independent of their respective owners.
+These monochrome marks identify the client using the selected device. PhoneUse is independent of their respective owners.
 
 - Claude (the Claude Code pixel mascot), Codex, Cursor, Gemini, Windsurf, and OpenCode come from [LobeHub Icons 1.107.0](https://github.com/lobehub/lobe-icons/tree/979a584b5e04a0354532c3ec296092ce57d9a9c9).
 - The VS Code mark comes from [vscode-icons](https://github.com/vscode-icons/vscode-icons/blob/master/icons/file_type_vscode.svg).

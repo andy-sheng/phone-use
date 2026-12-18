@@ -85,9 +85,9 @@ public final class DaemonLauncher {
             // Writing bytecode into the signed bundle would invalidate its signature.
             environment["PYTHONDONTWRITEBYTECODE"] = "1"
             // The daemon resolves the bundled adb fallback and the pinned scrcpy server from here.
-            if environment["DEVICEHUB_ANDROID_ASSETS"] == nil,
+            if environment["PHONEUSE_ANDROID_ASSETS"] == nil,
                let assets = Bundle.main.resourceURL?.appendingPathComponent("android") {
-                environment["DEVICEHUB_ANDROID_ASSETS"] = assets.path
+                environment["PHONEUSE_ANDROID_ASSETS"] = assets.path
             }
         }
         process.environment = environment
@@ -140,7 +140,7 @@ public final class DaemonLauncher {
     static func locateRuntime() -> Runtime? {
         let fileManager = FileManager.default
         let environment = ProcessInfo.processInfo.environment
-        if let python = environment["DEVICEHUB_PYTHON"], let directory = environment["DEVICEHUB_DAEMON_DIR"] {
+        if let python = environment["PHONEUSE_PYTHON"], let directory = environment["PHONEUSE_DAEMON_DIR"] {
             return Runtime(python: URL(fileURLWithPath: python), daemonDirectory: URL(fileURLWithPath: directory), bundled: false)
         }
         if let resources = Bundle.main.resourceURL {

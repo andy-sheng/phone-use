@@ -10,7 +10,7 @@ from pathlib import Path
 
 def android_assets_dir() -> Path | None:
     """The packaged app's ``Contents/Resources/android``; unset in development."""
-    value = os.environ.get("DEVICEHUB_ANDROID_ASSETS")
+    value = os.environ.get("PHONEUSE_ANDROID_ASSETS")
     return Path(value).expanduser() if value else None
 
 
@@ -21,7 +21,7 @@ def find_adb() -> str | None:
     server of a different version, so a bundled adb that differs from Android Studio's
     would repeatedly restart the user's server and drop every device connection.
     """
-    override = os.environ.get("DEVICEHUB_ADB")
+    override = os.environ.get("PHONEUSE_ADB")
     if override:
         candidate = Path(override).expanduser()
         resolved = str(candidate) if candidate.is_file() else shutil.which(override)
@@ -101,7 +101,7 @@ class AndroidDiscovery:
 
     async def command_bytes(self, *arguments: str, timeout: float = 8) -> bytes:
         if not self.adb_path:
-            raise FileNotFoundError("ADB not found; install Android platform-tools or set DEVICEHUB_ADB")
+            raise FileNotFoundError("ADB not found; install Android platform-tools or set PHONEUSE_ADB")
         process = await asyncio.create_subprocess_exec(
             self.adb_path, *arguments, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         )

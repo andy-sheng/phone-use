@@ -7,7 +7,7 @@
 - [iPhone 与 iPad 远程控制](#iphone-与-ipad-远程控制)
 - [连接 AI 助手（MCP）](#连接-ai-助手mcp)
 - 开发调试：[模拟位置](#模拟位置地图选点与-gpx) · [iPhone 和 iPad 网络](#iphone-和-ipad-网络) · [模拟器网络请求与限速](#模拟器网络请求与限速) · [设备性能](#设备性能) · [安装应用](#安装应用) · [应用沙箱文件](#应用沙箱文件)
-- [诊断日志](#诊断日志) · [改名兼容](#改名兼容)
+- [诊断日志](#诊断日志)
 
 ## 连接设备
 
@@ -15,7 +15,7 @@
 
 在设备上启用 USB 调试，用数据线连接 Mac 并授权这台电脑。部分厂商还需要在开发者选项中打开「USB 调试（安全设置）」等开关，才能注入点按和输入。
 
-PhoneUse 优先使用 PATH、Android SDK 或 Homebrew 中已有的 ADB，找不到时使用应用内置的 ADB，也可以用 `DEVICEHUB_ADB=/absolute/path/to/adb` 指定。无需安装 Android Studio。
+PhoneUse 优先使用 PATH、Android SDK 或 Homebrew 中已有的 ADB，找不到时使用应用内置的 ADB，也可以用 `PHONEUSE_ADB=/absolute/path/to/adb` 指定。无需安装 Android Studio。
 
 ### iPhone / iPad 无线连接
 
@@ -198,7 +198,7 @@ MCP 使用标准输入输出传输，启动命令为应用包中 MCP 服务的�
 
 页面也提供 MCP 服务的实际路径和手动配置 JSON。手动配置方法见 [README](../README.md#连接-ai-助手)。
 
-已有配置如引用 `DeviceHub.app` 或 `devicehub-mcp`，需要更新为新路径。对于 Claude Code 和 Codex，设置页会把旧路径显示为「指向其他位置」，点击「更新」即可。设备未就绪时，工具错误会提示助手请用户在 PhoneUse 中完成配对等准备。
+对于 Claude Code 和 Codex，如果已有配置指向其他路径，设置页会显示为「指向其他位置」，点击「更新」即可。设备未就绪时，工具错误会提示助手请用户在 PhoneUse 中完成配对等准备。
 
 ### 工具目录
 
@@ -215,10 +215,10 @@ MCP 使用标准输入输出传输，启动命令为应用包中 MCP 服务的�
 ### 多个 agent 与应用的关系
 
 - 多个 agent 可以同时使用同一设备，手动操作也可随时进行。侧栏和设备画面提示当前或最近操作的 agent；提示在 agent 断开、进程退出或空闲 5 分钟后自动清除，也可通过 `release_device` 或界面手动清除。
-- `initialize`、`tools/list` 和工具检索由 `phone-use-mcp` 本地应答。原生工具调用通过 `~/Library/Application Support/DeviceHub/mcp.sock`（可用 `DEVICEHUB_MCP_SOCKET` 覆盖）转交应用，在应用进程内执行，与预览共用守护进程和设备会话。
+- `initialize`、`tools/list` 和工具检索由 `phone-use-mcp` 本地应答。原生工具调用通过 `~/Library/Application Support/PhoneUse/mcp.sock`（可用 `PHONEUSE_MCP_SOCKET` 覆盖）转交应用，在应用进程内执行，与预览共用守护进程和设备会话。
 - 首次调用工具时若应用未运行，会以 `--background` 在后台启动应用，不显示窗口、不抢占焦点；点击 Dock 图标或「窗口」菜单可打开主窗口。
 - 没有窗口且没有 MCP 客户端连接时，应用约一分钟后自动退出；有客户端连接时关闭主窗口不会退出应用。应用退出时尚未返回的调用以工具错误结束，下一次调用会重新连接并按需再次启动应用。
-- `DEVICEHUB_APP` 可指定要启动的 `.app` 或 `phone-use-app` 可执行文件；SwiftPM 构建中默认使用同目录的 `phone-use-app`。命令行 `phone-use` 直接连接守护进程，需要应用已在运行。
+- `PHONEUSE_APP` 可指定要启动的 `.app` 或 `phone-use-app` 可执行文件；SwiftPM 构建中默认使用同目录的 `phone-use-app`。命令行 `phone-use` 直接连接守护进程，需要应用已在运行。
 
 工具定义、UI 树与文本输入、手势、坐标单位及旧调用兼容见 [MCP 操作约定](MCP.md)。
 
@@ -326,13 +326,7 @@ MCP 通过 CoreDevice 或 ADB 读取文件，不依赖 Finder 挂载，沿用设
 
 PhoneUse 默认保存诊断日志。发生连接、截图或任务超时后，在应用中选择 **帮助 → 导出诊断日志…**，保存 ZIP，并说明发生时间、USB / Wi-Fi 连接方式及操作步骤。无需连接开发机，也无需提前开启调试模式；只有安装包含此功能的版本之后发生的问题才会有记录。
 
-- 日志位于 `~/Library/Logs/DeviceHub/`，「帮助 → 打开诊断日志文件夹」可直接查看原始文件；`DEVICEHUB_HOME` / `DEVICEHUB_LOG_DIR` 自定义身份仍生效。
+- 日志位于 `~/Library/Logs/PhoneUse/`，「帮助 → 打开诊断日志文件夹」可直接查看原始文件；`PHONEUSE_HOME` / `PHONEUSE_LOG_DIR` 自定义身份仍生效。
 - 结构化 JSONL 记录应用版本、macOS 版本、UTC 时间、进程与会话 ID，以及设备连接类型、设备系统版本、截图起止、服务重连、底层超时、预览错误和守护进程输出。设备 ID 在新增的结构化字段中用摘要表示。请求不记录参数或图像内容；日志不写入 CLI、MCP 或桥接协议的 stdout。守护进程和 worker 的 stderr 由应用持续收集，关闭应用后仍可查看。
 - 每个 Swift 进程日志文件上限约 2 MiB，保留一个轮转文件；同一应用目录最多保留 40 个该类日志文件（约 80 MiB，创建 / 轮转时清理）。导出至多包含这 40 个文件，每个文件只取末尾 2 MiB，截断情况和读取失败会写入 `manifest.json`。磁盘不可写时诊断功能降级，不阻止设备操作。
-- 诊断包不收集截图、配对凭据、插件资源、任务文件或环境变量。原有守护进程及插件的文本消息仍可能包含设备名称、网络地址、路径及用户内容，分享前可解压检查。导出不会自动发送任何数据。
-
-## 改名兼容
-
-项目由 DeviceHub 改名为 phone-use，应用名为 PhoneUse，应用标识为 `cn.andysheng.phoneuse`（原 `dev.devicehub.app`，改标识后需重新授予摄像头等系统权限）。为延续现有设备记录，`~/Library/Application Support/DeviceHub`、日志目录和 `DEVICEHUB_*` 环境变量保持不变。Swift framework 改名为 `PhoneUseKit`，Python 模块沿用原名 `devicehubd`。
-
-插件与任务功能已移至 [Automation 应用](https://github.com/andy-sheng/Automation)（`cn.andysheng.automation`）。它继续读取原有的插件目录 `~/Library/Application Support/DeviceHub/Plugins` 和任务库，插件格式不变；守护进程状态放在 `~/Library/Application Support/cn.andysheng.automation`。
+- 诊断包不收集截图、配对凭据或环境变量。守护进程的文本消息仍可能包含设备名称、网络地址、路径及用户内容，分享前可解压检查。导出不会自动发送任何数据。

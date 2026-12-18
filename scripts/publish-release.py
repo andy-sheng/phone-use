@@ -123,8 +123,8 @@ def migrate_legacy_feed(output):
     if hashlib.sha256(signed_feed).hexdigest() != manifest["artifacts"]["appcast.xml"]:
         raise ValueError("Signed feed does not match the verified release")
 
-    # Old clients only read the root feed. A conditional contents update preserves
-    # Automation's subdirectory and permits retry after a partial publish.
+    # Old clients only read the root feed. A conditional contents update leaves the
+    # other files alone and permits retry after a partial publish.
     path = "repos/andy-sheng/phone-use-releases/contents/appcast.xml"
     old = api(path + "?ref=gh-pages")
     contents = base64.b64decode(old["content"])

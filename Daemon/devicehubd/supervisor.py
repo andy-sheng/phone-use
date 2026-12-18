@@ -759,7 +759,7 @@ class Supervisor:
     async def _spawn_worker(self, record: DeviceRecord) -> WorkerHandle:
         if record.platform == "android":
             if not self.android.adb_path or not record.adb_serial:
-                raise RpcError("adbUnavailable", "ADB not found; install Android platform-tools or set DEVICEHUB_ADB")
+                raise RpcError("adbUnavailable", "ADB not found; install Android platform-tools or set PHONEUSE_ADB")
             arguments = ["devicehubd.android_worker", "--adb", self.android.adb_path, "--serial", record.adb_serial]
         else:
             arguments = ["devicehubd.worker", "--udid", record.udid, "--connection", record.connection]
@@ -932,7 +932,7 @@ class Supervisor:
         if record.platform != "android" or record.adb_state != "device" or not serial:
             raise RpcError("notReady", "A ready, authorized ADB device is required")
         if not self.android.adb_path:
-            raise RpcError("adbUnavailable", "ADB not found; install Android platform-tools or set DEVICEHUB_ADB")
+            raise RpcError("adbUnavailable", "ADB not found; install Android platform-tools or set PHONEUSE_ADB")
         inspector = self.android_inspectors.get(record.udid)
         if inspector is None or inspector.serial != serial:
             if inspector is not None:
@@ -1030,7 +1030,7 @@ class Supervisor:
             # Clients that drive Android themselves must use this same adb: a second adb
             # version would restart the shared server and drop every device connection.
             if not self.android.adb_path:
-                raise RpcError("adbUnavailable", "ADB not found; install Android platform-tools or set DEVICEHUB_ADB")
+                raise RpcError("adbUnavailable", "ADB not found; install Android platform-tools or set PHONEUSE_ADB")
             return {"adb": self.android.adb_path}
         if method == "startWirelessPairing":
             return await self.start_wireless_pairing(writer)

@@ -3,19 +3,19 @@ import XCTest
 @testable import PhoneUseKit
 
 final class ConfigurationTests: XCTestCase {
-    func testPhoneUseKeepsDeviceHubLocations() {
+    func testPhoneUseUsesItsOwnLocations() {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let configuration = PhoneUseConfiguration.phoneUse
-        XCTAssertEqual(configuration.supportDirectory.path, "\(home)/Library/Application Support/DeviceHub")
-        XCTAssertEqual(configuration.logDirectory.path, "\(home)/Library/Logs/DeviceHub")
+        XCTAssertEqual(configuration.supportDirectory.path, "\(home)/Library/Application Support/PhoneUse")
+        XCTAssertEqual(configuration.logDirectory.path, "\(home)/Library/Logs/PhoneUse")
         XCTAssertEqual(configuration.displayName, "PhoneUse")
     }
 
     func testApplicationsGetSeparateDaemonState() {
-        let automation = PhoneUseConfiguration.application(identifier: "cn.andysheng.automation", displayName: "Automation")
-        XCTAssertNotEqual(automation.supportDirectory, PhoneUseConfiguration.phoneUse.supportDirectory)
-        XCTAssertTrue(automation.supportDirectory.path.hasSuffix("Application Support/cn.andysheng.automation"))
-        XCTAssertTrue(automation.logDirectory.path.hasSuffix("Logs/cn.andysheng.automation"))
+        let other = PhoneUseConfiguration.application(identifier: "com.example.other", displayName: "Other")
+        XCTAssertNotEqual(other.supportDirectory, PhoneUseConfiguration.phoneUse.supportDirectory)
+        XCTAssertTrue(other.supportDirectory.path.hasSuffix("Application Support/com.example.other"))
+        XCTAssertTrue(other.logDirectory.path.hasSuffix("Logs/com.example.other"))
     }
 
     func testHelpersInheritTheParentsIdentity() {
@@ -32,13 +32,13 @@ final class ConfigurationTests: XCTestCase {
     }
 
     func testInheritedIdentityFillsMissingValues() {
-        let inherited = PhoneUseConfiguration.inherited(from: ["DEVICEHUB_HOME": "/tmp/kit-home"])
+        let inherited = PhoneUseConfiguration.inherited(from: ["PHONEUSE_HOME": "/tmp/kit-home"])
         XCTAssertEqual(inherited?.logDirectory.path, "/tmp/kit-home/Logs")
         XCTAssertEqual(inherited?.displayName, "kit-home")
     }
 
     func testSocketLivesInTheSupportDirectory() throws {
-        try XCTSkipIf(ProcessInfo.processInfo.environment["DEVICEHUB_SOCKET"] != nil, "socket overridden")
+        try XCTSkipIf(ProcessInfo.processInfo.environment["PHONEUSE_SOCKET"] != nil, "socket overridden")
         let configuration = PhoneUseConfiguration(supportDirectory: URL(fileURLWithPath: "/tmp/kit"),
                                                   logDirectory: URL(fileURLWithPath: "/tmp/kit/Logs"),
                                                   displayName: "Kit")

@@ -118,9 +118,9 @@ final class DeviceFilesTests: XCTestCase {
     /// Opt-in read-only check: no app launch, device writes or UI input.
     func testConnectedDeviceSandboxRead() async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard let udid = environment["DEVICEHUB_SANDBOX_DEVICE"], let bundle = environment["DEVICEHUB_SANDBOX_APP"],
-              let path = environment["DEVICEHUB_SANDBOX_FILE"] else {
-            throw XCTSkip("Set DEVICEHUB_SANDBOX_DEVICE/APP/FILE for read-only device validation")
+        guard let udid = environment["PHONEUSE_SANDBOX_DEVICE"], let bundle = environment["PHONEUSE_SANDBOX_APP"],
+              let path = environment["PHONEUSE_SANDBOX_FILE"] else {
+            throw XCTSkip("Set PHONEUSE_SANDBOX_DEVICE/APP/FILE for read-only device validation")
         }
         let device = try JSONDecoder().decode(DeviceSummary.self, from: JSONSerialization.data(withJSONObject: [
             "platform": udid.hasPrefix("android:") ? "android" : "ios",
@@ -134,7 +134,7 @@ final class DeviceFilesTests: XCTestCase {
         XCTAssertTrue(entries.contains { $0.name == String(top) })
         let destination = try temporaryDirectory().appendingPathComponent("download")
         try await service.download(bundleID: bundle, path: path, to: destination)
-        if let expected = environment["DEVICEHUB_SANDBOX_SHA256"] {
+        if let expected = environment["PHONEUSE_SANDBOX_SHA256"] {
             let data = try Data(contentsOf: destination, options: .mappedIfSafe)
             let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
             XCTAssertEqual(digest, expected)

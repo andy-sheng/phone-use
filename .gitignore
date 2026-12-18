@@ -21,7 +21,6 @@ xcuserdata/
 *.dhplugin
 
 # Generated from project.yml by `xcodegen generate`.
-/DeviceHub.xcodeproj/
 /phone-use.xcodeproj/
 
 # Python environments, bytecode, packaging, and tool caches.

@@ -210,25 +210,25 @@ class RoutingTests(unittest.IsolatedAsyncioTestCase):
         worker.call.assert_awaited_once_with("mountSandbox", {"bundleID": "app", "label": "App"}, timeout=45)
 
 
-@unittest.skipUnless(os.environ.get("DEVICEHUB_SANDBOX_DEVICE")
-                     and not os.environ["DEVICEHUB_SANDBOX_DEVICE"].startswith("android:")
-                     and os.environ.get("DEVICEHUB_SANDBOX_APP")
-                     and os.environ.get("DEVICEHUB_SANDBOX_FILE"), "Requires an explicitly selected physical device/app/file")
+@unittest.skipUnless(os.environ.get("PHONEUSE_SANDBOX_DEVICE")
+                     and not os.environ["PHONEUSE_SANDBOX_DEVICE"].startswith("android:")
+                     and os.environ.get("PHONEUSE_SANDBOX_APP")
+                     and os.environ.get("PHONEUSE_SANDBOX_FILE"), "Requires an explicitly selected physical device/app/file")
 class DeviceMountIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_rsd_mount_read_and_unmount(self):
         from devicehubd.transports import make_tunnel
-        tunnel = make_tunnel("usb", os.environ["DEVICEHUB_SANDBOX_DEVICE"])
+        tunnel = make_tunnel("usb", os.environ["PHONEUSE_SANDBOX_DEVICE"])
         with tempfile.TemporaryDirectory(dir=".build") as root:
             manager = None
             try:
                 rsd = await tunnel.open()
                 manager = SandboxMounts(rsd, Path(root).resolve())
-                volume = await manager.mount(os.environ["DEVICEHUB_SANDBOX_APP"], "Sandbox integration test")
+                volume = await manager.mount(os.environ["PHONEUSE_SANDBOX_APP"], "Sandbox integration test")
                 path = Path(volume["path"])
                 self.assertTrue(await is_mounted(path))
                 children = await asyncio.to_thread(lambda: [p.name for p in path.iterdir()])
                 self.assertIn("Library", children)
-                file = path / os.environ["DEVICEHUB_SANDBOX_FILE"]
+                file = path / os.environ["PHONEUSE_SANDBOX_FILE"]
                 def read():
                     with file.open("rb") as stream:
                         return stream.read(16)

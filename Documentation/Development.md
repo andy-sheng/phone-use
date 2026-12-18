@@ -47,7 +47,7 @@ python3.13 scripts/prepare-android-tools.py --download
 python3.13 scripts/prepare-android-tools.py --archive /path/to/platform-tools_r37.0.1-darwin.zip
 ```
 
-运行时优先使用 PATH、Android SDK 或 Homebrew 中已有的 ADB，找不到时使用 `.build/android/platform-tools/adb`，无需修改 PATH。`DEVICEHUB_ADB=/absolute/path/to/adb` 可显式指定其他工具。
+运行时优先使用 PATH、Android SDK 或 Homebrew 中已有的 ADB，找不到时使用 `.build/android/platform-tools/adb`，无需修改 PATH。`PHONEUSE_ADB=/absolute/path/to/adb` 可显式指定其他工具。
 
 更新资源时，同步更新清单中的版本、哈希、来源和许可证，不要绕过校验。
 
@@ -66,7 +66,7 @@ swift build --product phone-use
 .build/debug/phone-use serve 8765
 ```
 
-MCP 服务的产品名为 `phone-use-mcp`。在 SwiftPM 构建中，它默认在后台启动同一构建目录下的 `phone-use-app`，也可以用 `DEVICEHUB_APP` 指定要启动的 `.app` 或可执行文件。
+MCP 服务的产品名为 `phone-use-mcp`。在 SwiftPM 构建中，它默认在后台启动同一构建目录下的 `phone-use-app`，也可以用 `PHONEUSE_APP` 指定要启动的 `.app` 或可执行文件。
 
 ## 测试
 
@@ -98,7 +98,7 @@ Xcode 工程由 `project.yml` 通过 XcodeGen 生成，名称为 `phone-use.xcod
 
 打包前先完成依赖准备。Release 构建在编译前检查 Android 资源，打包阶段只校验、复制已准备的固定版本并签名，不联网下载；缺少已准备的 scrcpy 资源时构建失败。ADB、所需动态库及上游许可证位于 `Contents/Resources/android/platform-tools/`。
 
-如需打包自定义版本的 ADB，可显式设置 `DEVICEHUB_ADB`。此时使用指定工具及其相邻的 `lib64/`、`NOTICE.txt`、`source.properties`，不应用固定版本校验。
+如需打包自定义版本的 ADB，可显式设置 `PHONEUSE_ADB`。此时使用指定工具及其相邻的 `lib64/`、`NOTICE.txt`、`source.properties`，不应用固定版本校验。
 
 ## iPhone 与 iPad 远程前端
 

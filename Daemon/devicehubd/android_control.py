@@ -169,7 +169,7 @@ class AndroidControl:
         self._server, self._popen = server, popen
         self.scid = f"{secrets.randbelow(0x7fffffff) + 1:08x}"
         self.remote = f"/data/local/tmp/devicehub-control-{self.scid}-{secrets.token_hex(8)}.jar"
-        self.marker = "DEVICEHUB_CONTROL_" + secrets.token_hex(16)
+        self.marker = "PHONEUSE_CONTROL_" + secrets.token_hex(16)
         self.forward_port: int | None = None
         self.remote_pid: int | None = None
         self.process = None
@@ -217,7 +217,7 @@ class AndroidControl:
             # Every shell value is generated here from fixed ASCII/alphanumeric data. exec keeps the
             # announced PID; the private environment marker lets cleanup verify ownership first.
             script = (f"echo {self.marker}:$$; "
-                      f"CLASSPATH={self.remote} DEVICEHUB_CONTROL_OWNER={self.marker} "
+                      f"CLASSPATH={self.remote} PHONEUSE_CONTROL_OWNER={self.marker} "
                       f"exec app_process / com.genymobile.scrcpy.Server {SERVER_VERSION} "
                       f"scid={self.scid} " + " ".join(CONTROL_OPTIONS))
             self.process = self._popen([self.adb_path, "-s", self.serial, "shell", script],
@@ -345,7 +345,7 @@ class AndroidControl:
         # Kill only the PID our shell announced that still carries our private marker.
         if self.remote_pid is not None:
             script = (f"case \"$(tr '\\000' '\\n' < /proc/{self.remote_pid}/environ 2>/dev/null)\" in "
-                      f"*DEVICEHUB_CONTROL_OWNER={self.marker}*) kill -9 {self.remote_pid};; esac; "
+                      f"*PHONEUSE_CONTROL_OWNER={self.marker}*) kill -9 {self.remote_pid};; esac; "
                       f"rm -f {self.remote}")
             with contextlib.suppress(RpcError):
                 self._adb("shell", script, timeout=1.5)

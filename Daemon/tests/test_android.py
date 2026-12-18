@@ -44,7 +44,7 @@ blocked no permissions (user in plugdev group; are your udev rules wrong?)
         self.assertEqual(record.state, "disconnected")
 
     def test_explicit_adb_override_does_not_fall_back(self):
-        with patch.dict(os.environ, {"DEVICEHUB_ADB": "/missing/custom-adb"}), patch("devicehubd.android.shutil.which", return_value=None):
+        with patch.dict(os.environ, {"PHONEUSE_ADB": "/missing/custom-adb"}), patch("devicehubd.android.shutil.which", return_value=None):
             self.assertIsNone(find_adb())
 
     def test_adb_override_and_sdk_location(self):
@@ -52,7 +52,7 @@ blocked no permissions (user in plugdev group; are your udev rules wrong?)
             executable = Path(directory) / "adb"
             executable.write_text("#!/bin/sh\n")
             executable.chmod(0o755)
-            with patch.dict(os.environ, {"DEVICEHUB_ADB": str(executable)}):
+            with patch.dict(os.environ, {"PHONEUSE_ADB": str(executable)}):
                 self.assertEqual(find_adb(), str(executable))
             with patch.dict(os.environ, {}, clear=True), patch("devicehubd.android.shutil.which", return_value=None), patch("devicehubd.android.Path.home", return_value=Path(directory)):
                 sdk = Path(directory) / "Library/Android/sdk/platform-tools/adb"
@@ -71,7 +71,7 @@ blocked no permissions (user in plugdev group; are your udev rules wrong?)
                 path.chmod(0o755)
             real_is_file = Path.is_file
             only_fixture = lambda path: str(path).startswith(directory) and real_is_file(path)
-            with patch.dict(os.environ, {"DEVICEHUB_ANDROID_ASSETS": str(Path(directory) / "assets")}, clear=True), \
+            with patch.dict(os.environ, {"PHONEUSE_ANDROID_ASSETS": str(Path(directory) / "assets")}, clear=True), \
                     patch("devicehubd.android.shutil.which", return_value=None), \
                     patch("devicehubd.android.Path.home", return_value=Path(directory)), \
                     patch.object(Path, "is_file", only_fixture):
@@ -98,7 +98,7 @@ blocked no permissions (user in plugdev group; are your udev rules wrong?)
                 self.assertEqual(find_adb(), str(cached))
                 with patch.dict(os.environ, {"ANDROID_HOME": str(root / "sdk")}):
                     self.assertEqual(find_adb(), str(user))
-                with patch.dict(os.environ, {"DEVICEHUB_ANDROID_ASSETS": str(root / "missing-bundle")}):
+                with patch.dict(os.environ, {"PHONEUSE_ANDROID_ASSETS": str(root / "missing-bundle")}):
                     self.assertIsNone(find_adb())
 
 

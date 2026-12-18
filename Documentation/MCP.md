@@ -86,7 +86,7 @@ PhoneUse 右侧“调用记录”页签实时显示 agent 发起的 MCP 工具�
 
 ## 录屏
 
-调用 `start_recording` 后可以继续使用其他工具，完成操作后将返回的 `recording_id` 传给 `stop_recording`。每台设备同时支持一段 MCP 录屏，切换选中设备不会改变这段录屏的目标。录屏可在后台进行，文件保存在运行 PhoneUse 的 Mac 上，默认目录为 `~/Library/Application Support/DeviceHub/Recordings/`。
+调用 `start_recording` 后可以继续使用其他工具，完成操作后将返回的 `recording_id` 传给 `stop_recording`。每台设备同时支持一段 MCP 录屏，切换选中设备不会改变这段录屏的目标。录屏可在后台进行，文件保存在运行 PhoneUse 的 Mac 上，默认目录为 `~/Library/Application Support/PhoneUse/Recordings/`。
 
 iOS 模拟器录制开始时的活动屏幕。iOS 真机按连接能力使用原生录屏、USB 视频或 Mirror 视频。仅有截图的连接和 Android 设备当前不支持 MCP 录屏。
 
@@ -437,7 +437,7 @@ iOS 27+ 需要屏幕流认证，PhoneUse 复用已有屏幕流，不停止其他
 不指定选择器时可向已聚焦输入框发送按键；指定选择器仍受开发签名限制。发送失败不自动重试。
 Android 可用 `describe_ui` 或截图定位，点击使用像素坐标；点中输入框后调用不带选择器的 `type_text`，
 文字经 scrcpy 控制通道写入剪贴板并读回核对，再发送粘贴键（需要 Android 7+）。
-Framework 不依赖 MCP 或第三方工具，PhoneUse 和 Automation 仍保持相互独立。
+Framework 不依赖 MCP 或第三方工具。
 
 ## 参考来源
 
@@ -458,14 +458,14 @@ Framework 不依赖 MCP 或第三方工具，PhoneUse 和 Automation 仍保持�
 已启动模拟器的只读检查：
 
 ```sh
-DEVICEHUB_SIMULATOR_UDID=<UDID> swift test --filter UIAutomationTests.testLiveSimulatorAccessibility
+PHONEUSE_SIMULATOR_UDID=<UDID> swift test --filter UIAutomationTests.testLiveSimulatorAccessibility
 ```
 
 输入检查必须另外显式启用，并先在测试模拟器打开“设置”首页。测试会进入“通用”、返回、
 在搜索框键入 `424242`，再从新的 UI 树确认精确字段值；同时检查原生坐标点击。普通回归不会操作设备：
 
 ```sh
-DEVICEHUB_SIMULATOR_UDID=<UDID> PHONEUSE_LIVE_UI_ACTIONS=1 swift test --filter UIAutomationTests.testLiveSimulatorInteractions
+PHONEUSE_SIMULATOR_UDID=<UDID> PHONEUSE_LIVE_UI_ACTIONS=1 swift test --filter UIAutomationTests.testLiveSimulatorInteractions
 ```
 
 

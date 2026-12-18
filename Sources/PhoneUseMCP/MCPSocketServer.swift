@@ -3,9 +3,9 @@ import Network
 import PhoneUseKit
 
 public enum MCPPaths {
-    /// Where the app serves MCP tool calls to `phone-use-mcp`. `DEVICEHUB_MCP_SOCKET` overrides it.
+    /// Where the app serves MCP tool calls to `phone-use-mcp`. `PHONEUSE_MCP_SOCKET` overrides it.
     public static var socket: String {
-        if let override = ProcessInfo.processInfo.environment["DEVICEHUB_MCP_SOCKET"], !override.isEmpty {
+        if let override = ProcessInfo.processInfo.environment["PHONEUSE_MCP_SOCKET"], !override.isEmpty {
             return override
         }
         return PhoneUseConfiguration.current.supportDirectory.appendingPathComponent("mcp.sock").path

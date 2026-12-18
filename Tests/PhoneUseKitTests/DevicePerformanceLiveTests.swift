@@ -3,7 +3,7 @@ import XCTest
 @testable import PhoneUseKit
 
 /// Samples every ready device through the daemon (or libproc for simulators).
-/// Run with `PHONEUSE_LIVE_PERFORMANCE=1`, and `DEVICEHUB_SOCKET` for a daemon other than the app's.
+/// Run with `PHONEUSE_LIVE_PERFORMANCE=1`, and `PHONEUSE_SOCKET` for a daemon other than the app's.
 final class DevicePerformanceLiveTests: XCTestCase {
     func testSamplesEveryReadyDevice() async throws {
         guard ProcessInfo.processInfo.environment["PHONEUSE_LIVE_PERFORMANCE"] == "1" else {

@@ -80,8 +80,8 @@ final class SimulatorPostureTests: XCTestCase {
 
     /// Opt-in integration check. Changes all three hinge states, then restores the original panel.
     func testBootedDuoSwitchesActiveFramebuffers() async throws {
-        guard let id = ProcessInfo.processInfo.environment["DEVICEHUB_FOLDABLE_SIMULATOR_UDID"] else {
-            throw XCTSkip("Set DEVICEHUB_FOLDABLE_SIMULATOR_UDID to exercise folding")
+        guard let id = ProcessInfo.processInfo.environment["PHONEUSE_FOLDABLE_SIMULATOR_UDID"] else {
+            throw XCTSkip("Set PHONEUSE_FOLDABLE_SIMULATOR_UDID to exercise folding")
         }
         let values = ["udid": "simulator:\(id)", "platform": "ios", "connection": "simulator",
                       "name": "Duo", "productType": "iPhone Duo", "state": "ready", "session": "closed"]

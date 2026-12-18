@@ -99,7 +99,7 @@ class ProtocolTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "server"
             path.write_bytes(b"trusted server fixture")
-            with patch.dict(os.environ, {"DEVICEHUB_SCRCPY_SERVER": str(path)}):
+            with patch.dict(os.environ, {"PHONEUSE_SCRCPY_SERVER": str(path)}):
                 with self.assertRaisesRegex(RpcError, "SHA-256"):
                     video.server_path()
                 with patch.object(video, "SERVER_SHA256", hashlib.sha256(path.read_bytes()).hexdigest()):
@@ -109,9 +109,9 @@ class ProtocolTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / video.SERVER_FILENAME
             path.write_bytes(b"bundled server fixture")
-            with patch.dict(os.environ, {"DEVICEHUB_ANDROID_ASSETS": directory}), \
+            with patch.dict(os.environ, {"PHONEUSE_ANDROID_ASSETS": directory}), \
                     patch.object(video, "SERVER_SHA256", hashlib.sha256(path.read_bytes()).hexdigest()):
-                os.environ.pop("DEVICEHUB_SCRCPY_SERVER", None)
+                os.environ.pop("PHONEUSE_SCRCPY_SERVER", None)
                 self.assertEqual(video.server_path(), path)
 
     def test_pinned_server_matches_asset_manifest(self):
@@ -195,7 +195,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(("forward", "tcp:0", f"localabstract:scrcpy_{scid}"), calls)
         self.assertIn(("forward", "--remove", "tcp:12345"), calls)
         cleanup = next(args[1] for args in calls if args[0] == "shell" and "kill -9" in args[1])
-        self.assertIn(f"DEVICEHUB_VIDEO_OWNER={session.marker}", cleanup)
+        self.assertIn(f"PHONEUSE_VIDEO_OWNER={session.marker}", cleanup)
         self.assertIn("/proc/123/environ", cleanup)
         self.assertIn("kill -9 123", cleanup)
         self.assertIn(f"rm -f {remote}", cleanup)

@@ -6,7 +6,7 @@
 #
 # The runtime (python-build-standalone + Daemon/requirements.txt + any extra requirement files an
 # app needs in the same interpreter) is staged and signed once per Python build, requirements and
-# identity in $DEVICEHUB_BUILD_CACHE, so repeated builds only sync files. PYTHON_URL overrides the
+# identity in $PHONEUSE_BUILD_CACHE, so repeated builds only sync files. PYTHON_URL overrides the
 # default latest Python 3.13 build.
 set -euo pipefail
 ROOT=${0:A:h:h}
@@ -17,7 +17,7 @@ REQUIREMENTS=("$ROOT/Daemon/requirements.txt" "${EXTRA_REQUIREMENTS[@]}")
 PIP_REQUIREMENTS=()
 for requirement in "${REQUIREMENTS[@]}"; do PIP_REQUIREMENTS+=(-r "$requirement"); done
 RESOURCES=$APP/Contents/Resources
-CACHE=${DEVICEHUB_BUILD_CACHE:-$ROOT/.build/runtime-cache}
+CACHE=${PHONEUSE_BUILD_CACHE:-$ROOT/.build/runtime-cache}
 mkdir -p "$CACHE" "$RESOURCES"
 
 # The first resolved build is pinned in the cache so later builds stay reproducible; delete

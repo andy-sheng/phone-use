@@ -116,10 +116,10 @@ targets:
       configs:
         # Debug runs the daemon from the checkout's .venv-daemon (scripts/setup-dev.sh).
         Debug:
-          DEVICEHUB_EMBED_DAEMON: NO
+          PHONEUSE_EMBED_DAEMON: NO
           CODE_SIGN_ENTITLEMENTS: Support/DeviceHub-Debug.entitlements
         Release:
-          DEVICEHUB_EMBED_DAEMON: YES
+          PHONEUSE_EMBED_DAEMON: YES
     postCompileScripts:
       - name: Embed Daemon Runtime
         basedOnDependencyAnalysis: false
@@ -127,7 +127,7 @@ targets:
           - "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/daemon"
           - "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/python"
         script: |
-          [[ "${DEVICEHUB_EMBED_DAEMON}" == "YES" ]] || exit 0
+          [[ "${PHONEUSE_EMBED_DAEMON}" == "YES" ]] || exit 0
           set -e
           dest="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/chrome-mcp"
           "${SRCROOT}/.venv-daemon/bin/python" "${SRCROOT}/scripts/prepare-chrome-mcp.py" --bundle-dir "$dest"
