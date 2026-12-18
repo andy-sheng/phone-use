@@ -41,6 +41,13 @@ targets:
         buildPhase: resources
       - path: Sources/PhoneUseApp/Resources/phoneuse_chrome_mcp.py
         buildPhase: resources
+      # LGPL v3 adds permissions on top of GPL v3, so binaries ship both texts.
+      - path: COPYING
+        type: file
+        buildPhase: resources
+      - path: COPYING.LESSER
+        type: file
+        buildPhase: resources
       # Icon Composer document; Xcode compiles it into Assets.car plus an .icns for macOS 15.
       - path: Support/AppIcon.icon
         type: file
@@ -79,6 +86,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.developer-tools
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSHumanReadableCopyright: Copyright © 2026 andysheng. Licensed under LGPL-3.0-or-later.
         SUFeedURL: $(SPARKLE_FEED_URL)
         SUPublicEDKey: $(SPARKLE_PUBLIC_KEY)
         SUVerifyUpdateBeforeExtraction: true
@@ -170,6 +178,12 @@ targets:
       - path: Sources/PhoneUseUI/Resources/AgentMarks.xcassets
         buildPhase: resources
       - path: Support/AppIcon.icon
+        type: file
+        buildPhase: resources
+      - path: COPYING
+        type: file
+        buildPhase: resources
+      - path: COPYING.LESSER
         type: file
         buildPhase: resources
     dependencies:

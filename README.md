@@ -165,3 +165,11 @@ scripts/build-app.sh                     # 打包到 dist/PhoneUse.app
 - [Automation](https://github.com/andy-sheng/Automation)：插件与任务宿主，原 DeviceHub 中的插件功能已迁移到这里。
 
 PhoneUse 由 DeviceHub 改名而来，数据目录 `~/Library/Application Support/DeviceHub` 与 `DEVICEHUB_*` 环境变量保持不变，见 [改名兼容](Documentation/UserGuide.md#改名兼容)。
+
+## 许可证
+
+Copyright © 2026 andysheng
+
+PhoneUse 以 [GNU LGPL v3.0 或更高版本](COPYING.LESSER) 发布。LGPL v3 是在 [GNU GPL v3](COPYING) 之上附加的许可，两份文本合起来才是完整条款。
+
+设备守护进程 `Daemon/devicehubd` 使用了以 GPL-3.0-or-later 发布的 [pymobiledevice3](https://github.com/doronz88/pymobiledevice3)，分发守护进程连同其依赖时整体适用 GPL v3。应用包中的其他第三方组件（Sparkle、Node.js、Android Platform-Tools、scrcpy server 等）保留各自的许可证，许可证文件随应用一起分发。

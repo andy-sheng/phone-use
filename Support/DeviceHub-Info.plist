@@ -33,6 +33,8 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>PhoneUse mirrors USB-connected iPhone screens through the system screen capture device.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © 2026 andysheng. Licensed under LGPL-3.0-or-later.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>PhoneUse discovers and pairs iPhone and iPad devices on your local network, and serves the PhoneUse app on your paired iPhone.</string>
 	<key>SUAllowsAutomaticUpdates</key>
