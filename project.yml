@@ -172,7 +172,7 @@ targets:
     platform: iOS
     deploymentTarget: "18.0"
     sources:
-      - path: Sources/PhoneUseMobile
+      - path: Mobile/iOS
       - path: Sources/PhoneUseUI/Resources/PlatformIcons.xcassets
         buildPhase: resources
       - path: Sources/PhoneUseUI/Resources/AgentMarks.xcassets
@@ -190,7 +190,7 @@ targets:
       - package: PhoneUsePackage
         product: PhoneUseRemote
     info:
-      path: Support/PhoneUseMobile-Info.plist
+      path: Mobile/iOS/Info.plist
       properties:
         CFBundleName: PhoneUse
         CFBundleDisplayName: PhoneUse

@@ -182,6 +182,15 @@ PhoneUse for iPhone 和 iPad（Xcode scheme `phone-use-ios`）在 iPhone 或 iPa
 - 监听端口默认自动选择并沿用，也可以在同一设置页固定为 1024–65535 之间的端口，便于在防火墙或路由器上放行。改端口后，同一局域网内的 iPhone 会自动找到新端口；只通过 VPN 连接的 iPhone 需要先在局域网连接一次，或用新地址重新配对。
 - 远程访问开启期间，关闭最后一个窗口不会退出 Mac 应用。
 
+### Android 手机
+
+Android 版（`Mobile/Android`，Android 10 及以上）使用同一个远程访问开关和配对码，构建方法见 [开发指南](Development.md#android-远程前端)。全屏与悬浮球、小窗、舞台（主次 / 等尺寸）、录屏（多台设备同框录制）、画中画和传输统计都与 iPhone 版相同。不同之处：
+
+- 只通过局域网或 VPN 地址连接，暂不支持 USB 数据线。附近的 Mac 通过局域网自动发现；找不到时用「输入 IP 地址配对…」。
+- 截图和录屏存入相册（`Pictures/PhoneUse`、`Movies/PhoneUse`）。
+- 系统返回键依次收起键盘、关闭菜单，再把设备缩小为小窗回到设备列表。
+- Mac 列出的这台手机标为「此手机」，可以查看画面，但不能在这里操控它自己。
+
 协议、配对和视频细节见 [iPhone 远程访问](RemoteAccess.md)。
 
 ## 连接 AI 助手（MCP）

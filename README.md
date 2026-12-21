@@ -150,7 +150,7 @@ scripts/build-app.sh                     # 打包到 dist/PhoneUse.app
 | `Sources/PhoneUseKit`、`Sources/PhoneUseUI`、`Sources/PhoneUseRemote` | 设备 framework：连接、输入、屏幕流、共享界面和远程协议 |
 | `Daemon/devicehubd` | Python 设备守护进程 |
 | `Sources/PhoneUseApp` | macOS 应用 |
-| `Sources/PhoneUseMobile` | iPhone / iPad 远程前端 |
+| `Mobile/iOS`、`Mobile/Android` | iPhone / iPad 与 Android 远程前端 |
 | `Sources/PhoneUseCLI` | `phone-use` 命令行 |
 | `Sources/PhoneUseMCP`、`Sources/PhoneUseMCPServer` | MCP 工具与 `phone-use-mcp` 服务 |
 

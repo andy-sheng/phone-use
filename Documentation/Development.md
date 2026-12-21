@@ -102,7 +102,9 @@ Xcode 工程由 `project.yml` 通过 XcodeGen 生成，名称为 `phone-use.xcod
 
 ## iPhone 与 iPad 远程前端
 
-远程前端的源码在 `Sources/PhoneUseMobile`，只依赖 `PhoneUseRemote`，Xcode scheme 为 `phone-use-ios`：
+远程前端都在 `Mobile/` 下：`Mobile/iOS` 是 iPhone 与 iPad 版，`Mobile/Android` 是 Android 版（见下一节）。
+
+iPhone 与 iPad 版只依赖 `PhoneUseRemote`，Xcode scheme 为 `phone-use-ios`：
 
 ```sh
 xcodegen generate
@@ -111,6 +113,42 @@ xcodebuild -project phone-use.xcodeproj -scheme phone-use-ios \
 ```
 
 安装到 iPhone 或 iPad：在 Xcode 中打开工程，为 `phone-use-ios` target 选择开发团队后运行。协议和实现见 [iPhone 远程访问](RemoteAccess.md)。
+
+## Android 远程前端
+
+`Mobile/Android` 是同一远程前端的 Android 版本（Jetpack Compose），独立的 Gradle 工程：
+
+| 模块 | 职责 |
+| --- | --- |
+| `remote` | 纯 Kotlin/JVM 的远程协议客户端：帧格式、消息编解码、配对与 TLS-PSK（Bouncy Castle），对应 `PhoneUseRemote` 的客户端部分 |
+| `app` | 应用 `cn.andysheng.phoneuse.mobile`：局域网发现（NSD）、Keystore 保存配对密钥、MediaCodec 解码画面与声音、Compose 界面 |
+| `interop` | Swift 测试服务端，直接编译 `Sources/PhoneUseRemote`，用 Mac 端真实代码验证 Android 客户端 |
+
+需要 JDK 17 和 Android SDK（platform 36）。SDK 不在默认位置时设置 `ANDROID_HOME`，或在 `Mobile/Android/local.properties` 写入 `sdk.dir`。构建输出放在 `.build/android-client/`。
+
+```sh
+cd Mobile/Android
+./gradlew :remote:test                       # 协议单元测试与 Swift 编码向量比对
+./gradlew :app:assembleDebug                 # .build/android-client/app/outputs/apk/debug/
+./gradlew :app:assembleRelease :app:lintDebug
+```
+
+与 Mac 端真实协议代码的互通测试（配对、错误配对码、换密钥、多地址竞速、全部会话消息）：
+
+```sh
+Mobile/Android/interop/run.sh test      # 启动测试服务端并运行 RemoteInteropTest
+Mobile/Android/interop/run.sh vectors   # PhoneUseRemote 的编码变化后，重新生成 Swift 编码向量
+```
+
+在模拟器或手机上试用应用时，可以让测试服务端推送一段 H.264 画面，再在应用中用“输入 IP 地址配对…”连接（Android 模拟器访问本机用 `10.0.2.2`），端口和配对码写在 `.build/android-client/interop/window.txt`：
+
+```sh
+ffmpeg -f lavfi -i testsrc2=size=540x1168:rate=30 -t 12 -c:v libx264 -profile:v baseline \
+  -pix_fmt yuv420p -g 30 -bf 0 -x264-params repeat-headers=1:slices=1 -f h264 .build/clip.h264
+INTEROP_VIDEO=$PWD/.build/clip.h264 INTEROP_VIDEO_SIZE=540x1168 Mobile/Android/interop/run.sh serve
+```
+
+Android 版只通过局域网（或 VPN 地址）连接，暂不支持 iPhone 版的 USB 连接；其余功能与 iPhone 版一致。录屏在 `app` 的 `media/` 下：单台设备直接封装收到的 H.264，多台设备由 OpenGL 合成后重新编码。
 
 ## 发布
 

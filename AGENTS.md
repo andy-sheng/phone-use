@@ -25,7 +25,8 @@
 | `Sources/PhoneUseUI/` | framework | 共享设备界面：设备列表、预览、输入、配对、`DeviceWorkspace`、守护进程启动 |
 | `Daemon/devicehubd/` | framework | Python 设备发现、连接、worker 与 Android 视频生命周期 |
 | `Sources/PhoneUseApp/` | phone-use | 应用、设备设置面板、MCP 宿主、iPhone 远程访问与自动更新 |
-| `Sources/PhoneUseMobile/` | phone-use | iOS 远程前端（`phone-use-ios`），只依赖 `PhoneUseRemote` |
+| `Mobile/iOS/` | phone-use | iOS 远程前端（`phone-use-ios`），只依赖 `PhoneUseRemote` |
+| `Mobile/Android/` | phone-use | Android 远程前端（Jetpack Compose）；`remote` 模块是 `PhoneUseRemote` 客户端协议的 Kotlin 实现，`interop` 用 Mac 端源码做互通测试 |
 | `Sources/PhoneUseCLI/` | phone-use | `phone-use` CLI |
 | `Sources/PhoneUseMCP/`、`Sources/PhoneUseMCPServer/` | phone-use | MCP 工具与 `phone-use-mcp` 服务 |
 | `Tests/`、`Daemon/tests/` | 各层 | Swift / Python 回归测试与必要的测试素材 |
@@ -73,7 +74,14 @@ swift test
 
 # Python 守护进程测试。
 PYTHONPATH=Daemon .venv-daemon/bin/python -m unittest discover -s Daemon/tests -v
+
+# Android 远程前端（JDK 17、Android SDK），以及与 PhoneUseRemote 源码的互通测试。
+(cd Mobile/Android && ./gradlew :remote:test :app:assembleDebug)
+Mobile/Android/interop/run.sh test
 ```
+
+- 修改 `PhoneUseRemote` 的消息、编码或握手时，同步更新 `Mobile/Android/remote`，用 `Mobile/Android/interop/run.sh vectors`
+  重新生成编码向量，并运行上面的 Android 检查。
 
 - 沙箱内运行 Swift 时，按需使用 `CLANG_MODULE_CACHE_PATH="$PWD/.build/clang-module-cache"`、
   `SWIFTPM_MODULECACHE_OVERRIDE="$PWD/.build/swift-module-cache"`，以及 SwiftPM 的

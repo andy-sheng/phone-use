@@ -20,6 +20,11 @@ xcuserdata/
 *.app/
 *.dhplugin
 
+# Android client: Gradle's own caches and the local SDK path. Its build outputs go under .build/.
+/Mobile/Android/.gradle/
+/Mobile/Android/.kotlin/
+/Mobile/Android/local.properties
+
 # Generated from project.yml by `xcodegen generate`.
 /phone-use.xcodeproj/
 

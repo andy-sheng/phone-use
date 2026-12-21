@@ -1,11 +1,16 @@
 # iPhone and iPad remote access
 
-PhoneUse for iPhone and iPad (`Sources/PhoneUseMobile`, Xcode target `phone-use-ios`) is a
+PhoneUse for iPhone and iPad (`Mobile/iOS`, Xcode target `phone-use-ios`) is a
 remote front end. It shows and controls the devices attached to a Mac running PhoneUse, over
 the network or a USB cable. All
 device work stays on the Mac: the iPhone or iPad cannot run the daemon, ADB, usbmuxd or
 CoreMediaIO. The app depends only on the `PhoneUseRemote` protocol library. Below, “the
 iPhone” stands for either; [iPad](#ipad) covers what differs there.
+
+The Android front end (`Mobile/Android`) speaks the same protocol as a network-only client: its
+`remote` module re-implements the client side of `PhoneUseRemote` in Kotlin (TLS-PSK through
+Bouncy Castle, since Android's TLS stack lacks PSK cipher suites), and `Mobile/Android/interop` checks
+it against a server built from `Sources/PhoneUseRemote`. It has no USB path.
 
 | Piece | Layer | Role |
 | --- | --- | --- |
@@ -13,7 +18,8 @@ iPhone” stands for either; [iPad](#ipad) covers what differs there.
 | `PhoneUseKit` `ScreenFeedCenter` | framework | One shared screen pipeline per device, used by every client |
 | `PhoneUseKit` `RemoteGateway` | framework | Serves authenticated clients from the device hub and screen feeds |
 | `Sources/PhoneUseApp/RemoteAccess*` | phone-use | On/off switch, pairing code, paired iPhones, persistence |
-| `Sources/PhoneUseMobile` | phone-use (iOS) | Mac list, pairing, device list, video, touch and controls |
+| `Mobile/iOS` | phone-use (iOS) | Mac list, pairing, device list, video, touch and controls |
+| `Mobile/Android` | phone-use (Android) | The same front end for Android, with a Kotlin port of the client protocol |
 
 ## Shared screen feeds
 
@@ -325,7 +331,7 @@ physical iPhones do not forward sound.
 
 ### Picture in Picture
 
-`PictureInPicture` (`Sources/PhoneUseMobile`) wraps `AVPictureInPictureController` around
+`PictureInPicture` (`Mobile/iOS`) wraps `AVPictureInPictureController` around
 the same `AVSampleBufferDisplayLayer`, so the floating window shows the stream without a
 second decoder. The app declares the `audio` background mode and uses a mixable `.playback`
 audio session while a screen is open; the stream is silent and other audio keeps playing.

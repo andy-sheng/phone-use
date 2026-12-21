@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Support/AppIcon.icon's phone and floor, scaled into the adaptive icon's safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <group
+        android:pivotX="512"
+        android:pivotY="398"
+        android:scaleX="0.78"
+        android:scaleY="0.78"
+        android:translateY="114">
+        <path
+            android:fillColor="#E9D3A6"
+            android:fillAlpha="0.16"
+            android:pathData="M420,122h184a52,52 0,0 1,52 52v424a52,52 0,0 1,-52 52h-184a52,52 0,0 1,-52 -52v-424a52,52 0,0 1,52 -52Z" />
+        <path
+            android:fillColor="#E9D3A6"
+            android:fillType="evenOdd"
+            android:pathData="M420,96h184a78,78 0,0 1,78 78v424a78,78 0,0 1,-78 78h-184a78,78 0,0 1,-78 -78v-424a78,78 0,0 1,78 -78ZM420,122h184a52,52 0,0 1,52 52v424a52,52 0,0 1,-52 52h-184a52,52 0,0 1,-52 -52v-424a52,52 0,0 1,52 -52Z" />
+        <path
+            android:fillColor="#E9D3A6"
+            android:pathData="M479,146h66a13,13 0,0 1,0 26h-66a13,13 0,0 1,0 -26Z" />
+        <path
+            android:fillColor="#E9D3A6"
+            android:fillAlpha="0.55"
+            android:pathData="M153,695h718a3,3 0,0 1,0 6h-718a3,3 0,0 1,0 -6Z" />
+    </group>
+</vector>
