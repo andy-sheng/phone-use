@@ -417,7 +417,7 @@ final class MCPAccessibilityTests: XCTestCase {
         XCTAssertTrue(simCaps.contains("run_accessibility_regression"))
         XCTAssertFalse(simCaps.contains("navigate_accessibility"))
         XCTAssertFalse(androidCaps.contains("voiceover_accessibility"))
-        XCTAssertFalse(androidCaps.contains("run_accessibility_regression"))
+        XCTAssertTrue(androidCaps.contains("run_accessibility_regression"), "Android regression uses its adb settings")
 
         // Simulator regression defaults run_audit=false and succeeds with screenshots + restore.
         let reg = try await call("run_accessibility_regression", [

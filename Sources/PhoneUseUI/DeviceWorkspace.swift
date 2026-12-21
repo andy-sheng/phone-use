@@ -813,10 +813,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                 .disabled(!device.isReady || !allowsInput || isManagingSelection)
                 Divider()
                 if device.isAndroid {
-                    if let browseSandbox {
-                        Button("应用沙箱…", systemImage: "folder") { browseSandbox(device) }
-                            .disabled(!device.isReady)
-                    }
+                    androidMenu(device)
                     launchMenuItem
                     Divider()
                     Button("重新连接画面") { Task { await screen.reconnect() } }
@@ -884,6 +881,25 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             Divider()
             previewMenuItem(device)
         }
+    }
+
+    /// The counterparts of the simulator and Xcode device actions, through adb.
+    @ViewBuilder
+    private func androidMenu(_ device: DeviceSummary) -> some View {
+        let actions = AndroidDeviceManagement.availableActions(for: device)
+        if actions.contains(.shutDown) { managementItem(.shutDown, device: device) }
+        if actions.contains(.restart) { managementItem(.restart, device: device, prompts: true) }
+        if !actions.isEmpty { Divider() }
+        if actions.contains(.showInFinder) { managementItem(.showInFinder, device: device) }
+        if let browseSandbox {
+            Button("应用沙箱…", systemImage: "folder") { browseSandbox(device) }
+                .disabled(!device.isReady)
+        }
+        if actions.contains(.collectBugReport) {
+            Divider()
+            managementItem(.collectBugReport, device: device, ellipsis: true)
+        }
+        Divider()
     }
 
     @ViewBuilder
@@ -995,15 +1011,20 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             }
             do {
                 switch request.action {
-                case .shutDown: try await SimulatorLifecycle.shutDown(device)
+                case .shutDown:
+                    if device.isAndroid { try await AndroidDeviceManagement.shutDown(device) }
+                    else { try await SimulatorLifecycle.shutDown(device) }
                 case .restart:
-                    if device.isSimulator { try await SimulatorLifecycle.restart(device) }
+                    if device.isAndroid { try await AndroidDeviceManagement.restart(device) }
+                    else if device.isSimulator { try await SimulatorLifecycle.restart(device) }
                     else { try await IOSDeviceManagement.restart(device) }
                 case .showInFinder:
                     let folder: URL
                     if device.isHibernated {
                         guard let snapshot = SimulatorSnapshots.snapshot(for: device) else { throw DeviceHubError.deviceNotFound(device.udid) }
                         folder = snapshot.directory
+                    } else if device.isAndroid {
+                        folder = try await AndroidDeviceManagement.directory(for: device)
                     } else {
                         folder = try await device.isSimulator ? SimulatorLifecycle.directory(for: device)
                             : IOSDeviceManagement.directory(for: device)
@@ -1045,6 +1066,16 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                     if await panel.begin() == .OK, let folder = panel.url {
                         try await IOSDeviceManagement.collectSysdiagnose(device, in: folder)
                         NSWorkspace.shared.open(folder)
+                    }
+                case .collectBugReport:
+                    let panel = NSOpenPanel()
+                    panel.title = "选择 bugreport 保存目录"
+                    panel.canChooseDirectories = true
+                    panel.canChooseFiles = false
+                    panel.canCreateDirectories = true
+                    if await panel.begin() == .OK, let folder = panel.url {
+                        let report = try await AndroidDeviceManagement.collectBugReport(device, in: folder)
+                        NSWorkspace.shared.activateFileViewerSelecting([report])
                     }
                 case .carPlay:
                     guard let carPlayURL else { throw DeviceHubError.capabilityUnavailable("CarPlay Simulator") }
@@ -1092,14 +1123,12 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                 ControlBarButton("保存截图到桌面 (⌘S)", systemImage: "camera.viewfinder") { screen.saveScreenshot() }
                     .keyboardShortcut("s", modifiers: .command)
                     .disabled(liveStream == nil || screen.isChangingGeometry)
-                if !isAndroid {
-                    ControlBarButton(recordingHelp, systemImage: screen.isRecording ? "stop.circle.fill" : "record.circle") {
-                        screen.toggleRecording()
-                    }
-                    .foregroundStyle(screen.isRecording ? Color.red : Color.primary)
-                    .keyboardShortcut("r", modifiers: [.command, .shift])
-                    .disabled(screen.isChangingGeometry || (!screen.isRecording && (liveStream == nil || !screen.canRecord)))
+                ControlBarButton(recordingHelp, systemImage: screen.isRecording ? "stop.circle.fill" : "record.circle") {
+                    screen.toggleRecording()
                 }
+                .foregroundStyle(screen.isRecording ? Color.red : Color.primary)
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(screen.isChangingGeometry || (!screen.isRecording && (liveStream == nil || !screen.canRecord)))
             }
             .padding(4)
             .glassCapsule()

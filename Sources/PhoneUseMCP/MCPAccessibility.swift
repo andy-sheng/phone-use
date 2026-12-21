@@ -630,17 +630,20 @@ enum MCPAccessibilityCommand {
 
     private func executeRegression(selected: DeviceSummary, request: RegressionRequest,
                                    access: MCPDeviceAccess) async throws -> [String: Any] {
-        try requireAppleDevice(selected)
+        guard !selected.isHibernated else {
+            throw ToolFailure(message: "Start the hibernated simulator before running accessibility regression.")
+        }
         guard await access.lockStatus(selected).state != .locked else {
             throw ToolFailure(message: "Unlock the device and open the screen before running accessibility regression.")
         }
         guard let settings = await access.settings(selected) else {
-            throw DeviceHubError.capabilityUnavailable("Apple device settings")
+            throw DeviceHubError.capabilityUnavailable("Device settings")
         }
-        let isPhysical = !selected.isSimulator
+        // The native audit exists only on physical iPhones and iPads; elsewhere the matrix compares screenshots.
+        let isPhysical = !selected.isSimulator && !selected.isAndroid
         let effectiveRunAudit = request.runAudit ?? isPhysical
         if effectiveRunAudit && !isPhysical {
-            throw ToolFailure(message: "Native audit_accessibility checks in run_accessibility_regression require a physical iPhone or iPad. Set run_audit=false on iOS simulators.")
+            throw ToolFailure(message: "Native audit_accessibility checks in run_accessibility_regression require a physical iPhone or iPad. Set run_audit=false on iOS simulators and Android.")
         }
         let auditChecks = request.checks ?? Self.defaultRegressionChecks
 

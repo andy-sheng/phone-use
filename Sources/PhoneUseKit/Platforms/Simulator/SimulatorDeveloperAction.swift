@@ -1,6 +1,7 @@
 import Foundation
 
-/// Developer tools that act on one running iOS simulator.
+/// Developer tools that act on one running iOS simulator, or an Android device or emulator
+/// (status bar and URLs only).
 public enum SimulatorDeveloperAction: Sendable {
     case screenshotStatusBar
     case clearStatusBar
@@ -33,6 +34,7 @@ public enum SimulatorDeveloperAction: Sendable {
 
     public func run(on device: DeviceSummary) async throws {
         try validate()
+        if device.isAndroid { return try await AndroidSettings(device: device).run(self) }
         if device.isSimulator && !device.isReady { throw DeviceHubError.deviceNotReady("Start the simulator first.") }
         let (id, developer) = try SimulatorLifecycle.target(device)
         let arguments: [String]

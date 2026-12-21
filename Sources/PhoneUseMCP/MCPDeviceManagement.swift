@@ -11,18 +11,18 @@ enum MCPManagement: String, CaseIterable {
 
     var description: String {
         switch self {
-        case .available: "List management tools available for the specified Apple device in its current state."
+        case .available: "List management tools available for the specified device in its current state."
         case .start: "Boot a shut down iOS simulator and wait for boot to complete. For a hibernated simulator (connection: snapshot), create a simulator from its snapshot, restore its apps and data, and boot it. Returns the device identifier to use next; a resumed simulator has a new simulator: identifier."
         case .hibernate: "Save the apps installed on a simulator, with their sandbox and app group data, as a snapshot, then delete the simulator to free disk space. System settings, keychain items, photos and other system data are not kept: resuming creates a fresh simulator and installs the apps again. Shuts it down first and ends its preview and recordings. It reappears in list_devices with connection: snapshot; start_simulator resumes it. A simulator resumed from a snapshot updates that snapshot. Optional name names the snapshot."
         case .deleteSnapshot: "Permanently delete the explicitly identified hibernated simulator's snapshot (connection: snapshot) from this Mac."
-        case .shutdown: "Shut down a booted simulator. Ends its preview and active recordings."
-        case .restart: "Restart a booted simulator or supported iPhone/iPad. Ends its preview and active recordings."
+        case .shutdown: "Shut down a booted simulator or a running Android emulator. Ends its preview and active recordings."
+        case .restart: "Restart a booted simulator, supported iPhone/iPad, or Android device or emulator. Ends its preview and active recordings."
         case .rename: "Rename the selected simulator, hibernated simulator or supported iPhone/iPad."
         case .erase: "Erase all apps, content and settings on the explicitly identified simulator."
         case .remove: "Permanently delete the explicitly identified simulator and its data from this Mac."
-        case .finder: "Open the selected Apple device's directory, or a hibernated simulator's snapshot folder, in Finder on the host Mac and return its local path."
+        case .finder: "Open the selected Apple device's directory, an Android emulator's AVD folder, or a hibernated simulator's snapshot folder, in Finder on the host Mac and return its local path."
         case .unpair: "Remove the specified iPhone/iPad's Xcode pairing with this Mac."
-        case .sysdiagnose: "Collect sysdiagnose from a supported iPhone/iPad into an existing absolute directory on the Mac. May take several minutes."
+        case .sysdiagnose: "Collect sysdiagnose from a supported iPhone/iPad, or an adb bug report zip from an Android 7+ device or emulator, into an existing absolute directory on the Mac. May take several minutes."
         case .carPlay: "Open the installed CarPlay Simulator on the Mac for a ready USB-connected iPhone."
         }
     }
@@ -46,7 +46,11 @@ enum MCPManagement: String, CaseIterable {
             }
             return operations
         }
-        guard !device.isAndroid else { return [] }
+        if device.isAndroid {
+            let mapping: [AndroidDeviceManagement.Action: Self] = [.restart: .restart, .shutDown: .shutdown,
+                                                                   .showInFinder: .finder, .collectBugReport: .sysdiagnose]
+            return Set(AndroidDeviceManagement.availableActions(for: device).compactMap { mapping[$0] })
+        }
         let actions = await IOSDeviceManagement.availableActions(for: device)
         let mapping: [IOSDeviceManagement.Action: Self] = [.rename: .rename, .restart: .restart, .unpair: .unpair,
                                                              .collectSysdiagnose: .sysdiagnose, .showInFinder: .finder]
@@ -79,9 +83,12 @@ enum MCPManagement: String, CaseIterable {
         if device.isHibernated { return try await executeSnapshot(device, name: name, output: output) }
         switch self {
         case .start: try await SimulatorLifecycle.start(device)
-        case .shutdown: try await SimulatorLifecycle.shutDown(device)
+        case .shutdown:
+            if device.isAndroid { try await AndroidDeviceManagement.shutDown(device) }
+            else { try await SimulatorLifecycle.shutDown(device) }
         case .restart:
-            if device.isSimulator { try await SimulatorLifecycle.restart(device) }
+            if device.isAndroid { try await AndroidDeviceManagement.restart(device) }
+            else if device.isSimulator { try await SimulatorLifecycle.restart(device) }
             else { try await IOSDeviceManagement.restart(device) }
         case .rename:
             guard let name else { throw ToolFailure(message: "Missing name.") }
@@ -100,7 +107,8 @@ enum MCPManagement: String, CaseIterable {
         case .deleteSnapshot: break
         case .unpair: try await IOSDeviceManagement.unpairFromXcode(device)
         case .finder:
-            let url = try await device.isSimulator ? SimulatorLifecycle.directory(for: device) : IOSDeviceManagement.directory(for: device)
+            let url = try await device.isAndroid ? AndroidDeviceManagement.directory(for: device)
+                : device.isSimulator ? SimulatorLifecycle.directory(for: device) : IOSDeviceManagement.directory(for: device)
             guard NSWorkspace.shared.open(url) else { throw ToolFailure(message: "Finder could not open \(url.path).") }
             output["local_path"] = url.path
         case .sysdiagnose:
@@ -108,7 +116,11 @@ enum MCPManagement: String, CaseIterable {
             guard let directory, FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue else {
                 throw ToolFailure(message: "Choose an existing destination directory on the Mac.")
             }
-            try await IOSDeviceManagement.collectSysdiagnose(device, in: directory)
+            if device.isAndroid {
+                output["local_path"] = try await AndroidDeviceManagement.collectBugReport(device, in: directory).path
+            } else {
+                try await IOSDeviceManagement.collectSysdiagnose(device, in: directory)
+            }
             output["directory"] = directory.path
         case .carPlay:
             guard let url = Self.carPlayURL else { throw ToolFailure(message: "CarPlay Simulator is unavailable.") }

@@ -17,6 +17,10 @@
 
 PhoneUse 优先使用 PATH、Android SDK 或 Homebrew 中已有的 ADB，找不到时使用应用内置的 ADB，也可以用 `PHONEUSE_ADB=/absolute/path/to/adb` 指定。无需安装 Android Studio。
 
+工具栏「更多（…）」菜单提供与 iPhone、模拟器对应的设备操作：「重启…」（`adb reboot`）、「收集 bugreport…」（Android 7 及以上，保存为 zip）；Android 模拟器另有「关机」和「在 Finder 中显示」（打开 AVD 目录）。
+
+「设备设置」通过 ADB 修改设备上的系统设置，断开后仍然保留：深色主题（Appearance）、字体大小（Text Size，默认 1.0 对应 iOS 的默认大小）、移除动画（Reduce Motion）、高对比度文字（Increase Contrast）、色彩校正与灰度（Color Filter）、显示布局边界（Show Borders）。「开发者工具」可进入 9:41 截图状态栏（系统界面演示模式）和打开深链；Android 模拟器还可以模拟位置。
+
 ### iPhone / iPad 无线连接
 
 用数据线连接并在设备上信任这台 Mac 后，设备即可使用。不插线时，从侧栏「+」选择「配对附近设备…」，允许 PhoneUse 访问本地网络，并让设备与 Mac 连接同一 Wi-Fi。首次不插线配对需要 iOS / iPadOS 27 或更新版本：
@@ -92,6 +96,7 @@ phone-use --device "$target" simulator-push com.example.shop notification.apns
 - **点按与手势**：在画面上用鼠标点击、长按和拖动。
 - **键盘输入**：点击设备上的文本框后，可以用 Mac 键盘输入英文字母、数字和美式键盘标点，支持回车、Tab、退格和方向键，按住 Shift 配合方向键可以选择文本。输入中文时，请在设备端切换到拼音输入法。⌘ 快捷键仍由 Mac 处理。支持 Android、iOS 模拟器和各版本 iOS / iPadOS 真机。
 - **旋转**：支持方向控制的 iPhone、iPad、iOS 模拟器和 Android 设备会显示旋转按钮。点按旋转 90°，右键可选择向左或向右旋转；精简窗口中从「设备操作」菜单切换。iOS 真机需要支持该设备方向控制的 Xcode。Android 通过 ADB 临时指定显示方向，退出预览后恢复原有的自动旋转或方向锁定设置。
+- **录屏**：工具栏的录制按钮（⇧⌘R）把画面保存为 MP4 到桌面，适用于 iPhone、iPad、iOS 模拟器和 Android。Android 直接保存 scrcpy 的 H.264 视频，不重新编码；从按下录制时的画面开始，无需等待下一个关键帧。旋转、改变屏幕尺寸或画面重连会结束录制并保留已录部分。仅有截图的连接不支持录屏。
 - **屏幕尺寸**：工具栏的屏幕尺寸按钮可切换常见机型尺寸或输入自定义尺寸，查看界面在其他屏幕上的布局。
   - iOS 模拟器（iOS 27 运行时与 Xcode 27）沿用 Xcode DeviceHub 的 Resize Mode：前台 App 移到可调整尺寸的窗口，单位为 points，App 可能把尺寸限制在自身支持的范围内，期间暂停旋转和折叠。
   - Android 通过 `wm size` 临时改变显示分辨率，单位为像素。
@@ -233,7 +238,7 @@ MCP 使用标准输入输出传输，启动命令为应用包中 MCP 服务的�
 
 ## 模拟位置：地图选点与 GPX
 
-适用于 iPhone、iPad 和 iOS 模拟器，暂不支持 Android。选中设备后打开「设备设置」，在 Location 下拉框中可选设备提供的预设；点击「地图选点与 GPX…」打开地图。
+适用于 iPhone、iPad 和 iOS 模拟器。Android 模拟器可选择预设或在地图上选点（`adb emu geo fix`），不支持 GPX 回放和恢复真实位置；Android 真机不支持。选中设备后打开「设备设置」，在 Location 下拉框中可选设备提供的预设；点击「地图选点与 GPX…」打开地图。
 
 <p align="center">
   <img src="Images/gpx-route.png" width="640" alt="地图选点与 GPX 窗口：西湖边的一条步行轨迹，标出起点、终点和当前位置，左侧显示轨迹长度、时长和播放进度">

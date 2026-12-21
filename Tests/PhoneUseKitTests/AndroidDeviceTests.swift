@@ -183,23 +183,62 @@ final class AndroidDeviceTests: XCTestCase {
         XCTAssertEqual(calls.map { $0.params["owner"] }, ["preview", "preview", "preview", nil, "preview"])
     }
 
-    func testTextIsSentWholeToTheWorkerAndSelectorsNeverReachIt() async throws {
+    func testTextIsSentWholeToTheWorkerAndInvalidTextNeverReachesIt() async throws {
         let backend = FakeAndroidBackend()
         let connection = try makeConnection(backend)
         let pasted = try await connection.typeText("你好 hi\n", target: nil)
         XCTAssertEqual(pasted, .paste)
         let pressed = try await connection.typeText("\n", target: nil)
         XCTAssertEqual(pressed, .keys)
-        for (text, target) in [("hi", try UISelector(id: "name")), ("a\u{0000}", nil)] {
-            do {
-                _ = try await connection.typeText(text, target: target)
-                XCTFail("\(text.debugDescription) must be rejected before reaching the worker")
-            } catch {}
-        }
+        do {
+            _ = try await connection.typeText("a\u{0000}", target: try UISelector(id: "name"))
+            XCTFail("invalid text must be rejected before reaching the worker")
+        } catch {}
         let calls = await backend.calls
         XCTAssertEqual(calls.map(\.action), ["typeText", "typeText"])
         XCTAssertEqual(calls.map { $0.params["text"] }, ["你好 hi\n", "\n"])
         XCTAssertEqual(calls.first?.params["owner"], "preview")
+    }
+
+    /// Selectors resolve against a fresh dump and tap the visible centre of the single match,
+    /// in the same display fractions as a coordinate tap.
+    func testSelectorsTapTheVisibleCentreOfExactlyOneElement() async throws {
+        let tree: [String: Any] = ["coordinateSpace": "display-pixels", "truncated": false, "elements": [
+            ["type": "android.widget.EditText", "id": "com.example:id/name", "label": "Name", "enabled": true, "depth": 0,
+             "frame": ["x": 100, "y": 200, "width": 400, "height": 100]],
+            ["type": "android.widget.Button", "label": "Save", "enabled": true, "depth": 0,
+             "frame": ["x": 0, "y": 1900, "width": 1000, "height": 300]],
+            ["type": "android.widget.Button", "label": "Delete", "enabled": false, "depth": 0,
+             "frame": ["x": 0, "y": 0, "width": 10, "height": 10]],
+            ["type": "android.widget.TextView", "label": "Item", "depth": 1, "frame": ["x": 0, "y": 500, "width": 10, "height": 10]],
+            ["type": "android.widget.TextView", "label": "Item", "depth": 1, "frame": ["x": 0, "y": 600, "width": 10, "height": 10]],
+            ["type": "android.widget.TextView", "label": "Below", "depth": 1, "frame": ["x": 0, "y": 2100, "width": 10, "height": 10]],
+        ]]
+        let backend = FakeAndroidBackend(responses: ["describeUI": try JSONSerialization.data(withJSONObject: tree)])
+        let connection = try AndroidDeviceConnection(display: DisplayInfo(pixelWidth: 1000, pixelHeight: 2000, pointScale: 1),
+                                                     owner: "agent") { action, params in
+            try await backend.request(action: action, params: params)
+        }
+        let delivery = try await connection.typeText("hi", target: try UISelector(id: "com.example:id/name"))
+        XCTAssertEqual(delivery, .paste)
+        try await connection.activate(try UISelector(label: "Save", elementType: "android.widget.Button"))
+        for selector in [try UISelector(label: "Item"), try UISelector(label: "Delete"), try UISelector(label: "Below"),
+                         try UISelector(label: "Missing")] {
+            do {
+                try await connection.activate(selector)
+                XCTFail("\(selector) must not tap")
+            } catch {}
+        }
+        let calls = await backend.calls
+        XCTAssertEqual(calls.map(\.action), ["describeUI", "tap", "typeText", "describeUI", "tap",
+                                              "describeUI", "describeUI", "describeUI", "describeUI"])
+        let taps = calls.filter { $0.action == "tap" }
+        XCTAssertEqual(taps.map { $0.params["x"] }, ["0.3", "0.5"])
+        XCTAssertEqual(taps.map { $0.params["y"] }, ["0.125", "0.975"])
+
+        let truncated = UITree(elements: [], truncated: true, coordinateSpace: "display-pixels")
+        XCTAssertThrowsError(try AndroidDeviceConnection.tapPoint(for: try UISelector(label: "Save"), in: truncated,
+            display: DisplayInfo(pixelWidth: 1000, pixelHeight: 2000, pointScale: 1)))
     }
 
     func testClipboardIsReadThroughTheWorkerUntilTheSessionCloses() async throws {
@@ -316,16 +355,18 @@ private actor FakeAndroidBackend {
     private(set) var calls: [Call] = []
     private let fail: Bool
     private let response: Data
+    private let responses: [String: Data]
 
-    init(fail: Bool = false, response: Data = Data("{}".utf8)) {
+    init(fail: Bool = false, response: Data = Data("{}".utf8), responses: [String: Data] = [:]) {
         self.fail = fail
         self.response = response
+        self.responses = responses
     }
 
     func request(action: String, params: [String: String]) throws -> Data {
         calls.append(Call(action: action, params: params))
         if fail { throw Failure.disconnected }
-        return response
+        return responses[action] ?? response
     }
 }
 

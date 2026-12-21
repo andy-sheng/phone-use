@@ -14,6 +14,8 @@ public struct DeviceSettings: Sendable {
         case deviceServices
         /// `xcrun simctl`, on an Xcode without `devicectl` settings.
         case simctl
+        /// adb shell, for Android devices and emulators.
+        case adb
     }
 
     let backend: any DeviceSettingsBackend
@@ -29,9 +31,11 @@ public struct DeviceSettings: Sendable {
     /// Whether this route can record the screen.
     public var canRecord: Bool { (recordingBackend ?? backend).canRecord }
 
-    /// Picks the route for a device, probing `devicectl` once per device. Nil for Android.
+    /// Picks the route for a device, probing `devicectl` once per device. Android uses adb.
     public static func resolve(for device: DeviceSummary) async -> DeviceSettings? {
-        guard !device.isAndroid else { return nil }
+        if device.isAndroid {
+            return device.isReady && device.stoppedAVDName == nil ? DeviceSettings(backend: AndroidSettings(device: device)) : nil
+        }
         let identifier = device.deviceIdentifier
         if await DeviceCtl.offersDeviceSettings {
             var xcode = DeviceCtlSettings(identifier: identifier)

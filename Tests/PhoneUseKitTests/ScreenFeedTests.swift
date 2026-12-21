@@ -12,20 +12,25 @@ private final class FakeStream: ScreenStream {
     var statusMessage: String? { nil }
     var onFrame: ((Double) -> Void)?
     var onError: ((String) -> Void)?
-    var canRecord: Bool { false }
+    let canRecord: Bool
     var presentsInterfaceOrientation: Bool { false }
     var sendsFramesContinuously: Bool { false }
     private(set) var stopped = false
     private(set) var pixelCopies = 0
     let name: String
 
-    init(_ name: String, kind: ScreenStreamKind = .scrcpy, recoveryPolicy: ScreenStreamRecoveryPolicy = .none) {
+    init(_ name: String, kind: ScreenStreamKind = .scrcpy, recoveryPolicy: ScreenStreamRecoveryPolicy = .none,
+         canRecord: Bool = false) {
         self.name = name
         self.kind = kind
         self.recoveryPolicy = recoveryPolicy
+        self.canRecord = canRecord
     }
 
-    func startRecording(to destination: URL) throws -> any ScreenRecordingSession { throw DeviceHubError.connectionClosed }
+    func startRecording(to destination: URL) throws -> any ScreenRecordingSession {
+        guard canRecord else { throw DeviceHubError.connectionClosed }
+        return try StreamRecording(destination: destination)
+    }
     func start() async throws {}
     func stop() { stopped = true }
     func copyPixelBuffer() -> CVPixelBuffer? { pixelCopies += 1; return nil }
@@ -385,6 +390,50 @@ final class ScreenFeedTests: XCTestCase {
         XCTAssertEqual(changing, [true, false])
         XCTAssertEqual(remote.feed.geometry?.display.pixelWidth, 2400, "landscape swaps the upright size")
         XCTAssertEqual(remote.feed.frameRotation, .landscapeRight)
+    }
+
+    /// Android allows one video stream per device: a headless recording joins the preview's feed
+    /// instead of opening another, and ends when the feed replaces that stream.
+    func testHeadlessRecordingJoinsTheSharedFeedAndEndsWhenItsStreamIsReplaced() async throws {
+        let recorder = recorder
+        let feeds = center { session in
+            session.makeStream = { _ in
+                let stream = FakeStream("s\(recorder.streams.count)", canRecord: true)
+                recorder.streams.append(stream)
+                return stream
+            }
+        }
+        let target = try device()
+        let preview = feeds.acquire(target)
+        try await preview.connect()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let recording = try await FeedRecordingOwner.start(device: target, feeds: feeds, to: url)
+        XCTAssertTrue(recording.isRunning)
+        XCTAssertEqual(log.filter { $0 == "open" }.count, 1)
+        XCTAssertEqual(streams.count, 1, "the recording uses the preview's stream")
+        try await preview.feed.changeGeometry(.rotation(.right))
+        XCTAssertEqual(streams.count, 2)
+        XCTAssertFalse(recording.isRunning)
+        do { _ = try await recording.stop(); XCTFail("a replaced stream must report why the recording ended") }
+        catch { XCTAssertTrue(String(describing: error).contains("restarted")) }
+        preview.release()
+        await settle()
+        XCTAssertNil(feeds.feed(for: target.id), "stopping the recording releases its hold on the feed")
+    }
+
+    func testHeadlessRecordingRefusesAScreenshotFeedAndLetsItGo() async throws {
+        let feeds = center()
+        let target = try device()
+        do {
+            _ = try await FeedRecordingOwner.start(device: target, feeds: feeds, to: FileManager.default.temporaryDirectory
+                .appendingPathComponent("\(UUID()).mp4"))
+            XCTFail("a stream without recording support cannot record")
+        } catch {
+            XCTAssertTrue(String(describing: error).contains("screenshots"))
+        }
+        await settle()
+        XCTAssertNil(feeds.feed(for: target.id))
     }
 
     func testScreenSizeReplacesOnlyTheAndroidStreamAndReachesEveryClient() async throws {

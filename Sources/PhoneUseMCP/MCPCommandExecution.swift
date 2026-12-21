@@ -197,13 +197,16 @@ extension MCPCommand {
         var row = encoded[index].merging(statuses[index].fields(canUnlock: workspace?.unlock != nil)) { _, new in new }
         let source = snapshots.first { $0.resumedDevice?.caseInsensitiveCompare(device.udid) == .orderedSame }
         if let source { row["resumed_from"] = source.deviceID }
-        var capabilities = ["screenshot", "describe_ui", "tap", "long_press", "swipe", "touch_path", "gesture", "button", "launch_app", "install_app"]
+        var capabilities = ["screenshot", "describe_ui", "tap", "long_press", "swipe", "touch_path", "gesture", "button", "launch_app", "install_app",
+                            "start_recording", "element_targeting"]
         if workspace?.unlock != nil { capabilities.append("unlock_device") }
+        if device.isSimulator || device.isAndroid { capabilities += ["set_simulator_status_bar", "open_simulator_url"] }
         if device.isSimulator {
-            capabilities += ["start_recording", "set_simulator_status_bar", "open_simulator_url", "send_simulator_push"]
+            capabilities.append("send_simulator_push")
             if SimulatorSnapshots.isEnabled { capabilities.append("hibernate_simulator") }
         }
-        if !device.isAndroid { capabilities += ["element_targeting", "list_management_actions", "voiceover_accessibility", "run_accessibility_regression"] }
+        capabilities += ["list_management_actions", "run_accessibility_regression"]
+        if !device.isAndroid { capabilities.append("voiceover_accessibility") }
         if !device.isAndroid && !device.isSimulator { capabilities += ["inspect_accessibility", "audit_accessibility", "navigate_accessibility"] }
         capabilities.append("type_text")
         return row.merging(["capabilities": capabilities, "selected": device.udid == selection,
@@ -257,16 +260,19 @@ extension MCPCommand {
             try await access.simulatorDeveloper(command, selected)
             return try mcpObject(["device": selected.udid, "applied": true])
         case .geometry(let change):
-            if case .screenSize = change {
+            switch change {
+            case .screenSize:
                 guard selected.isSimulator || selected.isAndroid else {
                     throw DeviceHubError.capabilityUnavailable("screen resizing on a physical iPhone or iPad")
                 }
-            } else {
-                guard selected.isSimulator else { throw DeviceHubError.capabilityUnavailable("Simulator geometry on this device") }
+            case .posture:
+                guard selected.isSimulator else { throw DeviceHubError.capabilityUnavailable("Folding on this device") }
+            case .rotation: break
             }
             let session = try await access.session(selected.udid)
             switch change {
-            case .rotation where !session.canRotate: throw DeviceHubError.capabilityUnavailable("Rotation on this simulator")
+            case .rotation where !session.canRotate:
+                throw DeviceHubError.capabilityUnavailable("Rotation on this device (physical iPhones and iPads need Xcode to read their orientation)")
             case .posture where !session.canFold: throw DeviceHubError.capabilityUnavailable("Folding on this simulator")
             case .screenSize where !session.canResizeScreen:
                 throw DeviceHubError.capabilityUnavailable("app resizing on this simulator (needs an iOS 27 or later runtime and Xcode 27)")
@@ -289,13 +295,13 @@ extension MCPCommand {
                     output["requested_height"] = size.height
                 }
                 output["resized"] = session.screenSize != nil
-                if selected.isAndroid {
-                    // Android coordinates and screenshots are display pixels.
-                    output["width"] = session.display.pixelWidth.rounded()
-                    output["height"] = session.display.pixelHeight.rounded()
-                    output["unit"] = "pixels"
-                    return try mcpObject(output)
-                }
+            }
+            if selected.isAndroid {
+                // Android coordinates and screenshots are display pixels.
+                output["width"] = session.display.pixelWidth.rounded()
+                output["height"] = session.display.pixelHeight.rounded()
+                output["unit"] = "pixels"
+                return try mcpObject(output)
             }
             output["width"] = session.display.pointWidth.rounded()
             output["height"] = session.display.pointHeight.rounded()
@@ -304,7 +310,6 @@ extension MCPCommand {
         default: break
         }
         if case .startRecording = action {
-            guard !selected.isAndroid else { throw DeviceHubError.capabilityUnavailable("Screen recording on Android") }
             let movie = try await access.recordings.start(device: selected.udid) { url in
                 let session = try await access.session(selected.udid)
                 return try await session.startScreenRecording(to: url)
@@ -388,10 +393,6 @@ extension MCPCommand {
         case .button(let button, _):
             if selected.isAndroid && button == .siri || !selected.isAndroid && (button == .back || button == .appSwitch) {
                 throw ToolFailure(message: "Button \(button.rawValue) is unavailable on \(selected.platform.rawValue). back/recents are Android-only; siri is iOS-only.")
-            }
-        case .activate, .typeText(_, .some(_)):
-            guard !selected.isAndroid else {
-                throw ToolFailure(message: "Element targeting is unavailable on Android. Tap the field with display-pixel coordinates, then call type_text without a selector.")
             }
         default: break
         }

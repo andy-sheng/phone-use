@@ -68,11 +68,12 @@ final class ScreenRecordingTests: XCTestCase {
         return try XCTUnwrap(sample)
     }
 
-    func testUSBFramesProducePlayableMovieAndSinkCanRecordAgain() async throws {
+    func testUSBFramesProducePlayableMoviesAndSinkCanRecordAgain() async throws {
         let sink = ScreenRecordingSink()
         let url = try destination()
         let recording = try sink.start(to: url)
-        XCTAssertThrowsError(try sink.start(to: destination()))
+        // Another client, such as an agent beside the preview, records the same frames.
+        let concurrent = try sink.start(to: destination())
         for _ in 0..<5 {
             sink.append(try frame())
             try await Task.sleep(for: .milliseconds(40))
@@ -80,6 +81,10 @@ final class ScreenRecordingTests: XCTestCase {
         let saved = try await recording.stop()
         XCTAssertEqual(saved, url)
         XCTAssertFalse(recording.isRunning)
+        XCTAssertTrue(concurrent.isRunning)
+        let other = try await concurrent.stop()
+        let otherDuration = try await AVURLAsset(url: other).load(.duration).seconds
+        XCTAssertGreaterThan(otherDuration, 0.1)
         sink.append(try frame()) // A late capture callback cannot append to the finished writer.
         let asset = AVURLAsset(url: saved)
         let duration = try await asset.load(.duration)
@@ -136,6 +141,87 @@ final class ScreenRecordingTests: XCTestCase {
         let image = try await AVAssetImageGenerator(asset: AVURLAsset(url: saved)).image(at: .zero).image
         XCTAssertEqual(image.width, 64)
         XCTAssertEqual(image.height, 96)
+    }
+
+    /// A recording that starts between keyframes opens on the frame shown at that moment: the
+    /// frames since the last keyframe decode it and are edited out of the movie.
+    func testCompressedRecordingStartsMidStreamWithoutWaitingForAKeyframe() async throws {
+        let samples = try await compressedSamples(count: 8)
+        XCTAssertTrue(StreamRecording.isSync(samples[0]))
+        XCTAssertFalse(samples.dropFirst().contains(where: StreamRecording.isSync), "one keyframe, then deltas")
+        let sink = ScreenRecordingSink()
+        for sample in samples.prefix(5) {
+            sink.append(sample)
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        let recording = try sink.start(to: destination())
+        let started = ProcessInfo.processInfo.systemUptime
+        for sample in samples.dropFirst(5) {
+            sink.append(sample)
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        let saved = try await recording.stop()
+        let elapsed = ProcessInfo.processInfo.systemUptime - started
+        let asset = AVURLAsset(url: saved)
+        let duration = try await asset.load(.duration).seconds
+        XCTAssertEqual(duration, elapsed, accuracy: 0.05, "the movie starts when recording started, not at the keyframe")
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
+        let segments = try await track.load(.segments)
+        let segment = try XCTUnwrap(segments.first)
+        XCTAssertGreaterThan(segment.timeMapping.source.start.seconds, 0.1, "preroll frames are edited out")
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let image = try await generator.image(at: .zero).image
+        XCTAssertEqual(image.width, 64)
+        XCTAssertEqual(image.height, 96)
+
+        // A still screen sends no new frames; the frame on screen still makes a movie.
+        let still = try sink.start(to: destination())
+        try await Task.sleep(for: .milliseconds(100))
+        let stillMovie = try await still.stop()
+        let stillDuration = try await AVURLAsset(url: stillMovie).load(.duration).seconds
+        XCTAssertGreaterThan(stillDuration, 0.05)
+
+        sink.reset()
+        let empty = try sink.start(to: destination())
+        do { _ = try await empty.stop(); XCTFail("After a reset, nothing leads up to the next keyframe") }
+        catch { XCTAssertTrue(String(describing: error).contains("No video frames")) }
+    }
+
+    func testPrerollKeepsOnlyCompressedFramesFromTheLastKeyframe() async throws {
+        let samples = try await compressedSamples(count: 4)
+        var preroll = RecordingPreroll()
+        preroll.append(samples[1], at: 0)
+        XCTAssertTrue(preroll.samples.isEmpty, "a delta without its keyframe cannot start a movie")
+        for (index, sample) in samples.enumerated() { preroll.append(sample, at: Double(index)) }
+        XCTAssertEqual(preroll.samples.map(\.uptime), [0, 1, 2, 3])
+        preroll.append(samples[0], at: 4)
+        XCTAssertEqual(preroll.samples.map(\.uptime), [4], "a keyframe starts over")
+        preroll.append(try frame(), at: 5)
+        XCTAssertTrue(preroll.samples.isEmpty, "pixel buffers are never held")
+    }
+
+    /// H.264 samples as a remuxing stream delivers them: one keyframe, then deltas.
+    private func compressedSamples(count: Int) async throws -> [CMSampleBuffer] {
+        let source = try StreamRecording(destination: destination())
+        for _ in 0..<count {
+            source.append(try frame())
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let asset = AVURLAsset(url: try await source.stop())
+        let reader = try AVAssetReader(asset: asset)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let output = AVAssetReaderTrackOutput(track: try XCTUnwrap(tracks.first), outputSettings: nil)
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        var samples: [CMSampleBuffer] = []
+        while let sample = output.copyNextSampleBuffer() {
+            if CMSampleBufferGetNumSamples(sample) > 0 { samples.append(sample) }
+        }
+        XCTAssertEqual(reader.status, .completed)
+        return samples
     }
 
     func testRotationStopsRecordingAndKeepsPlayablePrefix() async throws {

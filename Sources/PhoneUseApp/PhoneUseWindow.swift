@@ -85,11 +85,7 @@ struct PhoneUseWindow: View {
                         .id(device.id)
                         Divider()
                     }
-                    if model.selectedDevice?.isAndroid == true {
-                        Spacer()
-                    } else {
-                        DeviceSettingsPanel(device: model.selectedDevice)
-                    }
+                    DeviceSettingsPanel(device: model.selectedDevice)
                 }
             case .deviceInfo:
                 if let device = model.selectedDevice {

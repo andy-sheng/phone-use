@@ -80,13 +80,13 @@ final class MirrorScreenStream: ScreenStream {
                     let frame = try await reader.read(length)
                     let frameKind = frame[frame.startIndex]
                     if frameKind == 2 {
-                        recordingSink.frameCapture.reset()
+                        recordingSink.reset()
                         renderer.flush()
                         recordingSink.fail("The video stream dropped frames. Start a new recording.")
                     }
                     guard let decoded = decoder.sample(fromAccessUnit: frame.dropFirst(), isKey: frameKind != 1) else { continue }
                     if decoded.formatChanged {
-                        recordingSink.frameCapture.reset()
+                        recordingSink.reset()
                         renderer.flush()
                     }
                     if renderer.status == .failed { renderer.flush() }
@@ -108,7 +108,7 @@ final class MirrorScreenStream: ScreenStream {
     }
 
     func stop() {
-        recordingSink.frameCapture.reset()
+        recordingSink.reset()
         chunkStream?.cancel()
         chunkStream = nil
         readTask?.cancel()

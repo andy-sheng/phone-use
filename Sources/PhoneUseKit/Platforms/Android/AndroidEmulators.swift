@@ -121,7 +121,7 @@ public enum AndroidEmulators {
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
-    private static func run(_ executable: String, _ arguments: [String], timeout: Duration) async throws -> Data {
+    static func run(_ executable: String, _ arguments: [String], timeout: Duration) async throws -> Data {
         try await withThrowingTaskGroup(of: Data?.self) { group in
             group.addTask { try await HostCommand.run(executable, arguments) }
             group.addTask {

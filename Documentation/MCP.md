@@ -23,8 +23,8 @@ PhoneUseKit 的共享设备会话执行；无需另装 sim-use、idb、XcodeBuil
    当前选择与界面、所有 MCP 客户端共享，并发 agent 应显式传入完整标识。名称匹配不唯一会报错。
    当前选中设备不可用时不会静默换到另一台设备。
    连接成功后会重新查询 `lock_state`。若为 `locked`，先按 `unlock_hint` 解锁，再启动应用或发送输入。若为 `unknown`，先观察当前界面。黑屏本身无法确认锁屏状态。
-3. iOS 模拟器和真机中的开发签名应用优先用 `describe_ui` 读取界面，并用 `id`、`label` 或 `label_contains` 定位。
-   Android 可用同一工具读取当前窗口，按控件的像素坐标点击。iOS 真机中的系统/App Store/TestFlight 应用或未暴露无障碍节点的自绘控件使用 `screenshot`，根据返回图像的坐标操作。
+3. Android、iOS 模拟器和真机中的开发签名应用优先用 `describe_ui` 读取界面，并用 `id`、`label` 或 `label_contains` 定位。
+   Android 读取当前窗口，选择器点击匹配控件可见区域的中心。iOS 真机中的系统/App Store/TestFlight 应用或未暴露无障碍节点的自绘控件使用 `screenshot`，根据返回图像的坐标操作。
 4. 操作后再次读取 UI 树或截图验证。返回 `input_sent: true` 仅表示输入已发送，
    `ui_change_verified` 仍为 `false`，不表示页面或字段已经按预期变化。
 
@@ -88,7 +88,7 @@ PhoneUse 右侧“调用记录”页签实时显示 agent 发起的 MCP 工具�
 
 调用 `start_recording` 后可以继续使用其他工具，完成操作后将返回的 `recording_id` 传给 `stop_recording`。每台设备同时支持一段 MCP 录屏，切换选中设备不会改变这段录屏的目标。录屏可在后台进行，文件保存在运行 PhoneUse 的 Mac 上，默认目录为 `~/Library/Application Support/PhoneUse/Recordings/`。
 
-iOS 模拟器录制开始时的活动屏幕。iOS 真机按连接能力使用原生录屏、USB 视频或 Mirror 视频。仅有截图的连接和 Android 设备当前不支持 MCP 录屏。
+iOS 模拟器录制开始时的活动屏幕。iOS 真机按连接能力使用原生录屏、USB 视频或 Mirror 视频。Android 真机和模拟器录制共享画面流中的 H.264 视频，不另开视频连接，与 App 中的预览可同时进行；旋转、重连等让画面流重启时录屏结束并保留已录部分。仅有截图的连接不支持录屏。
 
 ## 工具
 
@@ -126,16 +126,16 @@ PhoneUse 窗口右侧的“界面结构”页签会实时显示同一份 `descri
 | `audit_accessibility` | `device?`, `checks?: string[]`, `annotate_screenshot?` | iOS 真机运行当前页面的原生无障碍审计，返回问题详情、修复建议、解析后的区域、对比度及可选截图标注 |
 | `navigate_accessibility` | `action`, `x?/y?`, `element_action?`, `highlight?`, `return_screen?` | iOS 真机持续无障碍检查会话：支持 `first/last/next/previous/current/stop`、按坐标定点检查（`point`）、执行控件 Action（`perform_action`）与屏幕高亮截图 |
 | `voiceover_accessibility` | `action`, `wait_seconds?`, `return_screen?` | iOS 真机与模拟器的 VoiceOver 状态/开关、真实手势操作（`next/previous/activate/increment/decrement`）与朗读/通知验证（`observe`） |
-| `run_accessibility_regression` | `scenarios?`, `run_audit?`, `checks?`, `capture_screenshots?`, `annotate_screenshots?`, `save_directory?`, `restore_settings?` | iOS 自动无障碍设置回归：依次应用动态字体、深色模式、增强对比度等预设，截图、审计并对比基线差异，结束后自动恢复原始设置 |
-| `tap` | `x, y` 或一个元素选择器；`duration?` | 坐标点击支持可选按住时长；元素点击使用实时无障碍激活 |
+| `run_accessibility_regression` | `scenarios?`, `run_audit?`, `checks?`, `capture_screenshots?`, `annotate_screenshots?`, `save_directory?`, `restore_settings?` | iOS 与 Android 自动无障碍设置回归：依次应用动态字体、深色模式、增强对比度等预设，截图、审计并对比基线差异，结束后自动恢复原始设置 |
+| `tap` | `x, y` 或一个元素选择器；`duration?` | 坐标点击支持可选按住时长；元素点击在 iOS 使用实时无障碍激活，在 Android 点击匹配控件可见区域的中心 |
 | `long_press` | `x, y, duration?` | 长按，默认 **0.8 秒** |
 | `touch_path` | `points, duration?, return_screen?` | 单指沿多个坐标连续拖动，全程一次按下和抬起 |
 | `swipe` | `start_x, start_y, end_x, end_y, duration?` | 单指拖动，默认 **0.3 秒** |
 | `gesture` | `preset, duration?` | 四个滚动和四个边缘手势；滚动默认 **0.5 秒**，边缘默认 **0.3 秒** |
 | `button` | `button, duration?` | 硬件按钮，可指定按住时长 |
 | `install_app` | `path` 或 `url` | 选择 Mac 上的绝对路径或 HTTP(S) 直链。iOS 真机使用签名 IPA，Android 使用单个 APK。iOS 模拟器使用本地 .app 或顶层包含一个模拟器版 .app 的网络 ZIP。成功后返回目标设备标识、包文件名和 `installed: true`。 |
-| `launch_app` | `bundle_id` | iOS bundle ID 或 Android 包名/activity，启动或重新启动已安装的应用 |
-| `type_text` | `text`，可选元素选择器 | 所有设备支持 Unicode。Android 和 iOS 真机经设备剪贴板整段粘贴，模拟器的 US 键盘文本逐键输入；指定选择器（仅 iOS）时先激活文本框 |
+| `launch_app` | `bundle_id` | iOS bundle ID 或 Android 包名/activity，启动或重新启动已安装的应用；正在运行的应用会先结束再启动（Android 使用 `am force-stop`） |
+| `type_text` | `text`，可选元素选择器 | 所有设备支持 Unicode。Android 和 iOS 真机经设备剪贴板整段粘贴，模拟器的 US 键盘文本逐键输入；指定选择器时先激活文本框（Android 先点击该控件） |
 
 `connect_device` 等待设备会话打开后返回 `session_connected: true` 和 `preview_requested: true`；
 这不代表已收到视频首帧（`first_frame_verified: false`）。窗口可见时启动预览，后台无窗口时保留请求，
@@ -178,11 +178,11 @@ PhoneUse 在读取钥匙串后，从系统界面快照确认空密码框和十�
 | `unpair_device` | 解除与 Xcode 的配对；须显式传完整真机标识 `device` |
 | `show_device_in_finder`、`open_carplay_simulator` | 前者在 Mac 打开设备目录并返回路径；后者为有线 iPhone 打开已安装的 CarPlay Simulator |
 | `collect_sysdiagnose` | 从支持的真机收集诊断，`directory` 为 Mac 上已有目录的绝对路径，调用可能持续数分钟 |
-| `rotate_simulator` | `direction` 为 `left` 或 `right`，每次 90° |
+| `rotate_simulator` | `direction` 为 `left` 或 `right`，每次 90°。适用于 iOS 模拟器、Android 真机和模拟器，以及 Xcode 能读取方向的 iPhone、iPad |
 | `set_simulator_posture` | 支持折叠的模拟器接受 `closed`、`partiallyOpen`、`openFlat` |
 | `set_screen_size` | 传整数 `width` 与 `height` 改变屏幕尺寸，或传 `reset: true` 恢复。iOS 模拟器（iOS 27 运行时）把前台 App 移到可调整尺寸的窗口，单位为 points，App 可能限制尺寸，期间不能旋转或折叠；Android 使用 `wm size`，单位为像素。结果的 `requested_width`、`requested_height` 为请求值，`width`、`height` 为实际画面，`resized` 表示是否仍在自定义尺寸。iOS 真机不支持 |
 
-旋转和折叠使用当前设备会话；返回的 `width`、`height` 单位为 points（Android 的 `set_screen_size` 为像素）。用完自定义尺寸后传 `reset: true` 恢复；关闭设备会话或结束 App 中的预览时也会恢复，`release_device` 不会。改变屏幕形态前会结束目标设备上的录屏；有 MCP 录屏时，结果的 `saved_recording.local_path` 提供文件路径。下一次触摸前应重新截图。
+旋转和折叠使用当前设备会话；返回的 `width`、`height` 单位为 points（Android 为像素）。用完自定义尺寸后传 `reset: true` 恢复；关闭设备会话或结束 App 中的预览时也会恢复，`release_device` 不会。改变屏幕形态前会结束目标设备上的录屏；有 MCP 录屏时，结果的 `saved_recording.local_path` 提供文件路径。下一次触摸前应重新截图。
 
 ### 模拟器开发工具
 
@@ -190,8 +190,8 @@ PhoneUse 在读取钥匙串后，从系统界面快照确认空密码框和十�
 
 | 工具 | 调用示例 | 效果 |
 | --- | --- | --- |
-| `set_simulator_status_bar` | `{"preset":"screenshot"}` | 将状态栏固定为 9:41，便于截图。用 `{"preset":"clear"}` 清除该模拟器的所有状态栏覆盖 |
-| `open_simulator_url` | `{"url":"myapp://orders/42"}` | 在模拟器中打开深链。也支持 HTTPS 链接，由系统选择处理应用 |
+| `set_simulator_status_bar` | `{"preset":"screenshot"}` | 将状态栏固定为 9:41，便于截图。用 `{"preset":"clear"}` 清除该模拟器的所有状态栏覆盖。Android 使用系统界面演示模式（9:41、满电、满格信号、隐藏通知图标），`clear` 退出演示模式 |
+| `open_simulator_url` | `{"url":"myapp://orders/42"}` | 在模拟器或 Android 设备中打开深链（Android 发送 `ACTION_VIEW` intent）。也支持 HTTPS 链接，由系统选择处理应用 |
 | `send_simulator_push` | `{"bundle_id":"com.example.shop","payload":{"aps":{"alert":"订单已发货"},"order_id":"42"}}` | 向指定的已安装应用模拟一条 APNs 通知，保留 `aps` 之外的自定义字段 |
 
 首次打开自定义 URL 时，iOS 可能询问是否在目标应用中打开。确认后可调用 `describe_ui` 或 `screenshot` 验证落地页面。推送是否显示横幅取决于应用的通知权限与前台处理方式。
@@ -203,6 +203,8 @@ PhoneUse 在读取钥匙串后，从系统界面快照确认空密码框和十�
 ### 设备设置
 
 `get_device_settings` 的 `group` 可取 `appearance`、`voice_over`、`audio`、`locations`。各组独立读取，并返回当前后端 `source`。外观值和可用选项依赖设备及 Xcode 版本，位置组返回可用的模拟位置预设。
+
+Android 真机和模拟器的 `source` 为 `adb`，修改直接写入设备的系统设置，断开后仍然保留：`style` 对应深色主题，`text_size` 对应字体缩放（`large` 为默认的 1.0），`reduce_motion` 对应开发者选项中的“移除动画”（三个动画缩放设为 0），`increase_contrast` 对应“高对比度文字”，`color_filter` 对应色彩校正与灰度，`show_borders` 对应“显示布局边界”。Android 模拟器支持位置预设和坐标（`adb emu geo fix`），不支持 GPX 回放和 `clear`；Android 真机不支持位置模拟。
 
 - `set_appearance` 每次写一个字段。支持 `style`、`tinted_glass`、`glass_opacity`、`text_size`、`color_filter`、`reduce_motion`、`increase_contrast`、`reduce_transparency`、`show_borders`、`voice_over`。例如 `{"style":"dark"}` 或 `{"voice_over":true}`。
 - `set_audio` 可设置整数音量 `volume`（0 到 100），以及 `input`、`output`。路由使用音频组列出的设备 UID，或 `systemDefault`。
@@ -226,7 +228,8 @@ PhoneUse 在读取钥匙串后，从系统界面快照确认空密码框和十�
 - Android 真机和模拟器通过 ADB 的 UI Automator 读取当前窗口。返回的 `coordinateSpace` 为
   `display-pixels`，`frame` 与当前方向的截图使用同一像素坐标系，可取控件中心作为 `tap(x, y)` 的输入。
   `type` 和 `id` 分别来自控件类名和资源 ID。`label` 优先使用内容描述，其次使用可见文本，两者不同时文本在 `value` 中。
-  密码控件省略描述和文本。
+  密码控件省略描述和文本。选择器每次重新读取 UI 树，只接受唯一且可用的匹配，点击其在屏幕内可见部分的中心；
+  UI 树被截断、控件已禁用、没有 frame 或完全在屏幕外时拒绝执行。
 - iOS 模拟器 `describe_ui` 的 frame 使用无障碍 UI 点坐标，`coordinateSpace` 为
   `accessibility-ui-points`。元素点击走无障碍激活，不靠猜测旋转或换算 frame。
 - 元素包含 `type`、`id`、`label`、`value`、`enabled`、`frame`、`depth`。
@@ -298,7 +301,7 @@ PhoneUse 在读取钥匙串后，从系统界面快照确认空密码框和十�
 {"name":"run_accessibility_regression","arguments":{"run_audit":true,"annotate_screenshots":true,"save_directory":"/tmp/a11y-regression"}}
 ```
 
-`run_accessibility_regression` 在当前页面上自动执行多组无障碍设置回归（支持 iOS 真机与模拟器；默认覆盖基线、超大动态字体 `accessibility-extra-large` / `accessibility-extra-extra-extra-large`、增强对比度、深色模式与降低透明度，也可通过 `scenarios` 自定义最多 12 组组合）。
+`run_accessibility_regression` 在当前页面上自动执行多组无障碍设置回归（支持 iOS 真机与模拟器，以及 Android 真机与模拟器（使用 ADB 设置，无降低透明度，不运行原生审计）；默认覆盖基线、超大动态字体 `accessibility-extra-large` / `accessibility-extra-extra-extra-large`、增强对比度、深色模式与降低透明度，也可通过 `scenarios` 自定义最多 12 组组合）。
 每组都会先从基线独立切换设置，等待页面重排后截图并可选运行原生审计与基线问题差值 `delta_vs_baseline`；后端不支持的设置项会记录在 `unsupported_settings` 并自动跳过而不中断流程。全部结束或中途失败时都会自动将已修改的设置恢复到基线值。
 
 非开发签名应用也可以测试，具体信息取决于系统和应用暴露的内容。标签可能被截短，缺少的属性需要人工复核。
@@ -435,7 +438,7 @@ iOS 真机的 UI 树和元素定位需要设备已配对、解锁、启用开发
 iOS 27+ 需要屏幕流认证，PhoneUse 复用已有屏幕流，不停止其他消费者的流；更早的系统无需屏幕流即可接受该键盘（已在 iOS 26.5 真机验证）。
 临时硬件键盘可能暂时收起屏幕键盘，结束时释放按键并关闭键盘连接。
 不指定选择器时可向已聚焦输入框发送按键；指定选择器仍受开发签名限制。发送失败不自动重试。
-Android 可用 `describe_ui` 或截图定位，点击使用像素坐标；点中输入框后调用不带选择器的 `type_text`，
+Android 可用 `describe_ui` 或截图定位，选择器或像素坐标点击；`type_text` 带选择器时先点击该输入框，
 文字经 scrcpy 控制通道写入剪贴板并读回核对，再发送粘贴键（需要 Android 7+）。
 Framework 不依赖 MCP 或第三方工具。
 

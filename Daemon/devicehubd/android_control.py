@@ -14,7 +14,8 @@ and input continue. ``cleanup=true`` starts scrcpy's clean-up process, which lig
 if the server dies while it is off and the device is still awake.
 
 Screenshots use ``adb exec-out screencap`` (raw pixels, no on-device PNG encoding); app
-launches use ``am``/``monkey`` and need no input permission.
+launches stop a running copy first (``am force-stop``), as iOS relaunches, then use
+``am``/``monkey``; they need no input permission.
 """
 
 import contextlib
@@ -396,10 +397,14 @@ class AdbDriver:
         return decode_screencap(result.stdout)
 
     def launch(self, component: str) -> None:
+        """Relaunches the app, as iOS does: a running copy is stopped first and starts afresh."""
+        self._launch_command(["am", "force-stop", component.split("/", 1)[0]])
         if "/" in component:
-            command = ["am", "start", "-n", component]
+            self._launch_command(["am", "start", "-n", component])
         else:
-            command = ["monkey", "-p", component, "-c", "android.intent.category.LAUNCHER", "1"]
+            self._launch_command(["monkey", "-p", component, "-c", "android.intent.category.LAUNCHER", "1"])
+
+    def _launch_command(self, command: list[str]) -> None:
         try:
             result = subprocess.run([self.adb_path, "-s", self.serial, "shell", *command], capture_output=True,
                                     timeout=LAUNCH_TIMEOUT, check=False)

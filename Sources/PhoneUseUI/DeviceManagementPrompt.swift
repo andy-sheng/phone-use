@@ -4,6 +4,8 @@ import SwiftUI
 enum DeviceManagementAction: String, Identifiable {
     case shutDown, restart, showInFinder, rename, erase, remove, unpair, collectSysdiagnose, carPlay
     case hibernate, resume, deleteSnapshot
+    /// Android's counterpart of sysdiagnose.
+    case collectBugReport
 
     var id: Self { self }
 
@@ -17,6 +19,7 @@ enum DeviceManagementAction: String, Identifiable {
         case .remove: "删除模拟器"
         case .unpair: "取消 Xcode 配对"
         case .collectSysdiagnose: "收集 sysdiagnose"
+        case .collectBugReport: "收集 bugreport"
         case .carPlay: "CarPlay 模拟器"
         case .hibernate: "休眠"
         case .resume: "恢复"

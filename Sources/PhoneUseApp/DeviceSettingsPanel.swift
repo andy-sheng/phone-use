@@ -128,10 +128,7 @@ struct DeviceSettingsPanel: View {
 
     var body: some View {
         Group {
-            if let device, device.isAndroid {
-                ContentUnavailableView("暂不支持 Android", systemImage: "switch.2",
-                                       description: Text("设备设置目前适用于 iPhone、iPad 和模拟器。"))
-            } else if let device, !device.isReady {
+            if let device, !device.isReady {
                 ContentUnavailableView("设备尚未就绪", systemImage: device.deviceIcon)
             } else if device == nil {
                 ContentUnavailableView("未选择设备", systemImage: "iphone")
@@ -167,7 +164,7 @@ struct DeviceSettingsPanel: View {
 
     private var form: some View {
         Form {
-            if let device, device.isSimulator {
+            if let device, device.isSimulator || device.isAndroid {
                 SimulatorActionsSection(device: device)
                     .id(device.id)
             }
@@ -323,6 +320,7 @@ struct DeviceSettingsPanel: View {
         case .xcode: "通过 Xcode（devicectl）读写设置"
         case .deviceServices: "通过设备服务调整，仅在 PhoneUse 连接此设备期间生效，断开后恢复。安装 Xcode 27 或更高版本后会直接修改设备设置，并可调整外观、VoiceOver、声音和录屏。"
         case .simctl: "通过 simctl 读写设置。Xcode 27 或更高版本提供更多选项。"
+        case .adb: "通过 ADB 修改设备上的系统设置，断开后仍然保留。Reduce Motion 对应“移除动画”，Increase Contrast 对应“高对比度文字”，Show Borders 对应开发者选项中的“显示布局边界”。"
         }
     }
 

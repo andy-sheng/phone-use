@@ -36,17 +36,22 @@ final class AndroidScrcpyScreenStream: ScreenStream {
     private(set) var hasDecodedFrame = false
     /// Started on a sleeping display, which sends its first frame once it wakes.
     var awaitsDisplayWake: Bool { started && displaySleeping && !hasDecodedFrame }
-    private let frameCapture = ScreenFrameCapture()
-    func copyFrame() -> CGImage? { frameCapture.copyFrame() }
-    func copyPixelBuffer() -> CVPixelBuffer? { frameCapture.copyPixelBuffer() }
+    /// Frame copies and recordings take the H.264 samples as they arrive, without re-encoding.
+    private let recordingSink = ScreenRecordingSink()
+    func copyFrame() -> CGImage? { recordingSink.frameCapture.copyFrame() }
+    func copyPixelBuffer() -> CVPixelBuffer? { recordingSink.frameCapture.copyPixelBuffer() }
     nonisolated func copyLatestFrameSource() -> VideoFrameSource? {
-        frameCapture.copyPixelBuffer().map { .pixels($0) }
+        recordingSink.frameCapture.copyPixelBuffer().map { .pixels($0) }
     }
     nonisolated func addNewFrameObserver(_ handler: @escaping @Sendable () -> Void) -> UUID? {
-        frameCapture.addObserver(handler)
+        recordingSink.frameCapture.addObserver(handler)
     }
     nonisolated func removeNewFrameObserver(_ token: UUID) {
-        frameCapture.removeObserver(token)
+        recordingSink.frameCapture.removeObserver(token)
+    }
+    var canRecord: Bool { true }
+    func startRecording(to destination: URL) throws -> any ScreenRecordingSession {
+        try recordingSink.start(to: destination)
     }
 
     private let display: DisplayInfo
@@ -131,7 +136,7 @@ final class AndroidScrcpyScreenStream: ScreenStream {
                 guard stream.generation == id, !Task.isCancelled else { transport.close(); return }
                 stream.readTask = AndroidScrcpyScreenStream.decode(
                     transport, display: stream.display, renderer: stream.displayLayer.sampleBufferRenderer,
-                    frameCapture: stream.frameCapture,
+                    recordingSink: stream.recordingSink,
                     owner: owner, generation: id)
             } catch {
                 guard !Task.isCancelled else { return }
@@ -143,7 +148,7 @@ final class AndroidScrcpyScreenStream: ScreenStream {
     /// Reads and renders packets off the main actor until cancelled or the stream fails.
     private static func decode(_ transport: any ScrcpyVideoTransport, display: DisplayInfo,
                                renderer: AVSampleBufferVideoRenderer,
-                               frameCapture: ScreenFrameCapture,
+                               recordingSink: ScreenRecordingSink,
                                owner: WeakBox<AndroidScrcpyScreenStream>, generation id: UUID) -> Task<Void, Never> {
         Task.detached {
             do {
@@ -152,6 +157,7 @@ final class AndroidScrcpyScreenStream: ScreenStream {
                 await owner.value?.connected(generation: id)
                 var decoder = H264SampleBuilder(display: display)
                 var verifyNextFrame = true
+                var rendererNeedsKeyframe = false
                 var publishedFirstFrame = false
                 var meter = FrameMeter()
                 while !Task.isCancelled {
@@ -159,9 +165,10 @@ final class AndroidScrcpyScreenStream: ScreenStream {
                     let payload = try await transport.read(exactly: header.payloadSize)
                     try Task.checkCancellation()
                     let packet = try decoder.packet(payload, header: header)
-                    if packet.formatChanged { renderer.flush(); verifyNextFrame = true }
+                    if packet.formatChanged { renderer.flush(); verifyNextFrame = true; rendererNeedsKeyframe = false }
                     guard let sample = packet.sample else { continue }
-                    frameCapture.append(sample)
+                    // Every frame, also those the renderer drops, so recordings and copies stay whole.
+                    recordingSink.append(sample)
                     if verifyNextFrame {
                         try H264FirstFrameDecoder.verify(sample)
                         verifyNextFrame = false
@@ -169,10 +176,12 @@ final class AndroidScrcpyScreenStream: ScreenStream {
                     guard renderer.status != .failed else {
                         throw ScrcpyVideoError.decoder(renderer.error?.localizedDescription ?? "renderer rejected a frame")
                     }
+                    if rendererNeedsKeyframe && !packet.isKeyframe { continue }
+                    rendererNeedsKeyframe = false
                     if !renderer.isReadyForMoreMediaData {
                         // Bound decoder latency. After dropping dependent frames, resume at an IDR.
                         renderer.flush()
-                        if !packet.isKeyframe { decoder.requireKeyframe(); continue }
+                        if !packet.isKeyframe { rendererNeedsKeyframe = true; continue }
                     }
                     renderer.enqueue(sample)
                     if !publishedFirstFrame {
@@ -222,7 +231,7 @@ final class AndroidScrcpyScreenStream: ScreenStream {
     }
 
     func stop() {
-        frameCapture.reset()
+        recordingSink.reset()
         generation = nil
         started = false
         isConnected = false
@@ -242,6 +251,7 @@ final class AndroidScrcpyScreenStream: ScreenStream {
     private func failed(_ message: String, generation id: UUID) {
         guard generation == id, failure == nil else { return }
         failure = message
+        recordingSink.fail("The Android video stream ended: \(message)")
         readTask?.cancel()
         healthTask?.cancel()
         transport?.close()

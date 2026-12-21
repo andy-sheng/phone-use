@@ -50,7 +50,13 @@ retry, cancellation and late completion; it is included in `swift test`.
 Physical devices advertising `com.apple.coredevice.feature.screenrecording` use native
 `devicectl device capture screen-record` first. Devices without that capability use the
 preview's existing USB sample buffers or Mirror HEVC stream, written as a video-only MP4
-on the Mac. Appearance support or an OS version alone does not establish recording support. Simulator
+on the Mac. Android remuxes the scrcpy H.264 samples the same way; a headless (MCP)
+recording holds a `ScreenFeedLease` and records the shared feed's stream rather than opening
+a second one, and it ends, keeping its prefix, when the feed replaces that stream. Compressed
+streams keep the samples since their last keyframe (scrcpy sends one every 10 seconds) in
+`RecordingPreroll`, at most 1200 samples or 32 MiB; a recording writes them before its AVAssetWriter
+session start, so they decode the first frame and the edit list leaves them out, and the movie
+opens on the screen shown when recording began. One stream can feed several recordings at once. Appearance support or an OS version alone does not establish recording support. Simulator
 recording always uses `simctl io recordVideo`, independently of its settings backend.
 Screenshot-only connections do not offer recording. Stopping or switching the preview
 finalizes the current movie; stream errors, dropped compressed frames or format changes
@@ -283,7 +289,10 @@ Command-V and any trailing Return or Tab on a temporary virtual HID keyboard, so
 method cannot recompose the text. iOS 27 accepts that keyboard only while the worker's media stream
 authenticates it; earlier systems accept it without one. A `pasteboardUnavailable` reply means
 nothing was sent, and the app then types US-keyboard text as HID keys. Partial input is never replayed.
-Android has no element targeting. Its `typeText` sends `SET_CLIPBOARD` and `GET_CLIPBOARD` on the
+Android selectors resolve against a fresh `uiautomator` dump (id is the resource-id, label the
+content-desc or text) and tap the visible centre of the single match's frame through the same
+input as a coordinate tap; truncated trees, disabled, frameless or off-screen matches are refused.
+Its `typeText` taps a target first, sends `SET_CLIPBOARD` and `GET_CLIPBOARD` on the
 worker's scrcpy control socket, pastes with `KEYCODE_PASTE` only after the clipboard reads back
 unchanged, then presses trailing Enter or Tab. The MCP contract and compatibility details are in [MCP.md](MCP.md).
 
@@ -356,7 +365,7 @@ simulator's local directory. Erasing or removing a simulator asks for confirmati
 ## Apple device settings
 
 The app's settings panel uses `DeviceSettings`, which picks one settings route per
-iPhone, iPad or simulator; Android has none yet. Recording chooses its transport separately.
+iPhone, iPad, simulator or Android device. Recording chooses its transport separately.
 
 - **Xcode (`devicectl`)**, when `devicectl help device settings appearance` lists the
   accessibility options (Xcode 27). It covers interface style, Liquid Glass, color filters, text
@@ -371,6 +380,14 @@ iPhone, iPad or simulator; Android has none yet. Recording chooses its transport
   keeps both only while their channel is open, so changes revert when the worker closes.
 - **`simctl`**, for simulators on an older Xcode: `ui` appearance, Increase Contrast and content
   size, `location`, and `io recordVideo`.
+- **adb** (`AndroidSettings`), for Android devices and emulators, as Settings and Developer options
+  change them, so the changes persist: `cmd uimode night`, `font_scale` (iOS's default Large is 1.0),
+  the three animation scales at 0 for Reduce Motion, `high_text_contrast_enabled` for Increase
+  Contrast, the display daltonizer for color filters, and `debug.layout` with a
+  `SYSPROPS_TRANSACTION` for Show Borders. Emulators take fixed locations through `emu geo fix`.
+  The 9:41 status bar uses SystemUI demo mode and URLs open with an `ACTION_VIEW` intent.
+  `AndroidDeviceManagement` restarts (`adb reboot`), collects `adb bugreport` zips, and for
+  emulators shuts down (`emu kill`) and finds the AVD folder.
 
 Dual-screen simulators expose closed (0°), partially open (90°), and flat (180°) controls in
 both apps through `DeviceSession.setPosture`. This follows Xcode DeviceHub's Pop plugin:

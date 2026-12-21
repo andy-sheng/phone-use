@@ -94,16 +94,19 @@ class DriverTests(unittest.TestCase):
                 control.AdbDriver("/adb", "serial").capture()
         self.assertEqual(caught.exception.code, "timeout")
 
-    def test_launch_uses_monkey_for_packages_and_am_for_activities(self):
+    def test_launch_relaunches_with_monkey_for_packages_and_am_for_activities(self):
         driver = control.AdbDriver("/adb", "serial")
         with patch.object(control.subprocess, "run", return_value=self.run_result(stdout=b"Events injected: 1")) as run:
             driver.launch("com.android.settings")
             driver.launch("com.example/.Main")
-        self.assertEqual(run.call_args_list[0].args[0], ["/adb", "-s", "serial", "shell", "monkey", "-p",
-                                                         "com.android.settings", "-c",
-                                                         "android.intent.category.LAUNCHER", "1"])
-        self.assertEqual(run.call_args_list[1].args[0], ["/adb", "-s", "serial", "shell", "am", "start", "-n",
-                                                         "com.example/.Main"])
+        # As on iOS, a running app is stopped first so it starts afresh.
+        self.assertEqual([call.args[0] for call in run.call_args_list], [
+            ["/adb", "-s", "serial", "shell", "am", "force-stop", "com.android.settings"],
+            ["/adb", "-s", "serial", "shell", "monkey", "-p", "com.android.settings", "-c",
+             "android.intent.category.LAUNCHER", "1"],
+            ["/adb", "-s", "serial", "shell", "am", "force-stop", "com.example"],
+            ["/adb", "-s", "serial", "shell", "am", "start", "-n", "com.example/.Main"],
+        ])
 
     def test_launch_failures_are_reported(self):
         driver = control.AdbDriver("/adb", "serial")

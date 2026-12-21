@@ -159,6 +159,39 @@ final class AndroidVideoTests: XCTestCase {
         try await waitUntil { await endpoints.tokens == ["bad"] }
     }
 
+    /// Recording remuxes the scrcpy samples. It opens on the frame already shown, since the next
+    /// keyframe can be ten seconds away, and ends with the stream, keeping what it recorded.
+    func testRecordingStartsOnTheShownFrameAndEndsWithTheStream() async throws {
+        let transport = FakeVideoTransport(data: try framedVideo())
+        let stream = AndroidScrcpyScreenStream(display: display, startupTimeout: .seconds(3),
+            startEndpoint: { AndroidVideoEndpoint(port: 12345, token: "recording") },
+            stopEndpoint: { _ in }, transportFactory: { _ in transport })
+        defer { stream.stop() }
+        try await stream.start()
+        XCTAssertTrue(stream.canRecord)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let recording = try stream.startRecording(to: directory.appendingPathComponent("still.mp4"))
+        try await Task.sleep(for: .milliseconds(150))
+        let saved = try await recording.stop()
+        let image = try await AVAssetImageGenerator(asset: AVURLAsset(url: saved)).image(at: .zero).image
+        XCTAssertEqual(image.width, 64)
+        XCTAssertEqual(image.height, 128)
+
+        let interrupted = try stream.startRecording(to: directory.appendingPathComponent("interrupted.mp4"))
+        let frame = try split(portrait).frame
+        transport.feed(header(flags: 1 << 62, length: UInt32(frame.count)) + frame)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(interrupted.isRunning)
+        transport.close()
+        try await waitUntil { !interrupted.isRunning }
+        do { _ = try await interrupted.stop(); XCTFail("A lost stream must report why the recording ended") }
+        catch { XCTAssertTrue(String(describing: error).contains("Android video stream ended")) }
+        _ = try await AVAssetImageGenerator(asset: AVURLAsset(url: interrupted.destination)).image(at: .zero)
+    }
+
     func testFailureBeforeCallbackAttachmentIsDeliveredWhenViewAttaches() async throws {
         let transport = FakeVideoTransport(data: try framedVideo())
         let endpoints = EndpointRecorder()

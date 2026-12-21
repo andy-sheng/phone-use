@@ -184,13 +184,15 @@ actor AndroidDeviceConnection: DeviceConnection {
     }
 
     /// The worker pastes the text through the device clipboard after reading it back, then presses
-    /// any trailing Enter or Tab. Android has no element targeting, so the focused field receives it.
+    /// any trailing Enter or Tab. A target is tapped first, so its field takes the focus.
     func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery {
         let input = try ClipboardTextInput(text)
-        guard target == nil else {
-            throw DeviceHubError.capabilityUnavailable("Element targeting on Android. Tap the field, then type into the focused field")
-        }
         try requireOpen()
+        if let target {
+            try await activate(target)
+            // The field takes focus, and the keyboard opens, after the tap is delivered.
+            try await Task.sleep(for: .milliseconds(300))
+        }
         _ = try await request("typeText", ["text": text, "owner": owner])
         return input.body.isEmpty ? .keys : .paste
     }
@@ -212,6 +214,30 @@ actor AndroidDeviceConnection: DeviceConnection {
         try requireOpen()
         let data = try await request("describeUI", [:])
         return try JSONDecoder().decode(UITree.self, from: data)
+    }
+
+    /// Taps the centre of the one element the selector matches in a fresh UI dump. Android has no
+    /// accessibility action channel here, so the tap goes through the same input as a coordinate tap.
+    func activate(_ selector: UISelector) async throws {
+        let point = try Self.tapPoint(for: selector, in: try await uiTree(), display: display)
+        try await tap(x: point.x, y: point.y)
+    }
+
+    /// The visible centre of the selector's element, as a fraction of the display.
+    static func tapPoint(for selector: UISelector, in tree: UITree, display: DisplayInfo) throws -> (x: Double, y: Double) {
+        guard !tree.truncated else {
+            throw DeviceHubError.serviceFailed("The UI tree is truncated, so the selector cannot be proven unique. Use a coordinate tap")
+        }
+        let element = tree.elements[try selector.index(in: tree.elements)]
+        guard let frame = element.frame else {
+            throw DeviceHubError.serviceFailed("The matching element reports no frame. Use a coordinate tap")
+        }
+        let left = max(frame.x, 0), top = max(frame.y, 0)
+        let right = min(frame.x + frame.width, display.pixelWidth), bottom = min(frame.y + frame.height, display.pixelHeight)
+        guard right > left, bottom > top else {
+            throw DeviceHubError.serviceFailed("The matching element is off screen. Scroll it into view first")
+        }
+        return ((left + right) / 2 / display.pixelWidth, (top + bottom) / 2 / display.pixelHeight)
     }
 
     func screenshot() async throws -> CGImage {
