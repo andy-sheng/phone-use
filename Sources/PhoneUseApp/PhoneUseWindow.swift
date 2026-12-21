@@ -101,7 +101,7 @@ struct PhoneUseWindow: View {
         } compactPanel: { _ in
             CompactMCPActivityPanel(activity: activity)
         }
-        .deviceSidebarFooter { RemoteClientsStatus(host: remote) }
+        .deviceSidebarFooter { SidebarFooter(remote: remote) }
         .onChange(of: model.devices.map { "\($0.id)|\($0.state.rawValue)" }, initial: true) {
             credentialRevision += 1
         }
