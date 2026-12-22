@@ -59,6 +59,8 @@ public struct MCPClient: Sendable, Equatable {
         ("claude", "Claude", .init(background: 0xC15F3C, mark: .claude)),
         ("codex", "Codex", .init(background: 0x0D0D0D, darkBackground: 0xF2F2F2, darkForeground: 0x0D0D0D, mark: .codex)),
         ("cursor", "Cursor", .init(background: 0x26251E, darkBackground: 0xEDECE6, darkForeground: 0x26251E, mark: .cursor)),
+        ("antigravity", "Antigravity", .init(background: 0x121317, darkBackground: 0xF8F9FC, darkForeground: 0x121317, mark: .antigravity)),
+        ("codebuddy", "CodeBuddy", .init(background: 0x6C4DFF, mark: .codebuddy)),
         ("gemini", "Gemini CLI", .init(background: 0x3D72D9, mark: .gemini)),
         ("windsurf", "Windsurf", .init(background: 0x34D3A6, foreground: 0x04221B, mark: .windsurf)),
         ("visual studio code", "VS Code", .init(background: 0x0065A9, mark: .vscode)),

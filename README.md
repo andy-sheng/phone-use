@@ -59,10 +59,10 @@
 
 MCP 服务无需先打开应用，首次调用时会在后台启动 PhoneUse。默认提供 `list_devices`、`select_device`、`connect_device`、`release_device`、`describe_ui`、`screenshot` 六个常用工具，其他操作通过 `search_tools` 检索、`run_tool` 调用。agent 操作设备时，画面顶部会显示是谁在用，右侧「调用记录」列出每次调用的参数、耗时和结果。
 
-「设置 › AI 助手」会检测本机安装的 Claude Code、Codex、Cursor、CodeBuddy 和 WorkBuddy，一键添加或更新配置：
+「设置 › AI 助手」会检测本机安装的 Claude Code、Codex、Cursor、Antigravity、CodeBuddy 和 WorkBuddy，一键添加或更新配置：
 
 <p align="center">
-  <img src="Documentation/Images/ai-assistant-settings.png" width="640" alt="PhoneUse 设置中的 AI 助手页：显示 MCP 服务路径，Claude Code 和 Codex 均已添加，并附有对应的终端命令">
+  <img src="Documentation/Images/ai-assistant-settings.png" width="480" alt="PhoneUse 设置中的 AI 助手页：逐行列出本机的 AI 助手，Claude Code、Codex 和 Cursor 已添加，Antigravity 等可点击「添加」；下方是 MCP 服务路径和 JSON 配置">
 </p>
 
 手动配置时，把 MCP 服务的绝对路径作为启动命令（以安装在 `/Applications` 为例）：

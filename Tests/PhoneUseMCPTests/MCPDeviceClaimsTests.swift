@@ -216,7 +216,7 @@ final class MCPDeviceClaimsTests: XCTestCase {
     func testAgentMarksFollowClientIdentity() {
         let cases: [(String, DeviceOccupant.Brand.Mark)] = [
             ("claude-code", .claude), ("claude-ai", .claude), ("Codex-MCP-Client", .codex),
-            ("cursor", .cursor), ("gemini-cli", .gemini), ("windsurf", .windsurf),
+            ("cursor", .cursor), ("antigravity-client", .antigravity), ("codebuddy", .codebuddy), ("gemini-cli", .gemini), ("windsurf", .windsurf),
             ("Visual Studio Code", .vscode), ("vscode", .vscode), ("zed", .zed),
             ("T3 Code", .t3), ("opencode", .opencode)
         ]

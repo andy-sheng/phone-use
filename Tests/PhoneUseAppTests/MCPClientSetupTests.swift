@@ -27,6 +27,9 @@ final class MCPClientSetupTests: XCTestCase {
         XCTAssertEqual(setup.removeArguments(.codeBuddyCode), ["mcp", "remove", "phone-use", "--scope", "user"])
         XCTAssertEqual(setup.shellCommand(.codex),
                        "codex mcp add phone-use -- '/Applications/phone use.app/Contents/Helpers/phone-use-mcp'")
+        for client in MCPClientSetup.Client.allCases where client.integration != .commandLine {
+            XCTAssertNil(setup.shellCommand(client), client.title)
+        }
     }
 
     func testShellQuotingKeepsPlainPathsReadable() {
@@ -95,11 +98,10 @@ final class MCPClientSetupTests: XCTestCase {
     }
 
     func testMissingCLIIsReportedWithoutRunningAnything() async {
-        let installer = MCPClientInstaller(setup: MCPClientSetup(serverPath: serverPath), searchPath: { [directory] in [directory!.path, "/usr/bin", "/bin"] })
+        let installer = makeInstaller()
         await installer.refresh()
-        XCTAssertEqual(installer.state(.claudeCode).status, .toolMissing)
-        XCTAssertEqual(installer.state(.codex).status, .toolMissing)
-        XCTAssertTrue(installer.installedCLIs.isEmpty)
+        XCTAssertEqual(installer.clients, [])
+        XCTAssertTrue(installer.states.isEmpty)
     }
 
     func testOnlyInstalledClientsAppearAndRemovalIsDetected() async throws {
@@ -107,50 +109,145 @@ final class MCPClientSetupTests: XCTestCase {
         try makeExecutable(tool, "#!/bin/sh\nexit 1\n")
         // An executable directory is not a CLI.
         try FileManager.default.createDirectory(at: directory.appendingPathComponent("codex"), withIntermediateDirectories: false)
-        var apps: Set<MCPClientSetup.DesktopClient> = [.workBuddy, .codeBuddy]
-        let installer = MCPClientInstaller(setup: MCPClientSetup(serverPath: serverPath),
-                                          searchPath: { [directory] in [directory!.path] },
-                                          appInstalled: { apps.contains($0) })
+        var apps: Set<MCPClientSetup.Client> = [.workBuddy, .codeBuddyIDE]
+        let installer = makeInstaller(installed: { apps.contains($0) })
+        XCTAssertNil(installer.clients, "nothing is known before the first detection")
         await installer.refresh()
-        XCTAssertEqual(installer.installedCLIs, [.codeBuddyCode])
-        XCTAssertEqual(Set(installer.installedApps), apps)
+        XCTAssertEqual(installer.clients, [.codeBuddyCode, .codeBuddyIDE, .workBuddy])
 
         try FileManager.default.removeItem(at: tool)
         apps = [.cursor]
         await installer.refresh()
-        XCTAssertTrue(installer.installedCLIs.isEmpty)
-        XCTAssertEqual(installer.installedApps, [.cursor])
+        XCTAssertEqual(installer.clients, [.cursor])
     }
 
-    func testBuddyImportCreatesAndUpdatesOnlyThePhoneUseEntry() throws {
-        XCTAssertEqual(MCPClientSetup.DesktopClient.codeBuddy.configPath, ".codebuddy/mcp.json")
-        XCTAssertEqual(MCPClientSetup.DesktopClient.workBuddy.configPath, ".workbuddy/mcp.json")
+    func testAntigravityIsFoundByItsAppOrItsCLI() async throws {
+        let app = makeInstaller(installed: { $0 == .antigravity })
+        await app.refresh()
+        XCTAssertEqual(app.clients, [.antigravity])
+        XCTAssertNotNil(app.applications[.antigravity])
+
+        try makeExecutable(directory.appendingPathComponent("agy"), "#!/bin/sh\nexit 1\n")
+        let cli = makeInstaller()
+        await cli.refresh()
+        XCTAssertEqual(cli.clients, [.antigravity])
+        XCTAssertNil(cli.applications[.antigravity])
+        XCTAssertEqual(cli.state(.antigravity).status, .notAdded, "status comes from the file, not from running agy")
+    }
+
+    func testConfigurationFilesKeepEverythingButThePhoneUseEntry() throws {
+        XCTAssertEqual(MCPClientSetup.Client.codeBuddyIDE.configurationPath, ".codebuddy/mcp.json")
+        XCTAssertEqual(MCPClientSetup.Client.workBuddy.configurationPath, ".workbuddy/mcp.json")
+        XCTAssertEqual(MCPClientSetup.Client.antigravity.configurationPath, ".gemini/config/mcp_config.json")
         let setup = MCPClientSetup(serverPath: serverPath)
-        for client in [MCPClientSetup.DesktopClient.codeBuddy, .workBuddy] {
-            let url = directory.appendingPathComponent(try XCTUnwrap(client.configPath))
-            try setup.install(in: url)
+        for client in [MCPClientSetup.Client.codeBuddyIDE, .workBuddy, .antigravity] {
+            let url = directory.appendingPathComponent(try XCTUnwrap(client.configurationPath))
+            XCTAssertEqual(setup.registration(in: url), .missing)
+            try setup.install(client, in: url)
+            XCTAssertEqual(setup.registration(in: url), .thisServer)
             let original = try Data(contentsOf: url)
-            try setup.install(in: url)
+            try setup.install(client, in: url)
             XCTAssertEqual(try Data(contentsOf: url), original)
             try #"{"flag":true,"mcpServers":{"other":{"url":"https://example.com"},"phone-use":{"command":"old","disabled":true}}}"#
                 .write(to: url, atomically: true, encoding: .utf8)
-            try setup.install(in: url)
+            XCTAssertEqual(setup.registration(in: url), .elsewhere)
+            try setup.install(client, in: url)
             let config = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
             let servers = try XCTUnwrap(config["mcpServers"] as? [String: [String: Any]])
             XCTAssertEqual(config["flag"] as? Bool, true)
             XCTAssertEqual(servers["other"]?["url"] as? String, "https://example.com")
             XCTAssertEqual(servers["phone-use"]?["command"] as? String, serverPath)
             XCTAssertEqual(servers["phone-use"]?["disabled"] as? Bool, true)
+            // `type` is not among the keys Antigravity documents.
+            XCTAssertEqual(servers["phone-use"]?["type"] as? String, client == .antigravity ? nil : "stdio")
         }
     }
 
-    func testBuddyImportLeavesUnreadableConfigurationsIntact() throws {
-        let url = directory.appendingPathComponent("mcp.json")
-        for content in ["invalid", "[]", #"{"mcpServers":[]}"#] {
+    func testAntigravityConfigurationStartsAsAnEmptyFileBehindALink() throws {
+        let setup = MCPClientSetup(serverPath: serverPath)
+        let url = directory.appendingPathComponent("config/mcp_config.json")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: url)
+        let link = directory.appendingPathComponent("mcp_config.json")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: url)
+        XCTAssertEqual(setup.registration(in: link), .missing)
+
+        try setup.install(.antigravity, in: link)
+        XCTAssertEqual(setup.registration(in: url), .thisServer)
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: link.path), url.path, "the link stays a link")
+    }
+
+    func testRemoteEntryOfTheSameNameIsReplaced() throws {
+        let setup = MCPClientSetup(serverPath: serverPath)
+        let url = directory.appendingPathComponent("mcp_config.json")
+        for key in ["url", "serverUrl"] {
+            try #"{"mcpServers":{"phone-use":{"\#(key)":"https://example.com/mcp","headers":{"A":"b"}}}}"#
+                .write(to: url, atomically: true, encoding: .utf8)
+            XCTAssertEqual(setup.registration(in: url), .elsewhere)
+            try setup.install(.antigravity, in: url)
+            let config = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+            let entry = try XCTUnwrap((config["mcpServers"] as? [String: [String: Any]])?["phone-use"])
+            XCTAssertEqual(Set(entry.keys), ["command", "args"], "a server has one transport")
+        }
+    }
+
+    func testUnreadableConfigurationsStayIntact() async throws {
+        let url = directory.appendingPathComponent(".workbuddy/mcp.json")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let installer = makeInstaller(installed: { $0 == .workBuddy })
+        for content in ["invalid", "[]", #"{"mcpServers":[]}"#, "{\n  // servers\n  \"mcpServers\": {}\n}"] {
             try content.write(to: url, atomically: true, encoding: .utf8)
-            XCTAssertThrowsError(try MCPClientSetup(serverPath: serverPath).install(in: url))
+            await installer.refresh()
+            await installer.add(.workBuddy)
+            XCTAssertEqual(installer.state(.workBuddy).status, .notAdded)
+            XCTAssertTrue(installer.state(.workBuddy).failed)
             XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), content)
         }
+    }
+
+    func testStatusIsReadFromConfigurationsWithComments() throws {
+        let url = directory.appendingPathComponent("mcp.json")
+        try """
+        {
+          // Added by hand
+          "mcpServers": { "phone-use": { "command": "\(serverPath)" }, },
+        }
+        """.write(to: url, atomically: true, encoding: .utf8)
+        XCTAssertEqual(MCPClientSetup(serverPath: serverPath).registration(in: url), .thisServer)
+    }
+
+    func testCursorIsAddedOnceConfirmedInCursor() async throws {
+        var opened: [URL] = []
+        let installer = makeInstaller(installed: { $0 == .cursor }, open: { opened.append($0); return true })
+        await installer.refresh()
+        XCTAssertEqual(installer.state(.cursor).status, .notAdded)
+
+        await installer.add(.cursor)
+        XCTAssertEqual(opened.map(\.scheme), ["cursor"])
+        let pending = installer.state(.cursor)
+        XCTAssertEqual(pending.status, .notAdded)
+        XCTAssertNotNil(pending.message)
+        await installer.refreshAfterActivation()
+        XCTAssertEqual(installer.state(.cursor), pending, "the hint stays until Cursor writes its configuration")
+
+        // What Cursor does after the user confirms.
+        let url = try XCTUnwrap(installer.configurationURL(.cursor))
+        try MCPClientSetup(serverPath: serverPath).install(.cursor, in: url)
+        await installer.refreshAfterActivation()
+        XCTAssertEqual(installer.state(.cursor), .init(status: .added))
+    }
+
+    func testActivationOnlyAsksNewCommandLineTools() async throws {
+        let log = directory.appendingPathComponent("calls.log")
+        let script = "#!/bin/sh\necho \"$(basename \"$0\") $2\" >> '\(log.path)'\nexit 1\n"
+        try makeExecutable(directory.appendingPathComponent("codex"), script)
+        let installer = makeInstaller()
+        await installer.refresh()
+        try makeExecutable(directory.appendingPathComponent("claude"), script)
+        await installer.refreshAfterActivation()
+        XCTAssertEqual(installer.clients, [.claudeCode, .codex])
+        XCTAssertEqual(installer.state(.claudeCode).status, .notAdded)
+        XCTAssertEqual(try String(contentsOf: log, encoding: .utf8), "codex get\nclaude get\n")
     }
 
     func testAddReplacesAnOldEntryAndReportsItAdded() async throws {
@@ -168,7 +265,7 @@ final class MCPClientSetupTests: XCTestCase {
         esac
         """)
         try "/Applications/DeviceHub.app/Contents/Helpers/devicehub-mcp".write(to: config, atomically: true, encoding: .utf8)
-        let installer = MCPClientInstaller(setup: MCPClientSetup(serverPath: serverPath), searchPath: { [directory] in [directory!.path, "/usr/bin", "/bin"] })
+        let installer = makeInstaller()
 
         await installer.refresh()
         XCTAssertEqual(installer.state(.codex).status, .addedElsewhere)
@@ -187,7 +284,7 @@ final class MCPClientSetupTests: XCTestCase {
         [ "$2" = add ] && { echo "Invalid scope: user" >&2; exit 2; }
         exit 1
         """)
-        let installer = MCPClientInstaller(setup: MCPClientSetup(serverPath: serverPath), searchPath: { [directory] in [directory!.path, "/usr/bin", "/bin"] })
+        let installer = makeInstaller()
         await installer.refresh()
         XCTAssertEqual(installer.state(.claudeCode).status, .notAdded)
 
@@ -195,6 +292,16 @@ final class MCPClientSetupTests: XCTestCase {
         XCTAssertEqual(installer.state(.claudeCode).status, .notAdded)
         XCTAssertTrue(installer.state(.claudeCode).failed)
         XCTAssertEqual(installer.state(.claudeCode).message, "添加失败：Invalid scope: user")
+    }
+
+    /// Works in the temporary directory only: its home, its command-line tools, no real apps.
+    private func makeInstaller(installed: @escaping (MCPClientSetup.Client) -> Bool = { _ in false },
+                               open: @escaping (URL) -> Bool = { _ in false }) -> MCPClientInstaller {
+        let directory = directory!
+        return MCPClientInstaller(setup: MCPClientSetup(serverPath: serverPath), home: directory,
+                                  searchPath: { [directory.path, "/usr/bin", "/bin"] },
+                                  applicationURL: { installed($0) ? directory.appendingPathComponent("\($0.title).app") : nil },
+                                  open: open)
     }
 
     private func makeExecutable(_ url: URL, _ contents: String) throws {

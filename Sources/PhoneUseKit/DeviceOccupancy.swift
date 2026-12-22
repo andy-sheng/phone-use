@@ -6,7 +6,7 @@ public struct DeviceOccupant: Equatable, Sendable {
     /// The holder's own colors, as 0xRRGGBB, for a solid label in light and dark appearance.
     public struct Brand: Equatable, Sendable {
         public enum Mark: String, CaseIterable, Sendable {
-            case claude, codex, cursor, gemini, windsurf, vscode, zed, t3, opencode
+            case claude, codex, cursor, antigravity, codebuddy, gemini, windsurf, vscode, zed, t3, opencode
         }
 
         public let mark: Mark?

@@ -217,7 +217,7 @@ struct CompactDeviceWorkspace<Actions: View, Stage: View, Controls: View, SidePa
             HStack(spacing: 8) {
                 HStack(spacing: 8) {
                     if let occupant {
-                        AgentMarkView(occupant: occupant)
+                        AgentMarkView(mark: occupant.brand?.mark)
                             .frame(width: 22, height: 22)
                             .accessibilityLabel(occupant.name)
                     }
@@ -314,10 +314,10 @@ private extension View {
 }
 
 struct AgentMarkView: View {
-    let occupant: DeviceOccupant
+    let mark: DeviceOccupant.Brand.Mark?
 
     var body: some View {
-        if let mark = occupant.brand?.mark {
+        if let mark {
             markImage(mark)
                 .renderingMode(.template)
                 .resizable()
@@ -336,6 +336,29 @@ struct AgentMarkView: View {
             return Image(nsImage: image)
         }
         return Image(name, bundle: .module)
+    }
+}
+
+/// An agent's mark on its brand color with the outline and margins of a macOS app icon, for
+/// command-line agents listed beside apps.
+public struct AgentIcon: View {
+    let brand: DeviceOccupant.Brand
+    let size: CGFloat
+
+    public init(brand: DeviceOccupant.Brand, size: CGFloat) {
+        self.brand = brand
+        self.size = size
+    }
+
+    public var body: some View {
+        // The macOS icon grid: an 824 pt body with 185 pt corners on a 1024 pt canvas.
+        let body = size * 824 / 1024
+        AgentMarkView(mark: brand.mark)
+            .foregroundStyle(brand.onFill)
+            .frame(width: body * 0.62, height: body * 0.62)
+            .frame(width: body, height: body)
+            .background(brand.fill, in: RoundedRectangle(cornerRadius: body * 185 / 824, style: .continuous))
+            .frame(width: size, height: size)
     }
 }
 

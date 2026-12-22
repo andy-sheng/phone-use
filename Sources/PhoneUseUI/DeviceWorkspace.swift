@@ -1572,17 +1572,8 @@ private struct DeviceRow: View {
 extension DeviceOccupant {
     private static let neutral = Brand(background: 0x5E5E66)
 
-    /// The agent's brand color, following the window's light or dark appearance.
-    var fill: Color {
-        let brand = brand ?? Self.neutral
-        return .adaptive(light: brand.background, dark: brand.darkBackground)
-    }
-
-    /// Text and symbols drawn on `fill`.
-    var onFill: Color {
-        let brand = brand ?? Self.neutral
-        return .adaptive(light: brand.foreground, dark: brand.darkForeground)
-    }
+    var fill: Color { (brand ?? Self.neutral).fill }
+    var onFill: Color { (brand ?? Self.neutral).onFill }
 
     /// "刚刚", "8 秒前", "3 分钟前": the app's own locale may not be Chinese, so the system's
     /// relative style would mix languages.
@@ -1610,6 +1601,14 @@ extension DeviceOccupant {
         else { lines.append("正在执行操作。") }
         return lines.joined(separator: "\n")
     }
+}
+
+extension DeviceOccupant.Brand {
+    /// The agent's brand color, following the window's light or dark appearance.
+    var fill: Color { .adaptive(light: background, dark: darkBackground) }
+
+    /// Text and symbols drawn on `fill`.
+    var onFill: Color { .adaptive(light: foreground, dark: darkForeground) }
 }
 
 private extension Color {

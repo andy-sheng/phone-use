@@ -200,19 +200,20 @@ Android 版（`Mobile/Android`，Android 10 及以上）使用同一个远程访
 
 ## 连接 AI 助手（MCP）
 
-MCP 使用标准输入输出传输，启动命令为应用包中 MCP 服务的绝对路径，无需先启动应用。打开「设置 › AI 助手」（⌘, 或 PhoneUse 菜单 ›「连接 AI 助手…」），页面会按本机安装情况显示导入选项：
+MCP 使用标准输入输出传输，启动命令为应用包中 MCP 服务的绝对路径，无需先启动应用。打开「设置 › AI 助手」（⌘, 或 PhoneUse 菜单 ›「连接 AI 助手…」），页面会列出本机已安装的助手及其配置状态，点击「添加」即可：
 
 <p align="center">
-  <img src="Images/ai-assistant-settings.png" width="640" alt="PhoneUse 设置中的 AI 助手页：显示 MCP 服务路径，Claude Code 和 Codex 均已添加，并附有对应的终端命令">
+  <img src="Images/ai-assistant-settings.png" width="480" alt="PhoneUse 设置中的 AI 助手页：逐行列出本机的 AI 助手，Claude Code、Codex 和 Cursor 已添加，Antigravity 等可点击「添加」；下方是 MCP 服务路径和 JSON 配置">
 </p>
 
-- **WorkBuddy、CodeBuddy IDE**：点击对应的添加按钮，将 `phone-use` 合并到用户配置 `~/.workbuddy/mcp.json` 或 `~/.codebuddy/mcp.json`。
-- **Cursor**：点击「添加到 Cursor」，然后在 Cursor 中确认安装。
-- **Claude Code、Codex、CodeBuddy Code**：检测到对应的 `claude`、`codex` 或 `codebuddy` 命令后，可一键添加或更新。
+- **Claude Code、Codex、CodeBuddy Code**：检测到 `claude`、`codex` 或 `codebuddy` 命令后，通过该命令添加。「更多」菜单（⋯）可复制对应的终端命令。
+- **Cursor**：点击后在 Cursor 中确认安装，回到 PhoneUse 时状态会自动更新。
+- **Antigravity**：将 `phone-use` 合并到 `~/.gemini/config/mcp_config.json`，Antigravity 应用、Antigravity IDE 和 `agy` CLI 共用这份配置。添加后新开会话；如果看不到工具，请重启 Antigravity。
+- **WorkBuddy、CodeBuddy IDE**：将 `phone-use` 合并到 `~/.workbuddy/mcp.json` 或 `~/.codebuddy/mcp.json`，然后在应用中确认启用。
 
-页面也提供 MCP 服务的实际路径和手动配置 JSON。手动配置方法见 [README](../README.md#连接-ai-助手)。
+合并时保留配置文件中的其他内容；文件不是标准 JSON（例如带注释）时不会改写，需手动添加。页面下方提供 MCP 服务的实际路径和 JSON 配置。手动配置方法见 [README](../README.md#连接-ai-助手)。
 
-对于 Claude Code 和 Codex，如果已有配置指向其他路径，设置页会显示为「指向其他位置」，点击「更新」即可。设备未就绪时，工具错误会提示助手请用户在 PhoneUse 中完成配对等准备。
+如果已有配置指向其他路径，设置页会提示「指向其他位置的 PhoneUse」，点击「更新」即可。设备未就绪时，工具错误会提示助手请用户在 PhoneUse 中完成配对等准备。
 
 ### 工具目录
 

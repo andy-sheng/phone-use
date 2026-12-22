@@ -1,14 +1,16 @@
 import AppKit
+import PhoneUseMCP
+import PhoneUseUI
 import SwiftUI
 
-/// Tracks whether each client's CLI is installed and already points at this `phone-use-mcp`.
+/// Finds the MCP clients installed on this Mac and whether each already points at this
+/// `phone-use-mcp`.
 @MainActor
 final class MCPClientInstaller: ObservableObject {
     typealias Client = MCPClientSetup.Client
 
     enum Status: Equatable {
         case checking
-        case toolMissing
         case notAdded
         case added
         /// Configured under the same name, but for another copy of PhoneUse (or an old path).
@@ -23,76 +25,134 @@ final class MCPClientInstaller: ObservableObject {
     }
 
     let setup: MCPClientSetup?
+    /// Installed clients; nil until the first detection finishes.
+    @Published private(set) var clients: [Client]?
     @Published private(set) var states: [Client: State] = [:]
-    @Published private(set) var installedCLIs: [Client] = []
-    @Published private(set) var installedApps: [MCPClientSetup.DesktopClient] = []
-    private let appInstalled: (MCPClientSetup.DesktopClient) -> Bool
+    private(set) var applications: [Client: URL] = [:]
+    private let home: URL
+    private let applicationURL: (Client) -> URL?
     private let searchPath: () async -> [String]
+    private let open: (URL) -> Bool
     private var path: [String] = []
 
     init(setup: MCPClientSetup? = MCPClientSetup.serverURL().map { MCPClientSetup(serverPath: $0.path) },
+         home: URL = FileManager.default.homeDirectoryForCurrentUser,
          searchPath: @escaping () async -> [String] = { await CommandLineTools.searchPath() },
-         appInstalled: @escaping (MCPClientSetup.DesktopClient) -> Bool = { $0.isInstalled }) {
+         applicationURL: @escaping (Client) -> URL? = { $0.applicationURL },
+         open: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
         self.setup = setup
+        self.home = home
         self.searchPath = searchPath
-        self.appInstalled = appInstalled
+        self.applicationURL = applicationURL
+        self.open = open
     }
 
     func state(_ client: Client) -> State {
         states[client] ?? State()
     }
 
+    func configurationURL(_ client: Client) -> URL? {
+        client.configurationPath.map { home.appendingPathComponent($0) }
+    }
+
     func refresh() async {
         guard setup != nil else { return }
-        installedApps = MCPClientSetup.DesktopClient.allCases.filter(appInstalled)
         path = await searchPath()
-        installedCLIs = Client.allCases.filter { tool($0) != nil }
-        await withTaskGroup(of: Void.self) { group in
-            for client in Client.allCases {
-                group.addTask { await self.refresh(client) }
-            }
-        }
+        detect()
+        await check(clients ?? [])
+    }
+
+    /// Catches up with what happened in other apps, such as confirming the installation in
+    /// Cursor. Known command-line clients are left alone: asking them takes seconds.
+    func refreshAfterActivation() async {
+        guard setup != nil, let known = clients else { return }
+        detect()
+        await check((clients ?? []).filter { $0.integration != .commandLine || !known.contains($0) })
     }
 
     /// Adds the server, replacing an entry of the same name so an old path gets updated.
     func add(_ client: Client) async {
-        guard let setup, let tool = tool(client) else { return }
-        states[client] = State(status: .working)
-        _ = await CommandLineTools.run(tool, setup.removeArguments(client), path: path)
-        let result = await CommandLineTools.run(tool, setup.addArguments(client), path: path)
-        await refresh(client)
-        if result.succeeded {
-            states[client]?.message = "已添加。在 \(client.title) 中新开会话即可使用 phone-use 工具。"
-        } else {
-            let detail = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
-            states[client]?.message = "添加失败：\(detail.isEmpty ? "退出码 \(result.status)" : detail)"
-            states[client]?.failed = true
+        guard let setup, state(client).status != .working else { return }
+        switch client.integration {
+        case .commandLine:
+            guard let tool = tool(client) else {
+                return report("找不到 \(client.executableName ?? client.title) 命令。", for: client, failed: true)
+            }
+            states[client] = State(status: .working)
+            _ = await CommandLineTools.run(tool, setup.removeArguments(client), path: path)
+            let result = await CommandLineTools.run(tool, setup.addArguments(client), path: path)
+            await check([client])
+            if result.succeeded {
+                report("新开会话后即可使用 phone-use 工具。", for: client)
+            } else {
+                let detail = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
+                report("添加失败：\(detail.isEmpty ? "退出码 \(result.status)" : detail)", for: client, failed: true)
+            }
+        case .configurationFile(let path):
+            do {
+                try setup.install(client, in: home.appendingPathComponent(path))
+                await check([client])
+                report(client == .antigravity
+                       ? "新开会话后即可使用。如果看不到 phone-use 工具，请重启 Antigravity。"
+                       : "请在 \(client.title) 中确认启用 phone-use。", for: client)
+            } catch {
+                report("写入失败：\(error.localizedDescription) 可使用下方 JSON 手动配置。", for: client, failed: true)
+            }
+        case .installLink(let path):
+            if let link = setup.cursorInstallURL, open(link) {
+                report("请在 \(client.title) 中确认安装。", for: client)
+            } else {
+                report("无法打开 \(client.title)。可将下方 JSON 合并到 ~/\(path)。", for: client, failed: true)
+            }
         }
     }
 
-    private func refresh(_ client: Client) async {
-        guard let setup else { return }
-        guard let tool = tool(client) else {
-            states[client] = State(status: .toolMissing)
-            return
+    private func report(_ message: String, for client: Client, failed: Bool = false) {
+        states[client] = State(status: state(client).status, message: message, failed: failed)
+    }
+
+    private func detect() {
+        var found: [Client: URL] = [:]
+        for client in Client.allCases { found[client] = applicationURL(client) }
+        applications = found
+        clients = Client.allCases.filter { found[$0] != nil || tool($0) != nil }
+    }
+
+    private func check(_ clients: [Client]) async {
+        await withTaskGroup(of: Void.self) { group in
+            for client in clients {
+                group.addTask { await self.check(client) }
+            }
         }
-        let result = await CommandLineTools.run(tool, setup.getArguments(client), path: path)
-        let status: Status = !result.succeeded ? .notAdded
-            : setup.describesThisServer(result.output) ? .added : .addedElsewhere
-        states[client] = State(status: status)
+    }
+
+    private func check(_ client: Client) async {
+        guard let setup else { return }
+        let registration: MCPClientSetup.Registration
+        if let url = configurationURL(client) {
+            registration = setup.registration(in: url)
+        } else if let tool = tool(client) {
+            registration = setup.registration(from: await CommandLineTools.run(tool, setup.getArguments(client), path: path))
+        } else {
+            registration = .missing
+        }
+        let status: Status = switch registration {
+        case .missing: .notAdded
+        case .thisServer: .added
+        case .elsewhere: .addedElsewhere
+        }
+        // A message such as "confirm in Cursor" stays until something changes.
+        if state(client).status != status { states[client] = State(status: status) }
     }
 
     private func tool(_ client: Client) -> URL? {
-        CommandLineTools.locate(client.executableName, in: path)
+        client.executableName.flatMap { CommandLineTools.locate($0, in: path) }
     }
 }
 
-/// Settings › AI 助手: how to connect MCP clients, following Xcode's Intelligence settings.
+/// Settings › AI 助手: how to connect MCP clients, one row per client installed on this Mac.
 struct MCPSettingsView: View {
-    @Environment(\.openURL) private var openURL
     @StateObject private var installer: MCPClientInstaller
-    @State private var cursorOpenFailed = false
-    @State private var importMessages: [MCPClientSetup.DesktopClient: String] = [:]
 
     init() {
         _installer = StateObject(wrappedValue: MCPClientInstaller())
@@ -104,169 +164,214 @@ struct MCPSettingsView: View {
 
     var body: some View {
         Form {
-            Section {
-                Text("让本机的 AI 助手通过 MCP 查看和操作已连接的设备。助手第一次调用工具时，PhoneUse 会在后台自动启动；新设备需要先在主窗口完成配对等准备。")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let setup = installer.setup {
-                    LabeledContent("MCP 服务") {
-                        CopyableText(setup.serverPath)
-                    }
-                } else {
-                    Label("找不到 phone-use-mcp，请重新安装 PhoneUse。", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                }
-            } header: {
-                Text("Model Context Protocol")
-            }
-
             if let setup = installer.setup {
-                ForEach(installer.installedCLIs) { client in
-                    Section(client.title) {
-                        ClientRow(client: client, state: installer.state(client)) {
-                            Task { await installer.add(client) }
+                Section {
+                    if let clients = installer.clients {
+                        if clients.isEmpty {
+                            Text("没有检测到支持一键添加的 AI 助手，可使用下方配置手动添加。")
+                                .foregroundStyle(.secondary)
                         }
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("终端命令").font(.caption).foregroundStyle(.secondary)
-                            CopyableText(setup.shellCommand(client))
+                        ForEach(clients) { client in
+                            ClientRow(client: client, state: installer.state(client),
+                                      application: installer.applications[client],
+                                      configuration: installer.configurationURL(client),
+                                      command: setup.shellCommand(client)) {
+                                Task { await installer.add(client) }
+                            }
                         }
-                    }
-                }
-                ForEach(installer.installedApps) { client in
-                    Section(client.rawValue) {
-                        if let path = client.configPath {
-                            LabeledContent("~/\(path)") {
-                                Button("添加到 \(client.rawValue)") {
-                                    do {
-                                        let home = FileManager.default.homeDirectoryForCurrentUser
-                                        try setup.install(in: home.appendingPathComponent(path))
-                                        importMessages[client] = "已写入配置，请在 \(client.rawValue) 中确认启用 phone-use。"
-                                    } catch {
-                                        importMessages[client] = "写入失败：\(error.localizedDescription) 可使用下方 JSON 手动配置。"
-                                    }
-                                }
-                            }
-                            if let message = importMessages[client] {
-                                Text(message).font(.caption).textSelection(.enabled)
-                            }
-                        } else if let url = setup.cursorInstallURL {
-                            LabeledContent("在 Cursor 中确认安装 phone-use") {
-                                Button("添加到 Cursor") {
-                                    openURL(url) { accepted in cursorOpenFailed = !accepted }
-                                }
-                            }
-                            if cursorOpenFailed {
-                                Text("无法打开 Cursor。可将下方 JSON 配置合并到 ~/.cursor/mcp.json。")
-                                    .font(.caption)
-                                    .foregroundStyle(.orange)
-                            }
+                    } else {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("正在检测已安装的 AI 助手…").foregroundStyle(.secondary)
                         }
                     }
+                } header: {
+                    Text("本机的 AI 助手")
+                } footer: {
+                    SectionFooter("添加后，助手可以通过 MCP 查看和操作已连接的设备。助手第一次调用工具时，PhoneUse 会在后台自动启动；新设备需要先在主窗口完成配对等准备。")
                 }
-                Section("手动配置") {
-                    Text("此配置同时提供设备操作和 iPhone 网页调试工具。可将以下内容合并到客户端的 MCP 配置中。")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    CopyableText(setup.jsonConfiguration)
+
+                Section {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("MCP 服务")
+                            Text(setup.serverPath)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                        }
+                        Spacer()
+                        CopyButton("复制路径", value: setup.serverPath)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("JSON 配置")
+                            Spacer()
+                            CopyButton("复制 JSON 配置", value: setup.jsonConfiguration)
+                        }
+                        Text(setup.jsonConfiguration)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } header: {
+                    Text("手动配置")
+                } footer: {
+                    SectionFooter("其他支持 MCP 的客户端，可将 JSON 合并到它的 MCP 配置中，或把服务路径设为启动命令。")
                 }
+            } else {
+                Label("找不到 phone-use-mcp，请重新安装 PhoneUse。", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
             }
         }
         .formStyle(.grouped)
-        .frame(minWidth: 560, idealWidth: 620, minHeight: 480, idealHeight: 640)
+        .frame(width: 560)
+        .frame(minHeight: 420, idealHeight: 640)
         .task { await installer.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await installer.refreshAfterActivation() }
+        }
+    }
+}
+
+private struct SectionFooter: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
 private struct ClientRow: View {
     let client: MCPClientSetup.Client
     let state: MCPClientInstaller.State
+    let application: URL?
+    let configuration: URL?
+    let command: String?
     let add: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                status
-                Spacer()
-                switch state.status {
-                case .notAdded:
-                    Button("添加到 \(client.title)", action: add)
-                case .addedElsewhere:
-                    Button("更新", action: add)
-                case .added:
-                    Button("重新添加", action: add)
-                case .checking, .toolMissing, .working:
-                    EmptyView()
-                }
-            }
-            if let message = state.message {
-                Text(message)
+        HStack(spacing: 10) {
+            icon.accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(client.title).fontWeight(.medium)
+                detail
                     .font(.caption)
-                    .foregroundStyle(state.failed ? .orange : .secondary)
-                    .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            Spacer(minLength: 12)
+            status
+            Menu {
+                if state.status == .added {
+                    Button("重新添加", action: add)
+                }
+                if let command {
+                    Button("复制终端命令") { NSPasteboard.general.copy(command) }
+                }
+                if let configuration {
+                    Button("在 Finder 中显示配置文件") {
+                        NSWorkspace.shared.activateFileViewerSelecting([configuration.resolvingSymlinksInPath()])
+                    }
+                    .disabled(!FileManager.default.fileExists(atPath: configuration.path))
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("\(client.title) 的更多操作")
+        }
+    }
+
+    @ViewBuilder private var icon: some View {
+        let size: CGFloat = 32
+        if let application {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: application.path))
+                .resizable()
+                .frame(width: size, height: size)
+        } else {
+            AgentIcon(brand: MCPClient(name: client.title).brand, size: size)
+        }
+    }
+
+    @ViewBuilder private var detail: some View {
+        if let message = state.message {
+            Text(message)
+                .foregroundStyle(state.failed ? .orange : .secondary)
+                .textSelection(.enabled)
+        } else if state.status == .addedElsewhere {
+            Text("已添加，但指向其他位置的 PhoneUse").foregroundStyle(.orange)
+        } else {
+            Text(client.configurationPath.map { "~/\($0)" } ?? "命令行工具").foregroundStyle(.secondary)
         }
     }
 
     @ViewBuilder private var status: some View {
         switch state.status {
-        case .checking:
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.small)
-                Text("正在检查…").foregroundStyle(.secondary)
-            }
-        case .working:
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.small)
-                Text("正在添加…").foregroundStyle(.secondary)
-            }
-        case .toolMissing:
-            Label("未找到 \(client.executableName) 命令。安装 \(client.title) 后可一键添加，也可以在终端运行下面的命令。",
-                  systemImage: "questionmark.circle")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        case .checking, .working:
+            ProgressView()
+                .controlSize(.small)
+                .accessibilityLabel(state.status == .working ? "正在添加" : "正在检查")
         case .notAdded:
-            Label("未添加", systemImage: "circle")
-                .foregroundStyle(.secondary)
-        case .added:
-            Label("已添加", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+            Button("添加", action: add)
+                .accessibilityLabel("添加到 \(client.title)")
         case .addedElsewhere:
-            Label("已添加，但指向其他位置的 PhoneUse", systemImage: "exclamationmark.circle.fill")
-                .foregroundStyle(.orange)
+            Button("更新", action: add)
+                .accessibilityLabel("更新 \(client.title) 的配置")
+        case .added:
+            HStack(spacing: 4) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                    .accessibilityHidden(true)
+                Text("已添加").foregroundStyle(.secondary)
+            }
+            .font(.callout)
         }
     }
 }
 
-/// Monospaced, selectable text with a copy button.
-private struct CopyableText: View {
+/// Copies `value`, confirming with a checkmark.
+private struct CopyButton: View {
+    let title: String
     let value: String
     @State private var copied = false
 
-    init(_ value: String) {
+    init(_ title: String, value: String) {
+        self.title = title
         self.value = value
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Text(value)
-                .font(.system(.callout, design: .monospaced))
-                .multilineTextAlignment(.leading)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(copied ? "已复制" : "复制") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(value, forType: .string)
-                copied = true
-                Task {
-                    try? await Task.sleep(for: .seconds(1.5))
-                    copied = false
-                }
+        Button {
+            NSPasteboard.general.copy(value)
+            copied = true
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                copied = false
             }
-            .controlSize(.small)
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .frame(width: 16, height: 16)
         }
+        .buttonStyle(.borderless)
+        .help(title)
+        .accessibilityLabel(copied ? "已复制" : title)
+    }
+}
+
+private extension NSPasteboard {
+    func copy(_ string: String) {
+        clearContents()
+        setString(string, forType: .string)
     }
 }
 

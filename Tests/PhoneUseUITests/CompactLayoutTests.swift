@@ -115,9 +115,7 @@ final class CompactLayoutTests: XCTestCase {
 
     func testEveryAgentMarkRendersAtCapsuleSize() throws {
         for mark in DeviceOccupant.Brand.Mark.allCases {
-            let occupant = DeviceOccupant(holderID: "fixture", name: mark.rawValue, since: .now, lastActive: .now,
-                                          brand: .init(background: 0, mark: mark))
-            let renderer = ImageRenderer(content: AgentMarkView(occupant: occupant).frame(width: 22, height: 22))
+            let renderer = ImageRenderer(content: AgentMarkView(mark: mark).frame(width: 22, height: 22))
             renderer.scale = 2
             let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
             let filled = (0..<bitmap.pixelsWide).reduce(0) { total, x in

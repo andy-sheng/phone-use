@@ -1,14 +1,29 @@
 import AppKit
 
 /// How MCP clients are told about `phone-use-mcp`: the commands and configuration the MCP
-/// settings page shows, and the one-click setup that runs a client's own `mcp add`.
+/// settings page shows, and the one-click setup through a client's own `mcp add`, its
+/// configuration file or its install link.
 struct MCPClientSetup {
     static let serverName = "phone-use"
 
     enum Client: String, CaseIterable, Identifiable {
         case claudeCode
         case codex
+        case cursor
+        case antigravity
         case codeBuddyCode
+        case codeBuddyIDE
+        case workBuddy
+
+        /// How the server gets into the client.
+        enum Integration: Equatable {
+            /// The client's command-line tool manages its MCP servers.
+            case commandLine
+            /// The server is merged into this file, relative to the home directory.
+            case configurationFile(String)
+            /// The client asks for confirmation, then writes this file itself.
+            case installLink(configuration: String)
+        }
 
         var id: String { rawValue }
 
@@ -16,47 +31,72 @@ struct MCPClientSetup {
             switch self {
             case .claudeCode: "Claude Code"
             case .codex: "Codex"
-            case .codeBuddyCode: "CodeBuddy Code（CLI）"
+            case .cursor: "Cursor"
+            case .antigravity: "Antigravity"
+            case .codeBuddyCode: "CodeBuddy Code"
+            case .codeBuddyIDE: "CodeBuddy IDE"
+            case .workBuddy: "WorkBuddy"
             }
         }
 
-        /// The command-line tool that manages this client's MCP servers.
-        var executableName: String {
+        var integration: Integration {
+            switch self {
+            case .claudeCode, .codex, .codeBuddyCode: .commandLine
+            case .cursor: .installLink(configuration: ".cursor/mcp.json")
+            // Shared by the Antigravity app, Antigravity IDE and the agy CLI.
+            case .antigravity: .configurationFile(".gemini/config/mcp_config.json")
+            case .codeBuddyIDE: .configurationFile(".codebuddy/mcp.json")
+            case .workBuddy: .configurationFile(".workbuddy/mcp.json")
+            }
+        }
+
+        /// The configuration file relative to the home directory; nil when only the client's
+        /// command-line tool knows it.
+        var configurationPath: String? {
+            switch integration {
+            case .commandLine: nil
+            case .configurationFile(let path), .installLink(let path): path
+            }
+        }
+
+        /// The client's command-line tool. For Antigravity it only tells that the client is installed.
+        var executableName: String? {
             switch self {
             case .claudeCode: "claude"
             case .codex: "codex"
             case .codeBuddyCode: "codebuddy"
+            case .antigravity: "agy"
+            case .cursor, .codeBuddyIDE, .workBuddy: nil
             }
         }
+
+        private var bundleIdentifiers: [String] {
+            switch self {
+            case .claudeCode, .codex, .codeBuddyCode: []
+            case .cursor: ["com.todesktop.230313mzl4w4u92"]
+            case .antigravity: ["com.google.antigravity", "com.google.antigravity-ide"]
+            case .codeBuddyIDE: ["com.tencent.codebuddycn", "com.tencent.codebuddy"]
+            case .workBuddy: ["com.tencent.workbuddy.mac"]
+            }
+        }
+
+        /// The installed app, for clients that are apps.
+        var applicationURL: URL? {
+            bundleIdentifiers.lazy
+                .compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+                .first { FileManager.default.fileExists(atPath: $0.path) }
+        }
+
+        /// Antigravity documents a fixed set of keys per server, without `type`.
+        fileprivate var declaresTransportType: Bool { self != .antigravity }
     }
 
-    enum DesktopClient: String, CaseIterable, Identifiable {
-        case cursor = "Cursor"
-        case workBuddy = "WorkBuddy"
-        case codeBuddy = "CodeBuddy IDE"
-
-        var id: Self { self }
-
-        var isInstalled: Bool {
-            let identifiers: [String]
-            switch self {
-            case .cursor: identifiers = ["com.todesktop.230313mzl4w4u92"]
-            case .workBuddy: identifiers = ["com.tencent.workbuddy.mac"]
-            case .codeBuddy: identifiers = ["com.tencent.codebuddycn", "com.tencent.codebuddy"]
-            }
-            return identifiers.contains { id in
-                guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return false }
-                return FileManager.default.fileExists(atPath: url.path)
-            }
-        }
-
-        var configPath: String? {
-            switch self {
-            case .cursor: nil // Cursor imports via its install link.
-            case .workBuddy: ".workbuddy/mcp.json"
-            case .codeBuddy: ".codebuddy/mcp.json"
-            }
-        }
+    /// What a client's configuration says about the `phone-use` server.
+    enum Registration: Equatable {
+        case missing
+        case thisServer
+        /// Configured under the same name, but for another copy of PhoneUse (or an old path).
+        case elsewhere
     }
 
     /// Absolute path of `phone-use-mcp`.
@@ -66,16 +106,16 @@ struct MCPClientSetup {
     func addArguments(_ client: Client) -> [String] {
         switch client {
         case .claudeCode: ["mcp", "add", "-s", "user", Self.serverName, "--", serverPath]
-        case .codex: ["mcp", "add", Self.serverName, "--", serverPath]
         case .codeBuddyCode: ["mcp", "add", "--scope", "user", Self.serverName, "--", serverPath]
+        default: ["mcp", "add", Self.serverName, "--", serverPath]
         }
     }
 
     func removeArguments(_ client: Client) -> [String] {
         switch client {
         case .claudeCode: ["mcp", "remove", "-s", "user", Self.serverName]
-        case .codex: ["mcp", "remove", Self.serverName]
         case .codeBuddyCode: ["mcp", "remove", Self.serverName, "--scope", "user"]
+        default: ["mcp", "remove", Self.serverName]
         }
     }
 
@@ -83,22 +123,37 @@ struct MCPClientSetup {
         ["mcp", "get", Self.serverName]
     }
 
-    /// The add command as typed in a terminal.
-    func shellCommand(_ client: Client) -> String {
-        ([client.executableName] + addArguments(client)).map(Self.shellQuoted).joined(separator: " ")
+    /// The add command as typed in a terminal, for clients set up through their command-line tool.
+    func shellCommand(_ client: Client) -> String? {
+        guard client.integration == .commandLine, let tool = client.executableName else { return nil }
+        return ([tool] + addArguments(client)).map(Self.shellQuoted).joined(separator: " ")
     }
 
     private var serverConfiguration: [String: String] { ["command": serverPath] }
 
-    func install(in configurationURL: URL) throws {
+    /// Reads `configurationURL` leniently: some clients accept comments and trailing commas.
+    func registration(in configurationURL: URL) -> Registration {
+        guard let data = try? Data(contentsOf: configurationURL),
+              let config = try? JSONSerialization.jsonObject(with: data, options: .json5Allowed) as? [String: Any],
+              let entry = (config["mcpServers"] as? [String: Any])?[Self.serverName] as? [String: Any]
+        else { return .missing }
+        return entry["command"] as? String == serverPath ? .thisServer : .elsewhere
+    }
+
+    /// Merges the server into the JSON file `client` reads, leaving everything else in it alone.
+    /// A file that is not plain JSON is left untouched and reported as an error.
+    func install(_ client: Client, in configurationURL: URL) throws {
         let url = configurationURL.resolvingSymlinksInPath()
         var config: [String: Any] = [:]
         do {
             let data = try Data(contentsOf: url)
-            guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                throw CocoaError(.propertyListReadCorrupt)
+            // Antigravity creates its configuration as an empty file.
+            if !String(decoding: data, as: UTF8.self).allSatisfy(\.isWhitespace) {
+                guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    throw CocoaError(.propertyListReadCorrupt)
+                }
+                config = object
             }
-            config = object
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         }
@@ -108,8 +163,10 @@ struct MCPClientSetup {
             servers = entries
         }
         let existing = servers[Self.serverName] as? [String: Any]
-        var entry = existing?["url"] == nil ? existing ?? [:] : [:]
-        entry["type"] = "stdio"
+        // Settings such as `disabled` stay, except when the entry was for a remote server.
+        let isRemote = existing?["url"] != nil || existing?["serverUrl"] != nil
+        var entry = isRemote ? [:] : existing ?? [:]
+        if client.declaresTransportType { entry["type"] = "stdio" }
         entry["command"] = serverPath
         entry["args"] = [String]()
         if let existing, NSDictionary(dictionary: existing).isEqual(to: entry) { return }
@@ -140,9 +197,10 @@ struct MCPClientSetup {
         return data.map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 
-    /// Whether `mcp get` output describes a server started from this `serverPath`.
-    func describesThisServer(_ output: String) -> Bool {
-        output.contains(serverPath)
+    /// What `mcp get` reported.
+    func registration(from result: CommandLineTools.Result) -> Registration {
+        guard result.succeeded else { return .missing }
+        return result.output.contains(serverPath) ? .thisServer : .elsewhere
     }
 
     static func shellQuoted(_ argument: String) -> String {
