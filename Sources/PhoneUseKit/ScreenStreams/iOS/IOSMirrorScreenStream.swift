@@ -4,7 +4,8 @@ import QuartzCore
 
 /// Renders the daemon's `/stream.bin`: frames of `[u32 BE length][kind][HEVC NAL units, each
 /// prefixed by a u32 BE length]`, where kind 0 is a keyframe, 1 a delta and 2 a keyframe that
-/// follows dropped data and needs a decoder reset.
+/// follows dropped data and needs a decoder reset. Higher kinds carry JSON for the library's own
+/// web viewer (decoder configuration, rotation, whether the device still answers) and are skipped.
 @MainActor
 final class MirrorScreenStream: ScreenStream {
     let kind = ScreenStreamKind.mirror
@@ -35,7 +36,7 @@ final class MirrorScreenStream: ScreenStream {
     }
 
     /// Asks the daemon for a fresh keyframe (an RTCP PLI; the server rate-limits it). A static
-    /// screen otherwise sends new frames only every few seconds.
+    /// screen otherwise sends no frames until something on it changes.
     func requestKeyFrame() async {
         guard let streamURL, var components = URLComponents(url: streamURL, resolvingAgainstBaseURL: false) else { return }
         components.path = "/pli"
@@ -79,6 +80,7 @@ final class MirrorScreenStream: ScreenStream {
                     guard length > 0 else { continue }
                     let frame = try await reader.read(length)
                     let frameKind = frame[frame.startIndex]
+                    guard frameKind <= 2 else { continue }
                     if frameKind == 2 {
                         recordingSink.reset()
                         renderer.flush()

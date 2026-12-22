@@ -35,7 +35,6 @@ from pymobiledevice3.pair_records import (
     get_remote_pairing_record_filename,
     iter_remote_pair_records_by_identifier,
 )
-from pymobiledevice3.remote import userspace_tunnel
 from pymobiledevice3.remote.remote_service_discovery import RemoteServiceDiscoveryService
 from pymobiledevice3.remote.tunnel_service import (
     CoreDeviceTunnelProxy,
@@ -46,7 +45,7 @@ from pymobiledevice3.remote.tunnel_service import (
     RemotePairingTunnelService,
     _match_remote_pair_record,
 )
-from pymobiledevice3.remote.userspace_tunnel import UserspaceRsdTunnel
+from pymobiledevice3.remote.userspace_tunnel import TunnelProvider, UserspaceRsdTunnel
 from pymobiledevice3.remote.xpc_message import XpcUInt64Type
 from pymobiledevice3.usbmux import list_devices
 
@@ -337,9 +336,9 @@ def _known_endpoints() -> list[tuple[str, int]]:
         return []
 
 
-async def _network_tunnel_provider(serial: Optional[str], autopair: bool, remotepairing_fallback: bool) -> Any:
-    # A worker owns one tunnel, so this hook can use the same in-process stack
-    # with CoreDeviceProxy over an existing system Wi-Fi connection as over USB.
+async def _network_tunnel_provider(serial: str) -> TunnelProvider:
+    # CoreDeviceProxy over an existing system Wi-Fi connection feeds the same in-process
+    # stack as over USB.
     try:
         devices = await list_devices()
     except Exception as error:
@@ -350,7 +349,7 @@ async def _network_tunnel_provider(serial: Optional[str], autopair: bool, remote
         try:
             if not lockdown.paired:
                 raise RpcError("notReady", "The system Wi-Fi connection is not trusted")
-            return await CoreDeviceTunnelProxy.create(lockdown), lockdown
+            return TunnelProvider(await CoreDeviceTunnelProxy.create(lockdown), lockdown)
         except InvalidServiceError:
             # Older systems may expose network lockdown without CoreDeviceProxy.
             # Preserve their existing RemotePairing transport.
@@ -358,7 +357,7 @@ async def _network_tunnel_provider(serial: Optional[str], autopair: bool, remote
         except BaseException:
             await lockdown.close()
             raise
-    return await _remote_pairing_service(serial), None
+    return TunnelProvider(await _remote_pairing_service(serial))
 
 
 class PairingRejected(Exception):
@@ -535,10 +534,7 @@ class NetworkTunnel:
     """System Wi-Fi or RemotePairing into the same TCP/IP stack as `UsbTunnel`."""
 
     def __init__(self, udid: str) -> None:
-        # UserspaceRsdTunnel only reaches devices through usbmuxd. Its provider hook is process-wide,
-        # which is safe because a worker process holds exactly one tunnel.
-        userspace_tunnel._create_no_root_tunnel_provider = _network_tunnel_provider
-        self._tunnel = UserspaceRsdTunnel(serial=udid, autopair=False)
+        self._tunnel = UserspaceRsdTunnel(serial=udid, provider_factory=lambda: _network_tunnel_provider(udid))
 
     async def open(self) -> RemoteServiceDiscoveryService:
         try:

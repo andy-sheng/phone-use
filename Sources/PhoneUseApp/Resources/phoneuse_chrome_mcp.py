@@ -36,6 +36,8 @@ async def rpc(path, method, **params):
 class PageChannel:
     """A CdpBrowser page target using the worker's already-translated CDP stream."""
 
+    is_flat = False  # Always a web page: only those are listed, never a JSContext.
+
     def __init__(self, reader, writer):
         self.reader, self.writer = reader, writer
 

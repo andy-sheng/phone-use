@@ -1,2 +1,2 @@
-pymobiledevice3==11.49.5
+pymobiledevice3==11.82.0
 Pillow==12.0.0

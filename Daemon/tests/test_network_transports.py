@@ -12,7 +12,7 @@ from devicehubd.protocol import RpcError
 from devicehubd.remote_addresses import RemoteAddressStore
 from devicehubd.supervisor import DeviceRecord, Supervisor
 from devicehubd import transports
-from devicehubd.transports import ENDPOINTS_ENV, NETWORK_TTL, REACHABILITY_AFTER, SYSTEM_NETWORK_TTL, Attachment, NetworkDiscovery, UsbDiscovery, _network_tunnel_provider, _remote_pairing_service
+from devicehubd.transports import ENDPOINTS_ENV, NETWORK_TTL, REACHABILITY_AFTER, SYSTEM_NETWORK_TTL, Attachment, NetworkDiscovery, UsbDiscovery, DeviceRefused, NetworkTunnel, _network_tunnel_provider, _remote_pairing_service
 
 
 def device(serial, connection):
@@ -162,7 +162,7 @@ class NetworkTunnelProviderTests(unittest.IsolatedAsyncioTestCase):
                 patch('devicehubd.transports.create_using_usbmux', new=AsyncMock(return_value=lockdown)) as create, \
                 patch('devicehubd.transports.CoreDeviceTunnelProxy.create', new=AsyncMock(return_value=proxy)), \
                 patch('devicehubd.transports._remote_pairing_service', new=AsyncMock()) as remote:
-            self.assertEqual(await _network_tunnel_provider('friday', True, True), (proxy, lockdown))
+            self.assertEqual(await _network_tunnel_provider('friday'), (proxy, lockdown))
         create.assert_awaited_once_with(serial='friday', autopair=False, connection_type='Network')
         remote.assert_not_awaited()
         lockdown.close.assert_not_awaited()
@@ -173,7 +173,7 @@ class NetworkTunnelProviderTests(unittest.IsolatedAsyncioTestCase):
                 patch('devicehubd.transports.create_using_usbmux', new=AsyncMock(return_value=lockdown)), \
                 patch('devicehubd.transports.CoreDeviceTunnelProxy.create', new=AsyncMock(side_effect=OSError())):
             with self.assertRaises(OSError):
-                await _network_tunnel_provider('friday', False, True)
+                await _network_tunnel_provider('friday')
         lockdown.close.assert_awaited_once()
 
     async def test_untrusted_system_device_is_not_marked_authenticated_or_paired(self):
@@ -182,7 +182,7 @@ class NetworkTunnelProviderTests(unittest.IsolatedAsyncioTestCase):
                 patch('devicehubd.transports.create_using_usbmux', new=AsyncMock(return_value=lockdown)), \
                 patch('devicehubd.transports.CoreDeviceTunnelProxy.create', new=AsyncMock()) as proxy:
             with self.assertRaises(RpcError) as caught:
-                await _network_tunnel_provider('friday', True, True)
+                await _network_tunnel_provider('friday')
         self.assertEqual(caught.exception.code, 'notReady')
         proxy.assert_not_awaited()
         lockdown.close.assert_awaited_once()
@@ -194,7 +194,7 @@ class NetworkTunnelProviderTests(unittest.IsolatedAsyncioTestCase):
                 patch('devicehubd.transports.create_using_usbmux', new=AsyncMock(return_value=lockdown)), \
                 patch('devicehubd.transports.CoreDeviceTunnelProxy.create', new=AsyncMock(side_effect=InvalidServiceError('Service unavailable', 'older', '17.3'))), \
                 patch('devicehubd.transports._remote_pairing_service', new=AsyncMock(return_value=remote)):
-            self.assertEqual(await _network_tunnel_provider('older', False, True), (remote, None))
+            self.assertEqual(await _network_tunnel_provider('older'), (remote, None))
         lockdown.close.assert_awaited_once()
         remote.close.assert_not_awaited()
 
@@ -202,8 +202,22 @@ class NetworkTunnelProviderTests(unittest.IsolatedAsyncioTestCase):
         remote = SimpleNamespace(close=AsyncMock())
         with patch('devicehubd.transports.list_devices', new=AsyncMock(side_effect=OSError())), \
                 patch('devicehubd.transports._remote_pairing_service', new=AsyncMock(return_value=remote)) as connect:
-            self.assertEqual(await _network_tunnel_provider('remote', False, True), (remote, None))
+            self.assertEqual(await _network_tunnel_provider('remote'), (remote, None))
         connect.assert_awaited_once_with('remote')
+
+    async def test_the_library_opens_and_closes_what_the_provider_returns(self):
+        # Through the library's own open, which decides what a provider has to look like.
+        lockdown = SimpleNamespace(paired=True, close=AsyncMock())
+        refused = DeviceRefused({'domain': 'com.apple.dt.RemotePairingError', 'code': 1016})
+        proxy = SimpleNamespace(start_tcp_tunnel=MagicMock(side_effect=refused), close=AsyncMock())
+        with patch('devicehubd.transports.list_devices', new=AsyncMock(return_value=[device('friday', 'Network')])), \
+                patch('devicehubd.transports.create_using_usbmux', new=AsyncMock(return_value=lockdown)), \
+                patch('devicehubd.transports.CoreDeviceTunnelProxy.create', new=AsyncMock(return_value=proxy)):
+            with self.assertRaises(RpcError) as caught:
+                await NetworkTunnel('friday').open()
+        self.assertEqual(caught.exception.code, 'deviceLocked')
+        proxy.close.assert_awaited_once()
+        lockdown.close.assert_awaited_once()
 
 
 def answer(identifier, *addresses):
