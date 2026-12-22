@@ -74,6 +74,13 @@ swipes that carry no edge, so raw reports never reach Home or Notification Cente
 top and left were verified on iPhone 16 / iOS 26.5; right follows the enum order. The native
 preview also accepts drags that start on the bezel, which begin exactly on the nearest edge.
 
+Touches and buttons get no reply, so a dead channel does not show by itself. The device can drop
+its idle connections while the Mac sleeps, and the daemon's relay then keeps accepting input for
+about two minutes before it closes. A service channel that has been silent for five seconds must
+therefore answer an HTTP/2 ping before it is used again. One that does not answer within two
+seconds is recorded as `xpc.ping.timeout` and `ios.channel.stale`, then reopened before the input
+is sent.
+
 ## iOS nearby pairing
 
 `wireless_pairing.py` owns explicit, three-minute discovery and pairing sessions.

@@ -19,6 +19,9 @@ actor RemoteXPCConnection {
     private let requestLock = AsyncLock()
     private var replyWaiters: [ReplySlot] = []
     private var windowWaiters: [CheckedContinuation<Void, Never>] = []
+    private var pingWaiters: [CheckedContinuation<Void, Never>] = []
+    /// When the device last sent anything. Continuous, so time the Mac spent asleep counts.
+    private var lastHeard = ContinuousClock.now
     private var pendingBuffers: [UInt32: Data] = [:]
     private var unacknowledged: [UInt32: Int] = [:]
     private var peerInitialWindow = 65535
@@ -33,7 +36,26 @@ actor RemoteXPCConnection {
         stream = ByteStream(port: port)
     }
 
-    func connect() async throws {
+    /// The daemon accepts the loopback side at once, so a tunnel that no longer reaches the device
+    /// shows up here as a handshake that never completes.
+    func connect(timeout: Duration = .seconds(10)) async throws {
+        let deadline = Task { [weak self] in
+            try await Task.sleep(for: timeout)
+            Diagnostics.record("xpc.connect.timeout", ["port": String(self?.port ?? 0), "timeout": String(describing: timeout)])
+            await self?.fail(DeviceHubError.timeout("connecting on port \(self?.port ?? 0)"))
+        }
+        defer { deadline.cancel() }
+        do {
+            try await handshake()
+        } catch {
+            throw failure ?? error
+        }
+        try check()
+        lastHeard = .now
+        readerTask = Task { await self.readLoop() }
+    }
+
+    private func handshake() async throws {
         try await stream.open()
         try await stream.write(HTTP2Frame.preface)
         try await writeFrame(.settings([
@@ -56,7 +78,34 @@ actor RemoteXPCConnection {
             if frame.kind == .settings, frame.flags & HTTP2Frame.ack == 0 { break }
         }
         try await writeFrame(HTTP2Frame(.settings, flags: HTTP2Frame.ack, stream: 0))
-        readerTask = Task { await self.readLoop() }
+    }
+
+    /// Whether the device still answers here, asked with a ping once it has been silent for `idle`.
+    ///
+    /// The device can drop a connection without this side hearing of it, for example while the Mac
+    /// sleeps. Writes then still succeed, because the daemon's relay takes them and retransmits for
+    /// two minutes before it closes, so a send-only service loses every message sent meanwhile.
+    /// A connection that does not answer within `timeout` fails, and the caller opens a new one.
+    func answers(afterIdle idle: Duration, within timeout: Duration = .seconds(2)) async -> Bool {
+        guard isOpen else { return false }
+        // A request in flight has its own timeout, and its reply can hold a ping's answer back.
+        guard replyWaiters.isEmpty, ContinuousClock.now - lastHeard >= idle else { return true }
+        let deadline = Task { [weak self] in
+            try await Task.sleep(for: timeout)
+            Diagnostics.record("xpc.ping.timeout", ["port": String(self?.port ?? 0), "timeout": String(describing: timeout)])
+            await self?.fail(DeviceHubError.timeout("waiting for a ping on port \(self?.port ?? 0)"))
+        }
+        defer { deadline.cancel() }
+        await withCheckedContinuation { continuation in
+            pingWaiters.append(continuation)
+            // One answer serves everyone waiting.
+            guard pingWaiters.count == 1 else { return }
+            Task {
+                do { try await writeFrame(HTTP2Frame(.ping, stream: 0, payload: Data(count: 8))) }
+                catch { fail(error) }
+            }
+        }
+        return isOpen
     }
 
     /// Sends a message without waiting for an answer.
@@ -180,12 +229,15 @@ actor RemoteXPCConnection {
         do {
             while true {
                 let frame = try await readFrame()
+                lastHeard = .now
                 applyFlowControl(frame)
                 switch frame.kind {
                 case .data:
                     try await receiveData(frame)
                 case .ping where frame.flags & HTTP2Frame.ack == 0:
                     try await writeFrame(HTTP2Frame(.ping, flags: HTTP2Frame.ack, stream: 0, payload: frame.payload))
+                case .ping:
+                    resumePingWaiters()
                 case .goAway:
                     throw DeviceHubError.connectionClosed
                 case .rstStream:
@@ -231,6 +283,13 @@ actor RemoteXPCConnection {
         let windows = windowWaiters
         windowWaiters.removeAll()
         windows.forEach { $0.resume() }
+        resumePingWaiters()
+    }
+
+    private func resumePingWaiters() {
+        let waiters = pingWaiters
+        pingWaiters.removeAll()
+        waiters.forEach { $0.resume() }
     }
 }
 

@@ -324,11 +324,14 @@ actor ServiceChannels {
     /// because raw touchscreen reports cannot carry edge information.
     private var touchEdge = DigitizerEdge.none
     private let needsTouchAuth: Bool
+    /// How long a channel may be silent before it has to answer a ping to be used again.
+    private let idleCheck: Duration
 
-    init(udid: String, daemon: DaemonClient, needsTouchAuth: Bool = false) {
+    init(udid: String, daemon: DaemonClient, needsTouchAuth: Bool = false, idleCheck: Duration = .seconds(5)) {
         self.udid = udid
         self.daemon = daemon
         self.needsTouchAuth = needsTouchAuth
+        self.idleCheck = idleCheck
     }
 
     func send(_ service: String, _ message: XPCDictionary) async throws {
@@ -349,22 +352,27 @@ actor ServiceChannels {
     func sendTouch(_ phase: TouchPhase, x: Double, y: Double, displayID: Int = 1,
                    serviceID: UInt64 = HIDReports.mainTouchscreen, digitizerTarget: UInt64 = 0,
                    replayOnDisconnect: Bool = true) async throws {
+        if phase == .began { touchEdge = DigitizerEdge(x: x, y: y) }
+        let edge = touchEdge
+        if phase == .ended { touchEdge = .none }
+        let service = edge == .none ? DeviceService.universalHID : DeviceService.indigoHID
+        if phase == .began {
+            // Replace a dead channel before the contact is timestamped. Done later, the wait would
+            // fall between contact and release and could turn a tap into a long press. A failure
+            // here comes up again in the send below, which reports it.
+            _ = try? await connection(for: service)
+        }
         if needsTouchAuth && authenticatedDisplayID != displayID {
             // iOS 27 drops host touches unless a media stream is running; the daemon keeps one.
             _ = try await daemon.startMirror(udid, displayID: displayID)
             try await Task.sleep(for: .milliseconds(500))
             authenticatedDisplayID = displayID
         }
-        if phase == .began { touchEdge = DigitizerEdge(x: x, y: y) }
-        let edge = touchEdge
-        if phase == .ended { touchEdge = .none }
-        let service: String, message: XPCDictionary
+        let message: XPCDictionary
         if edge != .none {
-            service = DeviceService.indigoHID
             message = HIDReports.digitizerMessage(phase, x: x, y: y, edge: edge, target: digitizerTarget)
         } else {
             let state = phase == .ended ? HIDReports.release : HIDReports.contact
-            service = DeviceService.universalHID
             message = HIDReports.touchMessage(HIDReports.touchscreen(state: state, x: x, y: y), service: serviceID)
         }
         if replayOnDisconnect {
@@ -416,10 +424,16 @@ actor ServiceChannels {
     }
 
     private func connection(for service: String) async throws -> RemoteXPCConnection {
-        if let existing = connections[service], await existing.isOpen {
-            return existing
+        // Checked before every use: the device can have dropped an idle channel, and touches and
+        // buttons get no reply that would show they went nowhere.
+        while let existing = connections[service] {
+            if await existing.answers(afterIdle: idleCheck) { return existing }
+            // Another caller may have replaced it during the check.
+            guard connections[service] === existing else { continue }
+            connections[service] = nil
+            authenticatedDisplayID = nil
+            Diagnostics.record("ios.channel.stale", ["device": Diagnostics.deviceID(udid), "service": service])
         }
-        connections[service] = nil
         let port: UInt16
         do {
             port = try await daemon.openService(udid, service: service)
@@ -431,6 +445,11 @@ actor ServiceChannels {
         let connection = RemoteXPCConnection(port: port)
         try await Diagnostics.operation("ios.channel.connect", ["device": Diagnostics.deviceID(udid), "service": service, "port": String(port)]) {
             try await connection.connect()
+        }
+        if let other = connections[service], await other.isOpen {
+            // Two callers opened the service at once; keep the one already in use.
+            await connection.close()
+            return other
         }
         connections[service] = connection
         return connection
