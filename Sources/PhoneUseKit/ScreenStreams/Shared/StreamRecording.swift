@@ -97,7 +97,7 @@ final class StreamRecording: ScreenRecordingSession, @unchecked Sendable {
     private var failure: Error?
 
     /// Starts with `preroll`, the compressed frames since the last keyframe, so the movie opens
-    /// on the screen as it is now. They decode the first frame and are not shown.
+    /// on the screen as it is now. All but the last only decode it and are not shown.
     init(destination: URL, preroll: [RecordingPreroll.Sample] = []) throws {
         self.destination = destination
         writer = try AVAssetWriter(outputURL: destination, fileType: .mp4)
@@ -105,7 +105,11 @@ final class StreamRecording: ScreenRecordingSession, @unchecked Sendable {
         let now = ProcessInfo.processInfo.systemUptime
         do {
             try lock.withLock {
-                for frame in preroll { try write(frame.sample, at: frame.uptime, presentingFrom: now) }
+                for frame in preroll.dropLast() { try write(frame.sample, at: frame.uptime, presentingFrom: now) }
+                // The last one is the frame on screen, so it opens the movie. Left at its own time, a
+                // screen that then stays still has no frame after the start: AVFoundation saves an
+                // empty movie before macOS 27, and plays the preroll itself on macOS 27.
+                if let shown = preroll.last { try write(shown.sample, at: now, presentingFrom: now) }
             }
         } catch {
             // Start empty instead: the movie then begins at the next keyframe.

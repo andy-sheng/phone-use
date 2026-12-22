@@ -154,17 +154,21 @@ final class ScreenRecordingTests: XCTestCase {
             sink.append(sample)
             try await Task.sleep(for: .milliseconds(40))
         }
+        let beforeStart = ProcessInfo.processInfo.systemUptime
         let recording = try sink.start(to: destination())
-        let started = ProcessInfo.processInfo.systemUptime
+        let afterStart = ProcessInfo.processInfo.systemUptime
         for sample in samples.dropFirst(5) {
             sink.append(sample)
             try await Task.sleep(for: .milliseconds(40))
         }
+        let beforeStop = ProcessInfo.processInfo.systemUptime
         let saved = try await recording.stop()
-        let elapsed = ProcessInfo.processInfo.systemUptime - started
+        let afterStop = ProcessInfo.processInfo.systemUptime
         let asset = AVURLAsset(url: saved)
         let duration = try await asset.load(.duration).seconds
-        XCTAssertEqual(duration, elapsed, accuracy: 0.05, "the movie starts when recording started, not at the keyframe")
+        // The movie runs from start to stop, however long writing the preroll and the file takes.
+        XCTAssertGreaterThanOrEqual(duration, beforeStop - afterStart - 0.01)
+        XCTAssertLessThanOrEqual(duration, afterStop - beforeStart + 0.05, "the movie starts when recording started, not at the keyframe")
         let tracks = try await asset.loadTracks(withMediaType: .video)
         let track = try XCTUnwrap(tracks.first)
         let segments = try await track.load(.segments)
@@ -178,11 +182,22 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertEqual(image.height, 96)
 
         // A still screen sends no new frames; the frame on screen still makes a movie.
+        // It lasts as long as the recording, and does not replay the frames that led up to it.
+        let beforeStill = ProcessInfo.processInfo.systemUptime
         let still = try sink.start(to: destination())
+        let afterStill = ProcessInfo.processInfo.systemUptime
         try await Task.sleep(for: .milliseconds(100))
-        let stillMovie = try await still.stop()
-        let stillDuration = try await AVURLAsset(url: stillMovie).load(.duration).seconds
-        XCTAssertGreaterThan(stillDuration, 0.05)
+        let beforeStillStop = ProcessInfo.processInfo.systemUptime
+        let stillAsset = AVURLAsset(url: try await still.stop())
+        let afterStillStop = ProcessInfo.processInfo.systemUptime
+        let stillDuration = try await stillAsset.load(.duration).seconds
+        XCTAssertGreaterThanOrEqual(stillDuration, beforeStillStop - afterStill - 0.01)
+        XCTAssertLessThanOrEqual(stillDuration, afterStillStop - beforeStill + 0.05)
+        let stillTracks = try await stillAsset.loadTracks(withMediaType: .video)
+        let stillSegments = try await XCTUnwrap(stillTracks.first).load(.segments)
+        XCTAssertGreaterThan(try XCTUnwrap(stillSegments.first).timeMapping.source.start.seconds, 0.1)
+        let stillImage = try await AVAssetImageGenerator(asset: stillAsset).image(at: .zero).image
+        XCTAssertEqual(stillImage.width, 64)
 
         sink.reset()
         let empty = try sink.start(to: destination())
