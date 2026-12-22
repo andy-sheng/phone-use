@@ -49,6 +49,29 @@ final class AndroidDeviceTests: XCTestCase {
         XCTAssertEqual(older.uprightScreenCutouts, [])
     }
 
+    func testPreviewsCountDensityIndependentPixelsButInputKeepsPixels() throws {
+        func display(_ json: String) throws -> DisplayInfo {
+            try JSONDecoder().decode(DisplayInfo.self, from: Data(json.utf8))
+        }
+        let phone = try display("""
+            {"pixelWidth": 1188, "pixelHeight": 2790, "pointScale": 1, "androidRotation": 0, "androidDensity": 520}
+            """)
+        XCTAssertEqual(phone.previewPointWidth, 1188.0 * 160 / 520, accuracy: 0.001)
+        XCTAssertEqual(phone.pointWidth, 1188, "Android input and MCP coordinates are display pixels")
+        let turned = try display("""
+            {"pixelWidth": 2790, "pixelHeight": 1188, "pointScale": 1, "androidRotation": 1, "androidDensity": 520}
+            """)
+        XCTAssertEqual(turned.previewPointWidth / phone.previewPointWidth, 2790.0 / 1188, accuracy: 0.001)
+
+        // Without a density the phone still shows at a phone's size, whichever way it is turned.
+        let unknown = try display(#"{"pixelWidth": 1080, "pixelHeight": 2400, "pointScale": 1, "androidRotation": 0}"#)
+        XCTAssertEqual(unknown.previewPointWidth, 412, accuracy: 0.001)
+        let unknownTurned = try display(#"{"pixelWidth": 2400, "pixelHeight": 1080, "pointScale": 1, "androidRotation": 1}"#)
+        XCTAssertEqual(unknownTurned.previewPointWidth, 412 * 2400.0 / 1080, accuracy: 0.001)
+
+        XCTAssertEqual(DisplayInfo(pixelWidth: 1206, pixelHeight: 2622, pointScale: 3).previewPointWidth, 402)
+    }
+
     func testAndroidOnlyButtonsHaveNoIOSHIDUsage() {
         XCTAssertNil(HardwareButton.back.usage)
         XCTAssertNil(HardwareButton.appSwitch.usage)

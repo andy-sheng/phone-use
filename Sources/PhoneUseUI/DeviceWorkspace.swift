@@ -259,11 +259,14 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
         }
     }
 
+    /// The same devices in the compact window's row, laid out as the full window shows them.
+    private var rowTiles: [StageCanvasTile] { canvas.row(stageTiles) }
+
     /// What the compact window fits around: the device in control, or the row of devices.
     private var compactFit: CompactFit {
         let row = stagedDevices.count > 1 && !showsAlone
         return CompactFit(isRow: row,
-                          frameAspectRatio: row ? StageRow<EmptyView>.aspectRatio(of: stageTiles.map(\.frame)) : frameAspectRatio)
+                          frameAspectRatio: row ? StageRow<EmptyView>.aspectRatio(of: rowTiles.map(\.frame)) : frameAspectRatio)
     }
 
     private struct CompactFit: Equatable {
@@ -610,7 +613,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
 
     /// Several devices side by side in the compact window.
     private var rowStage: some View {
-        StageRow(tiles: stageTiles, compactWindow: compactWindow) { id in
+        StageRow(tiles: rowTiles, compactWindow: compactWindow) { id in
             if let device = stagedDevices.first(where: { $0.id == id }) {
                 stageTile(device, style: .bare)
             }

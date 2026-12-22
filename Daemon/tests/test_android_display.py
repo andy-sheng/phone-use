@@ -3,8 +3,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from devicehubd.android_display import (DisplayGeometry, parse_display_geometry, parse_screen_cutouts,
-                                        read_display_geometry, read_screen_cutouts)
+from devicehubd.android_display import (DisplayGeometry, DisplayPanel, parse_display_geometry, parse_screen_cutouts,
+                                        parse_screen_density, read_display_geometry, read_display_panel)
 from devicehubd.protocol import RpcError
 
 
@@ -91,15 +91,23 @@ class ScreenCutoutTests(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(parse_screen_cutouts(line, "7"), [])
 
+    def test_reads_the_density_of_the_built_in_panel(self):
+        output = "\n".join([MIRROR.replace("cutout", "density 1, cutout", 1), REAR, PANEL])
+        self.assertEqual(parse_screen_density(output, "4627039422300187648"), 520)
+        self.assertIsNone(parse_screen_density(output, "4627039422300187651"))
+        self.assertIsNone(parse_screen_density(output, "1"))
+        self.assertIsNone(parse_screen_density(PANEL.replace("density 520", "density 0")))
+
     def test_unreadable_panels_draw_no_cutout_instead_of_failing(self):
         for error in (OSError("offline"), subprocess.TimeoutExpired("adb", 2)):
             with self.subTest(error=error), patch("devicehubd.android_display.subprocess.run", side_effect=error):
-                self.assertEqual(read_screen_cutouts("/adb", "serial"), [])
+                self.assertEqual(read_display_panel("/adb", "serial"), DisplayPanel())
         with patch("devicehubd.android_display.subprocess.run",
                    return_value=SimpleNamespace(returncode=1, stdout=PANEL)):
-            self.assertEqual(read_screen_cutouts("/adb", "serial"), [])
+            self.assertEqual(read_display_panel("/adb", "serial"), DisplayPanel())
         with patch("devicehubd.android_display.subprocess.run",
                    return_value=SimpleNamespace(returncode=0, stdout=PANEL)) as run:
-            self.assertEqual(len(read_screen_cutouts("/a path/adb", "serial:5555", "4627039422300187648")), 1)
+            panel = read_display_panel("/a path/adb", "serial:5555", "4627039422300187648")
+        self.assertEqual((len(panel.cutouts), panel.density), (1, 520))
         self.assertEqual(run.call_args.args[0], ["/a path/adb", "-s", "serial:5555", "shell", "dumpsys", "display"])
         self.assertEqual(run.call_args.kwargs["timeout"], 2)

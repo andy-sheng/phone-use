@@ -99,7 +99,7 @@ extension ScreenModel {
         } else if style == .foldableInner {
             690
         } else if device?.isAndroid == true {
-            412
+            DisplayInfo.typicalAndroidShortSide
         } else {
             402
         }
@@ -301,6 +301,21 @@ final class StageCanvas: ObservableObject {
         return layout
     }
 
+    /// The devices as the compact window's row shows them, to match this stage: once the user
+    /// arranged it, at the sizes they have here relative to each other, from left to right. A
+    /// device that has no place here yet comes last, at the others' usual scale.
+    func row(_ tiles: [StageCanvasTile]) -> [StageCanvasTile] {
+        let scales = tiles.compactMap { placements[$0.id]?.scale }.sorted()
+        guard !scales.isEmpty else { return tiles }
+        let usual = scales[scales.count / 2]
+        func x(_ tile: StageCanvasTile) -> CGFloat { placements[tile.id]?.center.x ?? .infinity }
+        return tiles.sorted { x($0) < x($1) }.map { tile in
+            let scale = placements[tile.id]?.scale ?? usual
+            return StageCanvasTile(id: tile.id, frame: CGSize(width: tile.frame.width * scale,
+                                                              height: tile.frame.height * scale))
+        }
+    }
+
     func didShow(_ tiles: [StageCanvasTile], chrome: CGSize, in size: CGSize) {
         shown = (tiles, size, chrome)
     }
@@ -453,8 +468,8 @@ private struct StageCanvasSnapshot: Equatable {
 
 // MARK: Compact row
 
-/// Several devices side by side in the compact window, at one scale, with the window fitted
-/// around the row. Dragging the row's border scales them all, as with one device.
+/// Several devices side by side in the compact window, sized relative to each other as their
+/// frames are, with the window fitted around the row. Dragging the row's border scales them all, as with one device.
 struct StageRow<Tile: View>: View {
     let tiles: [StageCanvasTile]
     @ObservedObject var compactWindow: CompactWindowController
@@ -721,6 +736,7 @@ struct StageTile: View {
     @ViewBuilder
     private func screenArea<Standby: View>(@ViewBuilder standby: () -> Standby) -> some View {
         let live = liveStream
+        let isCovered = !isActive && live != nil
         Group {
             if let status {
                 statusView(status)
@@ -732,17 +748,20 @@ struct StageTile: View {
                     standby()
                 }
                 .environment(\.showsDeviceFrameShadow, false)
+                .environment(\.deviceScreenDimming, isCovered && isHovered ? 0.28 : 0)
             }
         }
         .overlay {
-            if !isActive, live != nil {
+            if isCovered {
                 focusCover
             }
         }
     }
 
+    /// Takes clicks anywhere on the device. The frame darkens its own screen, so the shade
+    /// keeps to the screen's shape instead of this rectangle.
     private var focusCover: some View {
-        Color.black.opacity(isHovered ? 0.28 : 0)
+        Color.clear
             .contentShape(Rectangle())
             .overlay {
                 if isHovered {

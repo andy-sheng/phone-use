@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import MagicMock
 
-from devicehubd.android_display import DisplayGeometry
+from devicehubd.android_display import DisplayGeometry, DisplayPanel
 from devicehubd.android_display_size import AndroidDisplaySize, parse_wm_size
 from devicehubd.android_worker import AndroidDevice
 from devicehubd.protocol import RpcError
@@ -87,7 +87,7 @@ class WorkerDisplaySizeTests(unittest.TestCase):
         self.geometry_reader = MagicMock(side_effect=lambda *_, **__: DisplayGeometry(*self.screen, 0))
         self.device = AndroidDevice("/adb", "serial", driver_factory=lambda *_: self.driver,
                                     permission_checker=MagicMock(), geometry_reader=self.geometry_reader,
-                                    cutout_reader=MagicMock(return_value=[[0.45, 0.01, 0.1, 0.03]]),
+                                    panel_reader=MagicMock(return_value=DisplayPanel([[0.45, 0.01, 0.1, 0.03]], 480)),
                                     tap_hold=0, swipe_step=0.01)
         self.device.start()
         self.device._input_starting.join()

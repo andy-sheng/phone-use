@@ -10,7 +10,7 @@ final class AndroidFrameTests: XCTestCase {
     private let notch = CGRect(x: 0.45, y: 0, width: 0.1, height: 0.03)
 
     private func render(_ style: DeviceFrameStyle, orientation: DeviceOrientation = .portrait,
-                        cutouts: [CGRect] = []) throws -> (NSBitmapImageRep, CGSize) {
+                        cutouts: [CGRect] = [], dimming: Double = 0) throws -> (NSBitmapImageRep, CGSize) {
         let screen = CGSize(width: 600, height: 1300)
         let upright = orientation.isLandscape ? CGSize(width: screen.height, height: screen.width) : screen
         let ratio = upright.width / upright.height
@@ -19,6 +19,7 @@ final class AndroidFrameTests: XCTestCase {
                                 screenCutouts: cutouts) { Color.white }
             .frame(width: size.width, height: size.height)
             .environment(\.showsDeviceFrameShadow, false)
+            .environment(\.deviceScreenDimming, dimming)
         let image = try XCTUnwrap(ImageRenderer(content: frame).cgImage)
         return (NSBitmapImageRep(cgImage: image), size)
     }
@@ -75,6 +76,25 @@ final class AndroidFrameTests: XCTestCase {
             + DeviceFrameStyle.android.bezelFraction) / 2
         XCTAssertEqual(try brightness(bitmap, CGPoint(x: size.width / 2, y: depth)),
                        try brightness(bitmap, CGPoint(x: size.width / 3, y: depth)), accuracy: 0.02)
+    }
+
+    func testDimmingKeepsToTheScreen() throws {
+        for style in [DeviceFrameStyle.android, .iPhone] {
+            for orientation in [DeviceOrientation.portrait, .landscapeRight] {
+                let (plain, size) = try render(style, orientation: orientation)
+                let (dimmed, _) = try render(style, orientation: orientation, dimming: 0.28)
+                let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                XCTAssertLessThan(try brightness(dimmed, center), try brightness(plain, center) - 0.15)
+                // Nothing shows outside the frame's rounded corners, and the bezel keeps its color.
+                for x in [1, Int(size.width) - 2] {
+                    for y in [1, Int(size.height) - 2] {
+                        XCTAssertLessThan(try XCTUnwrap(dimmed.colorAt(x: x, y: y)).alphaComponent, 0.02)
+                    }
+                }
+                let bezel = CGPoint(x: size.width / 3, y: min(size.width, size.height) * style.bezelFraction * 0.7)
+                XCTAssertEqual(try brightness(dimmed, bezel), try brightness(plain, bezel), accuracy: 0.005)
+            }
+        }
     }
 
     func testAndroidCornersAreTighterThanTheIPhone() throws {

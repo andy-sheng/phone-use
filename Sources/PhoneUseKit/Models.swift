@@ -201,6 +201,8 @@ public struct DisplayInfo: Codable, Equatable, Sendable {
     /// Whether the Android panel is landscape when upright. Sent while an overridden logical
     /// display has another shape than the panel, which then no longer shows it.
     var androidNaturalLandscape: Bool?
+    /// The Android panel's density: pixels per 160 density-independent pixels.
+    var androidDensity: Double?
 
     var androidFrameOrientation: DeviceOrientation? {
         guard let rotation = androidRotation, (0...3).contains(rotation) else { return nil }
@@ -224,6 +226,18 @@ public struct DisplayInfo: Codable, Equatable, Sendable {
 
     public var pointWidth: Double { pixelWidth / pointScale }
     public var pointHeight: Double { pixelHeight / pointScale }
+
+    /// The screen's width for showing devices at one scale. Android's points are pixels, as its
+    /// input takes, which would show a phone about three times as large as an iPhone, so this
+    /// counts density-independent pixels there. Without a density, the short side is a typical
+    /// phone's.
+    public var previewPointWidth: Double {
+        guard androidRotation != nil else { return pointWidth }
+        if let androidDensity, androidDensity > 0 { return pixelWidth * 160 / androidDensity }
+        return pixelWidth / min(pixelWidth, pixelHeight) * Self.typicalAndroidShortSide
+    }
+
+    public static let typicalAndroidShortSide = 412.0
 }
 
 public enum TouchPhase: Sendable {

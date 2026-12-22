@@ -77,7 +77,7 @@ public final class ScreenModel: ObservableObject {
     private var lastPreviewGeometry: [String: (display: DisplayInfo, orientation: DeviceOrientation?,
                                                innerPanel: Bool, cutouts: [CGRect])] = [:]
     var previewPointWidth: Double? {
-        display?.pointWidth ?? currentDeviceID.flatMap { lastPreviewGeometry[$0]?.display.pointWidth }
+        (display ?? currentDeviceID.flatMap { lastPreviewGeometry[$0]?.display })?.previewPointWidth
     }
     private var requestedSimulatorStartID: String?
     private var manualTouch: (session: DeviceSession, point: CGPoint)?

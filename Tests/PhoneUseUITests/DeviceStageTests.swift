@@ -228,6 +228,42 @@ final class DeviceStageTests: XCTestCase {
         XCTAssertEqual(StageRow<EmptyView>.aspectRatio(of: [phone]), phone.width / phone.height, accuracy: 0.0001)
     }
 
+    func testCompactRowMatchesTheSizesAndOrderOnTheStage() {
+        let canvas = StageCanvas()
+        let size = CGSize(width: 1500, height: 900)
+        let two = tiles([phone, tablet])
+        XCTAssertEqual(canvas.row(two), two, "A tidy stage shows every device at one scale")
+
+        // The user halves the tablet and puts it to the left of the phone.
+        canvas.hold(canvas.layout(two, chrome: chrome, in: size))
+        canvas.place("d0", at: StagePlacement(center: CGPoint(x: 300, y: 40), scale: 0.8))
+        canvas.place("d1", at: StagePlacement(center: CGPoint(x: -200, y: 0), scale: 0.4))
+        let row = canvas.row(two)
+        XCTAssertEqual(row.map(\.id), ["d1", "d0"])
+        XCTAssertEqual(row[0].frame.height / row[1].frame.height, tablet.height * 0.4 / (phone.height * 0.8), accuracy: 0.0001)
+        XCTAssertEqual(row[0].frame.width / row[0].frame.height, tablet.width / tablet.height, accuracy: 0.0001)
+
+        let joined = canvas.row([StageCanvasTile(id: "new", frame: phone)] + two)
+        XCTAssertEqual(joined.map(\.id), ["d1", "d0", "new"], "A device without a place on the stage comes last")
+
+        canvas.tidy()
+        XCTAssertEqual(canvas.row(two), two)
+    }
+
+    func testAnAndroidPhoneLinesUpWithAnIPhone() throws {
+        func display(_ json: String) throws -> DisplayInfo {
+            try JSONDecoder().decode(DisplayInfo.self, from: Data(json.utf8))
+        }
+        let android = try display("""
+            {"pixelWidth": 1188, "pixelHeight": 2790, "pointScale": 1, "androidRotation": 0, "androidDensity": 520}
+            """)
+        let iPhone = try display(#"{"pixelWidth": 1206, "pixelHeight": 2622, "pointScale": 3}"#)
+        func frame(_ display: DisplayInfo, _ style: DeviceFrameStyle) -> CGSize {
+            style.outerSize(screenWidth: display.previewPointWidth, screenAspectRatio: display.pixelWidth / display.pixelHeight)
+        }
+        XCTAssertEqual(frame(android, .android).height / frame(iPhone, .iPhone).height, 1, accuracy: 0.05)
+    }
+
     private func assertLaidOut(_ layout: [String: StagePlacement], _ tiles: [StageCanvasTile], in size: CGSize,
                                file: StaticString = #filePath, line: UInt = #line) {
         let bounds = CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height)

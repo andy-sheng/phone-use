@@ -439,12 +439,16 @@ enum DeviceFrameStyle {
 
 extension EnvironmentValues {
     @Entry var showsDeviceFrameShadow = true
+    /// How far the device's screen is darkened, following its corners and, on a half-open
+    /// foldable, its two halves. The bezel stays as it is.
+    @Entry var deviceScreenDimming = 0.0
 }
 
 /// A device-like bezel. The inner screen keeps the device's exact aspect ratio, so normalized
 /// touch coordinates over it map one-to-one to the framebuffer.
 struct DeviceFrame<Content: View>: View {
     @Environment(\.showsDeviceFrameShadow) private var showsShadow
+    @Environment(\.deviceScreenDimming) private var screenDimming
     let screenAspectRatio: CGFloat
     var style = DeviceFrameStyle.iPhone
     var orientation: DeviceOrientation?
@@ -512,6 +516,12 @@ struct DeviceFrame<Content: View>: View {
                         .gesture(edgeDrag(in: size, onTouch: onEdgeTouch))
                 }
                 content
+                    .overlay {
+                        if screenDimming > 0 {
+                            Color.black.opacity(screenDimming)
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .overlay {
                         if !screenCutouts.isEmpty {
                             ScreenCutoutShapes(cutouts: screenCutouts.map { $0.normalizedTurned(to: devicePose) })

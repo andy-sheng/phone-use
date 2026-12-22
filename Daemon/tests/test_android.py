@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from PIL import Image
 
 from devicehubd.android import AndroidAttachment, AndroidDiscovery, find_adb, parse_devices
-from devicehubd.android_display import DisplayGeometry
+from devicehubd.android_display import DisplayGeometry, DisplayPanel
 from devicehubd.android_rotation import AndroidRotation
 from devicehubd.android_worker import AndroidDevice, check_input_permission
 from devicehubd.protocol import RpcError, encode
@@ -223,10 +223,10 @@ class DeviceTests(unittest.TestCase):
         self.driver = FakeDriver()
         self.permission_checker = MagicMock()
         self.geometry_reader = MagicMock(return_value=DisplayGeometry(1080, 2400, 0))
-        self.cutout_reader = MagicMock(return_value=[[0.45, 0.01, 0.1, 0.03]])
+        self.panel_reader = MagicMock(return_value=DisplayPanel([[0.45, 0.01, 0.1, 0.03]], 480))
         self.device = AndroidDevice("/adb", "serial", driver_factory=lambda *_: self.driver,
                                     permission_checker=self.permission_checker, geometry_reader=self.geometry_reader,
-                                    cutout_reader=self.cutout_reader, tap_hold=0, swipe_step=0.01)
+                                    panel_reader=self.panel_reader, tap_hold=0, swipe_step=0.01)
         self.info = self.device.start()
         self.device._input_starting.join()
         self.driver.calls.clear()
@@ -238,8 +238,9 @@ class DeviceTests(unittest.TestCase):
     def test_native_resolution_and_png_color(self):
         self.assertEqual(self.info["display"], {"pixelWidth": 1080, "pixelHeight": 2400, "pointScale": 1,
                                                 "androidRotation": 0, "geometryID": self.device.geometry_id,
-                                                "screenCutouts": [[0.45, 0.01, 0.1, 0.03]]})
-        self.cutout_reader.assert_called_once_with("/adb", "serial", None)
+                                                "screenCutouts": [[0.45, 0.01, 0.1, 0.03]],
+                                                "androidDensity": 480})
+        self.panel_reader.assert_called_once_with("/adb", "serial", None)
         result = self.device.command({"action": "screenshot"})
         image = Image.open(io.BytesIO(base64.b64decode(result["png"])))
         self.assertEqual(image.size, (1080, 2400))

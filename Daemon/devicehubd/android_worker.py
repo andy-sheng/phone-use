@@ -20,7 +20,7 @@ from typing import Any
 
 from devicehubd import android_unlock, protocol
 from devicehubd.android_control import ACTION_DOWN, ACTION_MOVE, ACTION_UP, KEY_DOWN, KEY_UP, AdbDriver
-from devicehubd.android_display import read_display_geometry, read_screen_cutouts
+from devicehubd.android_display import DisplayPanel, read_display_geometry, read_display_panel
 from devicehubd.android_display_size import AndroidDisplaySize
 from devicehubd.android_rotation import AndroidRotation
 from devicehubd.android_video import (
@@ -118,7 +118,7 @@ class AndroidDevice:
     def __init__(self, adb_path: str, serial: str, *, driver_factory=AdbDriver,
                  permission_checker=check_input_permission,
                  geometry_reader=read_display_geometry,
-                 cutout_reader=read_screen_cutouts,
+                 panel_reader=read_display_panel,
                  awake_reader=read_display_awake,
                  stopped: threading.Event | None = None,
                  tap_hold: float = TAP_HOLD, swipe_step: float = SWIPE_STEP) -> None:
@@ -126,9 +126,9 @@ class AndroidDevice:
         self._factory = driver_factory
         self._permission_checker = permission_checker
         self._geometry_reader = geometry_reader
-        self._cutout_reader = cutout_reader
+        self._panel_reader = panel_reader
         self._awake_reader = awake_reader
-        self.screen_cutouts: list[list[float]] = []
+        self.panel = DisplayPanel()
         self._tap_hold, self._swipe_step = tap_hold, swipe_step
         self._rotation: int | None = None
         self.rotation_control = AndroidRotation(adb_path, serial)
@@ -155,8 +155,9 @@ class AndroidDevice:
         geometry = self._geometry_reader(self.adb_path, self.serial, allow_inactive=True)
         self.physical_id = geometry.physical_id
         self.width, self.height, self._rotation = geometry.width, geometry.height, geometry.rotation
-        # The preview draws punch holes and notches, so it shows which way up the phone is.
-        self.screen_cutouts = self._cutout_reader(self.adb_path, self.serial, geometry.physical_id)
+        # The preview draws punch holes and notches, so it shows which way up the phone is, and
+        # sizes the phone by its density, so it lines up with other devices.
+        self.panel = self._panel_reader(self.adb_path, self.serial, geometry.physical_id)
         # A sleeping display has no live frame. Open from its viewport so prepareUnlock can wake it.
         if geometry.active:
             self._capture()
@@ -171,7 +172,9 @@ class AndroidDevice:
     def display_info(self):
         info = {"pixelWidth": self.width, "pixelHeight": self.height, "pointScale": 1,
                 "androidRotation": self._rotation, "geometryID": self.geometry_id,
-                "screenCutouts": self.screen_cutouts}
+                "screenCutouts": self.panel.cutouts}
+        if self.panel.density:
+            info["androidDensity"] = self.panel.density
         if self.size_control.is_overridden:
             # The panel letterboxes a logical display of another shape, so its cutouts no longer
             # line up, and the logical shape no longer tells which way up the panel is.
