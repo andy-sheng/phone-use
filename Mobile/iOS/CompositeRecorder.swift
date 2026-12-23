@@ -225,7 +225,7 @@ final class CompositeRecorder: MovieRecorder, @unchecked Sendable {
         await writer.finishWriting()
         guard writer.status == .completed else {
             try? FileManager.default.removeItem(at: file)
-            return .failed(writer.error?.localizedDescription ?? "无法写入录屏文件")
+            return .failed(writer.error?.localizedDescription ?? L("The recording could not be written"))
         }
         return .saved(file)
     }

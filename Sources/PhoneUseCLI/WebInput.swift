@@ -17,19 +17,19 @@ enum WebInputCommand: Equatable {
         let value = try JSONDecoder().decode(Payload.self, from: data)
         func coordinate(_ number: Double?) throws -> Double {
             guard let number, number.isFinite, (0...1).contains(number) else {
-                throw DeviceHubError.serviceFailed("坐标必须在 0 到 1 之间")
+                throw DeviceHubError.serviceFailed("Coordinates must be between 0 and 1")
             }
             return number
         }
         func aspect() throws -> Double {
             guard let ratio = value.aspect, ratio.isFinite, (0.1...10).contains(ratio) else {
-                throw DeviceHubError.serviceFailed("缺少画面尺寸，请刷新网页")
+                throw DeviceHubError.serviceFailed("The screen size is missing. Reload the page")
             }
             return ratio
         }
         func duration() throws -> Int {
             guard let duration = value.duration, (50...2000).contains(duration) else {
-                throw DeviceHubError.serviceFailed("手势时长必须在 50 到 2000 毫秒之间")
+                throw DeviceHubError.serviceFailed("A gesture must last between 50 and 2000 milliseconds")
             }
             return duration
         }
@@ -40,10 +40,10 @@ enum WebInputCommand: Equatable {
                                        milliseconds: duration(), aspect: aspect())
         case "press":
             guard let name = value.button, let button = HardwareButton(rawValue: name), button != .siri else {
-                throw DeviceHubError.serviceFailed("不支持的按键")
+                throw DeviceHubError.serviceFailed("Unsupported button")
             }
             return .press(button)
-        default: throw DeviceHubError.serviceFailed("不支持的操作")
+        default: throw DeviceHubError.serviceFailed("Unsupported action")
         }
     }
 
@@ -52,7 +52,7 @@ enum WebInputCommand: Equatable {
             let display = session.display
             let expected = display.pixelWidth / display.pixelHeight
             guard abs(aspect / expected - 1) < 0.03 else {
-                throw DeviceHubError.serviceFailed("画面方向与输入坐标不一致，请恢复竖屏或重新连接设备")
+                throw DeviceHubError.serviceFailed("The screen orientation does not match the input coordinates. Return to portrait or reconnect the device")
             }
         }
         // Complete gestures are submitted on pointer release. Browser disconnects cannot leave

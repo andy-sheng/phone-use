@@ -403,8 +403,8 @@ class IOSPerformanceMonitor:
             if task.done() and not task.cancelled() and (error := task.exception()) is not None:
                 if isinstance(error, RpcError):
                     raise error
-                raise RpcError("performanceUnavailable", f"无法读取设备性能数据：{error}")
-            raise RpcError("performanceTimeout", "设备没有及时返回性能数据，请稍后重试")
+                raise RpcError("performanceUnavailable", f"Cannot read device performance data: {error}")
+            raise RpcError("performanceTimeout", "The device did not return performance data in time. Try again later")
         return self.snapshot()
 
     def snapshot(self) -> dict[str, Any]:

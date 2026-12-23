@@ -22,28 +22,28 @@ struct AppInstallationSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("安装到 \(request.device.name)").font(.headline)
+            Text(L("Install on \(request.device.name)")).font(.headline)
             if let source {
                 Text(source.lastPathComponent.isEmpty ? (source.host ?? "") : source.lastPathComponent).lineLimit(2)
                 if let result {
                     Text(result).textSelection(.enabled)
                 } else {
-                    ProgressView(installing || source.isFileURL ? "正在安装…" : "正在下载安装包…").controlSize(.small)
+                    ProgressView(installing || source.isFileURL ? L("Installing…") : L("Downloading package…")).controlSize(.small)
                 }
             } else {
-                Text(request.device.isSimulator ? "下载包含一个模拟器版 .app 的 ZIP 文件。" : "输入 .\(request.device.appPackageExtension) 安装包的直接下载链接。")
-                TextField("http:// 或 https://", text: $link)
+                Text(request.device.isSimulator ? L("Download a ZIP file that contains one simulator .app.") : L("Enter a direct download link to an .\(request.device.appPackageExtension) package."))
+                TextField(L("http:// or https://"), text: $link)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { download = enteredURL }
             }
             HStack {
                 Spacer()
                 if result != nil {
-                    Button("完成") { dismiss() }.keyboardShortcut(.defaultAction)
+                    Button(L("Done")) { dismiss() }.keyboardShortcut(.defaultAction)
                 } else if !installing && request.file == nil {
-                    Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button(L("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                     if download == nil {
-                        Button("下载并安装") { download = enteredURL }
+                        Button(L("Download and Install")) { download = enteredURL }
                             .keyboardShortcut(.defaultAction).disabled(enteredURL == nil)
                     }
                 }
@@ -58,9 +58,9 @@ struct AppInstallationSheet: View {
                 try await DeviceHub.shared.installApp(from: source, on: request.device) {
                     await MainActor.run { installing = true }
                 }
-                result = "安装成功"
+                result = L("Installed")
             } catch {
-                if !Task.isCancelled { result = "安装失败：\(error)" }
+                if !Task.isCancelled { result = L("Installation failed: \(String(describing: error))") }
             }
         }
     }

@@ -231,7 +231,7 @@ public final class ScreenModel: ObservableObject {
         }
         if device.canStartSimulator {
             previous?.release()
-            status = "Starting \(device.name)…"
+            status = L("Starting \(device.name)…")
             do {
                 try await startSimulator(device)
             } catch {
@@ -245,7 +245,7 @@ public final class ScreenModel: ObservableObject {
             previous?.release()
             return
         }
-        status = "Connecting to \(device.name)…"
+        status = L("Connecting to \(device.name)…")
         let lease = feeds.acquire(device)
         previous?.release()
         self.lease = lease
@@ -315,11 +315,11 @@ public final class ScreenModel: ObservableObject {
         case .phase(let phase):
             switch phase {
             case .idle: break
-            case .preparing, .opening(attempt: 1): showConnecting("Connecting to \(feed.device.name)…")
-            case .opening, .waiting: showConnecting("Waiting for \(feed.device.name)…")
-            case .waitingForUnlock: showConnecting("Unlock \(feed.device.name) to continue…")
+            case .preparing, .opening(attempt: 1): showConnecting(L("Connecting to \(feed.device.name)…"))
+            case .opening, .waiting: showConnecting(L("Waiting for \(feed.device.name)…"))
+            case .waitingForUnlock: showConnecting(L("Unlock \(feed.device.name) to continue…"))
             case .startingStream:
-                showConnecting("Starting screen…")
+                showConnecting(L("Starting screen…"))
                 session = feed.session
                 canFold = feed.canFold
                 canRotate = feed.canRotate
@@ -550,7 +550,7 @@ public final class ScreenModel: ObservableObject {
     /// Rotates, folds or resizes through the shared feed, which first ends this preview's touch and recording.
     func changeGeometry(_ change: SimulatorGeometryChange) async throws {
         guard let feed = lease?.feed, stream != nil, !isChangingGeometry else {
-            throw DeviceHubError.deviceNotReady("Device screen is busy.")
+            throw DeviceHubError.deviceNotReady(L("Device screen is busy."))
         }
         try await feed.changeGeometry(change)
     }
@@ -633,7 +633,7 @@ public final class ScreenModel: ObservableObject {
             do {
                 try await feed.setDisplayPanelOff(off)
                 if off, generation == runGeneration, feed.isDisplayPanelOff {
-                    show("手机屏幕已关闭，投屏和操作不受影响")
+                    show(L("The phone's screen is off. Mirroring and control continue"))
                 }
             } catch {
                 if reportsErrors, generation == runGeneration { show(String(describing: error)) }
@@ -648,13 +648,13 @@ public final class ScreenModel: ObservableObject {
         Task {
             do {
                 let image = try await orientation.image(session.screenshot())
-                guard let png = ImageEncoding.png(image) else { throw DeviceHubError.serviceFailed("PNG encoding failed") }
+                guard let png = ImageEncoding.png(image) else { throw DeviceHubError.serviceFailed(L("PNG encoding failed")) }
                 let formatter = DateFormatter()
                 formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
                 let name = "\(session.device.name) \(formatter.string(from: Date())).png"
                 let url = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0].appendingPathComponent(name)
                 try png.write(to: url)
-                show("Saved \(name) to the Desktop")
+                show(L("Saved \(name) to the Desktop"))
             } catch {
                 show("\(error)")
             }
@@ -694,7 +694,7 @@ public final class ScreenModel: ObservableObject {
         return Task {
             do {
                 let url = try await recording.stop()
-                show("Saved \(url.lastPathComponent) to the Desktop")
+                show(L("Saved \(url.lastPathComponent) to the Desktop"))
             } catch {
                 show("\(error)")
             }
@@ -712,7 +712,7 @@ public final class ScreenModel: ObservableObject {
         Task {
             do {
                 try await session.launchApp(bundleID: bundleID)
-                show("Launched \(bundleID)")
+                show(L("Launched \(bundleID)"))
             } catch {
                 show("\(error)")
             }

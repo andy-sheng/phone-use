@@ -1,6 +1,6 @@
 extension WebPreviewServer {
     static let page = """
-    <!doctype html><html lang="zh-CN"><meta charset="utf-8">
+    <!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="phoneuse-token" content="CONTROL_TOKEN">
     <title>PhoneUse</title><style>
@@ -20,19 +20,48 @@ extension WebPreviewServer {
     button:disabled{opacity:.4;cursor:wait}.divider{height:18px;width:1px;background:#ffffff12;margin:0 4px}
     #status{height:24px;line-height:24px;margin:0;color:#7e8796;font-size:11px}#status[data-error=true]{color:#f7a99b}
     @media(max-width:380px){nav{gap:0;padding:6px}button{padding:0 9px;min-width:34px}}
-    </style><header><span>PhoneUse</span><span id="connection">连接中</span></header>
-    <main><div id="screen" aria-label="手机画面：点击、长按或拖动操作" title="点击、长按或拖动；Esc 取消">
-    <canvas id="video" hidden></canvas><img id="fallback" alt="手机画面" draggable="false" hidden>
+    </style><header><span>PhoneUse</span><span id="connection">Connecting</span></header>
+    <main><div id="screen" aria-label="Phone screen: click, press and hold, or drag" title="Click, press and hold, or drag; Esc cancels">
+    <canvas id="video" hidden></canvas><img id="fallback" alt="Phone screen" draggable="false" hidden>
     </div></main>
-    <nav aria-label="设备按键">
-    <button data-button="back" ANDROID_HIDDEN title="返回">返回</button>
-    <button data-button="home" title="主屏幕">Home</button>
-    <button data-button="app_switch" ANDROID_HIDDEN title="多任务">多任务</button><span class="divider"></span>
-    <button data-button="volume_down" aria-label="减小音量" title="减小音量">音量 −</button>
-    <button data-button="volume_up" aria-label="增大音量" title="增大音量">＋</button>
-    <button data-button="lock" title="锁屏 / 唤醒">锁屏</button><span class="divider"></span>
-    <button id="reconnect" aria-label="重新连接" title="重新连接">↻</button></nav>
-    <p id="status" role="status" aria-live="polite"></p><script id="controls">
+    <nav aria-label="Device buttons">
+    <button data-button="back" ANDROID_HIDDEN title="Back">Back</button>
+    <button data-button="home" title="Home">Home</button>
+    <button data-button="app_switch" ANDROID_HIDDEN title="Recents">Recents</button><span class="divider"></span>
+    <button data-button="volume_down" aria-label="Volume down" title="Volume down">Volume −</button>
+    <button data-button="volume_up" aria-label="Volume up" title="Volume up">＋</button>
+    <button data-button="lock" title="Lock / wake">Lock</button><span class="divider"></span>
+    <button id="reconnect" aria-label="Reconnect" title="Reconnect">↻</button></nav>
+    <p id="status" role="status" aria-live="polite"></p><script>
+    // The page is written in English. In a browser set to Simplified Chinese it reads from this
+    // table, including the errors that the server sends.
+    const chinese = /^zh(?!-(hant|tw|hk|mo))/i.test(navigator.language) ? {
+      'Connecting':'连接中', 'Connected':'已连接', 'Waiting for the screen':'等待手机画面', 'Disconnected':'连接已断开',
+      'Click ↻ to reconnect':'点击 ↻ 重新连接', 'Phone screen':'手机画面',
+      'Phone screen: click, press and hold, or drag':'手机画面：点击、长按或拖动操作',
+      'Click, press and hold, or drag; Esc cancels':'点击、长按或拖动；Esc 取消', 'Release to send; Esc cancels':'松开后执行；Esc 取消',
+      'Device buttons':'设备按键', 'Back':'返回', 'Home':'主屏幕', 'Recents':'多任务', 'Volume −':'音量 −',
+      'Volume down':'减小音量', 'Volume up':'增大音量', 'Lock':'锁屏', 'Lock / wake':'锁屏 / 唤醒', 'Reconnect':'重新连接',
+      'Working…':'操作中…', 'Canceled':'已取消', 'The operation failed':'操作失败', '{0} (not retried)':'{0}（未自动重试）',
+      'The screen has rotated. Try again':'画面方向已变化，请重新操作',
+      'Coordinates must be between 0 and 1':'坐标必须在 0 到 1 之间',
+      'The screen size is missing. Reload the page':'缺少画面尺寸，请刷新网页',
+      'A gesture must last between 50 and 2000 milliseconds':'手势时长必须在 50 到 2000 毫秒之间',
+      'Unsupported button':'不支持的按键', 'Unsupported action':'不支持的操作',
+      'The screen orientation does not match the input coordinates. Return to portrait or reconnect the device':'画面方向与输入坐标不一致，请恢复竖屏或重新连接设备',
+      'The control token is invalid. Reload the page':'控制凭证无效，请刷新网页',
+      'The device is busy with another operation. Try again shortly':'设备正在执行操作，请稍后重试'
+    } : {};
+    function t(text, value) { return (chinese[text] || text).replace('{0}', () => value); }
+    if (Object.keys(chinese).length) {
+      document.documentElement.lang = 'zh-CN';
+      for (const element of document.querySelectorAll('body *:not(script,style)')) {
+        for (const name of ['title','aria-label','alt'])
+          if (element.hasAttribute(name)) element.setAttribute(name, t(element.getAttribute(name)));
+        if (!element.children.length && element.textContent) element.textContent = t(element.textContent);
+      }
+    }
+    </script><script id="controls">
     const screen = document.getElementById('screen');
     const status = document.getElementById('status');
     const buttons = [...document.querySelectorAll('button[data-button]')];
@@ -41,13 +70,13 @@ extension WebPreviewServer {
     function message(text, error = false) { status.textContent = text; status.dataset.error = String(error); }
     async function send(command) {
       if (busy) return;
-      busy = true; buttons.forEach(button => button.disabled = true); message('操作中…');
+      busy = true; buttons.forEach(button => button.disabled = true); message(t('Working…'));
       try {
         const response = await fetch('/input', {method:'POST', headers:{'Content-Type':'application/json','X-PhoneUse-Token':token},body:JSON.stringify(command)});
         const result = await response.json();
-        if (!response.ok) throw new Error(result.error || '操作失败');
+        if (!response.ok) throw new Error(t(result.error || 'The operation failed'));
         message('');
-      } catch (error) { message(error.message + '（未自动重试）', true); }
+      } catch (error) { message(t('{0} (not retried)', error.message), true); }
       finally { busy = false; buttons.forEach(button => button.disabled = false); }
     }
     function point(event) {
@@ -61,7 +90,7 @@ extension WebPreviewServer {
       gesture = {id:event.pointerId, start:point(event), at:performance.now(),
                  clientX:event.clientX, clientY:event.clientY, moved:false,
                  aspect:screen.naturalWidth/screen.naturalHeight};
-      message('松开后执行；Esc 取消');
+      message(t('Release to send; Esc cancels'));
     });
     screen.addEventListener('pointermove', event => {
       if (gesture?.id !== event.pointerId) return;
@@ -71,7 +100,7 @@ extension WebPreviewServer {
       if (gesture?.id !== event.pointerId) return;
       const held = gesture, end = point(event); gesture = null;
       screen.releasePointerCapture(event.pointerId);
-      if (Math.abs((screen.naturalWidth/screen.naturalHeight)/held.aspect-1) > .03) { message('画面方向已变化，请重新操作',true); return; }
+      if (Math.abs((screen.naturalWidth/screen.naturalHeight)/held.aspect-1) > .03) { message(t('The screen has rotated. Try again'),true); return; }
       const duration = Math.max(50,Math.min(2000,Math.round(performance.now()-held.at)));
       const base = {...held.start, aspect:held.aspect};
       if (held.moved || Math.hypot(event.clientX-held.clientX,event.clientY-held.clientY) > 8)
@@ -81,7 +110,7 @@ extension WebPreviewServer {
     });
     function cancelGesture() {
       const held = gesture; gesture = null;
-      if (held) { if (screen.hasPointerCapture(held.id)) screen.releasePointerCapture(held.id); message('已取消'); }
+      if (held) { if (screen.hasPointerCapture(held.id)) screen.releasePointerCapture(held.id); message(t('Canceled')); }
     }
     screen.addEventListener('pointercancel', cancelGesture);
     screen.addEventListener('lostpointercapture', cancelGesture);
@@ -109,15 +138,15 @@ extension WebPreviewServer {
       if(usingFallback) return;
       usingFallback=true; stopVideo(); canvas.hidden=true; fallback.hidden=false;
       frameWidth=0; frameHeight=0;
-      fallback.src='/stream.mjpeg'; connection.textContent='等待手机画面'; connection.dataset.live='false';
+      fallback.src='/stream.mjpeg'; connection.textContent=t('Waiting for the screen'); connection.dataset.live='false';
     }
     // Multipart images do not consistently dispatch load for every frame across browsers.
     setInterval(()=> {
       if(usingFallback && !fallbackFailed && fallback.naturalWidth) {
-        dimensions(fallback.naturalWidth,fallback.naturalHeight); live('已连接');
+        dimensions(fallback.naturalWidth,fallback.naturalHeight); live(t('Connected'));
       } else if(!usingFallback && performance.now()-lastFrameAt > 5000) useFallback();
     },500);
-    fallback.addEventListener('error',()=>{fallbackFailed=true;frameWidth=0;frameHeight=0;connection.textContent='连接已断开';connection.dataset.live='false';message('点击 ↻ 重新连接',true);});
+    fallback.addEventListener('error',()=>{fallbackFailed=true;frameWidth=0;frameHeight=0;connection.textContent=t('Disconnected');connection.dataset.live='false';message(t('Click ↻ to reconnect'),true);});
     document.getElementById('reconnect').addEventListener('click',()=>location.reload());
     function recover() {
       waitingKey=true;
@@ -135,7 +164,7 @@ extension WebPreviewServer {
               }
               drawing.drawImage(frame,0,0,canvas.width,canvas.height);
               dimensions(canvas.width,canvas.height); canvas.hidden=false; fallback.hidden=true;
-              lastFrameAt=performance.now(); live('已连接');
+              lastFrameAt=performance.now(); live(t('Connected'));
             } finally { frame.close(); }
           },
           error:useFallback

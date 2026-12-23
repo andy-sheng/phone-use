@@ -112,9 +112,9 @@ final class DeviceTrafficSession: ObservableObject {
         running = snapshot.running
         packets = snapshot.packets
         if let error = snapshot.error {
-            status = error
+            status = localizedDaemonMessage(error)
         } else {
-            status = snapshot.running ? "正在实时抓包" : (snapshot.packets > 0 ? "已停止" : "")
+            status = snapshot.running ? L("Capturing live") : (snapshot.packets > 0 ? L("Stopped") : "")
         }
     }
 
@@ -142,9 +142,9 @@ struct PhysicalNetworkPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("网络工具", selection: $mode) {
-                Text("实时连接").tag(Mode.traffic)
-                Text("整机弱网").tag(Mode.condition)
+            Picker(L("Network tool"), selection: $mode) {
+                Text(L("Live Connections")).tag(Mode.traffic)
+                Text(L("Network Conditions")).tag(Mode.condition)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -175,25 +175,25 @@ private struct DeviceTrafficView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Button(traffic.running ? "停止抓包" : "开始抓包") {
+                Button(traffic.running ? L("Stop Capture") : L("Start Capture")) {
                     traffic.running ? traffic.stop() : traffic.start()
                 }
                 .disabled(traffic.busy || traffic.device?.id != device.id)
-                TextField("过滤 App、域名、IP 或 URL", text: $query)
+                TextField(L("Filter by app or host"), text: $query)
                     .textFieldStyle(.roundedBorder)
-                Button("清空") { traffic.clear() }
+                Button(L("Clear List")) { traffic.clear() }
                     .disabled(traffic.busy || traffic.flows.isEmpty)
             }
-            Text("通过 USB 读取设备的系统抓包服务，列出所有 App 的连接，无需修改 App。HTTPS 只显示域名和流量，明文 HTTP 显示请求 URL 与状态码。")
+            Text(L("Reads the device's system packet capture service over USB and lists the connections of every app, without changing the apps. HTTPS shows only domains and traffic; plain HTTP shows request URLs and status codes."))
                 .font(.caption).foregroundStyle(.secondary)
             if !traffic.status.isEmpty {
-                Text(traffic.packets > 0 ? "\(traffic.status) · \(traffic.packets) 个包 · \(traffic.flows.count) 条连接" : traffic.status)
+                Text(traffic.packets > 0 ? "\(traffic.status) · \(L("\(traffic.packets) packets")) · \(L("\(traffic.flows.count) connections"))" : traffic.status)
                     .font(.callout).textSelection(.enabled)
             }
             Divider()
             if traffic.flows.isEmpty {
-                ContentUnavailableView("暂无连接", systemImage: "network",
-                                       description: Text("开始抓包后，设备上新的网络活动会实时出现在这里。"))
+                ContentUnavailableView(L("No Connections"), systemImage: "network",
+                                       description: Text(L("After you start capturing, new network activity on the device appears here live.")))
             } else {
                 List(visible) { DeviceTrafficRow(flow: $0) }
             }
@@ -207,8 +207,8 @@ private struct DeviceTrafficRow: View {
     let flow: DeviceTrafficFlow
 
     private var owner: String {
-        if let app = flow.app { return "\(app)（\(flow.process)）" }
-        return flow.process.isEmpty ? "未知进程" : flow.process
+        if let app = flow.app { return L("\(app) (\(flow.process))") }
+        return flow.process.isEmpty ? L("Unknown process") : flow.process
     }
 
     private var destination: String {
@@ -230,13 +230,13 @@ private struct DeviceTrafficRow: View {
                     .textSelection(.enabled).lineLimit(1).truncationMode(.middle)
             }
             Text([Date(timeIntervalSince1970: flow.firstSeen).formatted(date: .omitted, time: .standard),
-                  flow.host == nil ? nil : flow.remote, flow.interface, "\(flow.packets) 个包",
-                  flow.closed ? "已结束" : nil].compactMap { $0 }.joined(separator: " · "))
+                  flow.host == nil ? nil : flow.remote, flow.interface, L("\(flow.packets) packets"),
+                  flow.closed ? L("Closed") : nil].compactMap { $0 }.joined(separator: " · "))
                 .foregroundStyle(.secondary)
         }
         .font(.caption)
         .contextMenu {
-            Button("复制目标地址") {
+            Button(L("Copy Destination Address")) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(destination, forType: .string)
             }

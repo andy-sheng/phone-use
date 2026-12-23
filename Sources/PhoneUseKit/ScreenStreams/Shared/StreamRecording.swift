@@ -159,9 +159,9 @@ final class StreamRecording: ScreenRecordingSession, @unchecked Sendable {
             ]
             let track = AVAssetWriterInput(mediaType: .video, outputSettings: settings, sourceFormatHint: description)
             track.expectsMediaDataInRealTime = true
-            guard writer.canAdd(track) else { throw DeviceHubError.serviceFailed("Unsupported recording video format") }
+            guard writer.canAdd(track) else { throw DeviceHubError.serviceFailed(L("Unsupported recording video format")) }
             writer.add(track)
-            guard writer.startWriting() else { throw writer.error ?? DeviceHubError.serviceFailed("Cannot start recording") }
+            guard writer.startWriting() else { throw writer.error ?? DeviceHubError.serviceFailed(L("Cannot start recording")) }
             sessionStart = CMTime(seconds: max(0, (presentingFrom ?? uptime) - uptime), preferredTimescale: 60000)
             writer.startSession(atSourceTime: sessionStart)
             input = track
@@ -170,11 +170,11 @@ final class StreamRecording: ScreenRecordingSession, @unchecked Sendable {
         }
         // A rotated stream needs a new movie track. Finalize the playable part and report it.
         guard let format, CMFormatDescriptionEqual(format, otherFormatDescription: description) else {
-            throw DeviceHubError.serviceFailed("The video format changed. Start a new recording after rotation.")
+            throw DeviceHubError.serviceFailed(L("The video format changed. Start a new recording after rotation."))
         }
         guard let input else { return }
         guard input.isReadyForMoreMediaData else {
-            if compressed { throw DeviceHubError.serviceFailed("Recording could not keep up with the video stream") }
+            if compressed { throw DeviceHubError.serviceFailed(L("Recording could not keep up with the video stream")) }
             return
         }
         var time = CMTime(seconds: uptime - (origin ?? uptime), preferredTimescale: 60000)
@@ -185,19 +185,19 @@ final class StreamRecording: ScreenRecordingSession, @unchecked Sendable {
         guard CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault, sampleBuffer: sample,
             sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleBufferOut: &copy) == noErr,
             let copy, input.append(copy) else {
-            throw writer.error ?? DeviceHubError.serviceFailed("Cannot write recording frame")
+            throw writer.error ?? DeviceHubError.serviceFailed(L("Cannot write recording frame"))
         }
         lastTime = time
     }
 
     func stop() async throws -> URL {
         let recordingFailure = try lock.withLock {
-            guard !stopping else { throw DeviceHubError.serviceFailed("Recording is already stopping") }
+            guard !stopping else { throw DeviceHubError.serviceFailed(L("Recording is already stopping")) }
             stopping = true
             guard input != nil, lastTime.isValid, writer.status == .writing else {
                 writer.cancelWriting()
                 try? FileManager.default.removeItem(at: destination)
-                throw failure ?? writer.error ?? DeviceHubError.serviceFailed("No video frames were recorded")
+                throw failure ?? writer.error ?? DeviceHubError.serviceFailed(L("No video frames were recorded"))
             }
             let elapsed = CMTime(seconds: ProcessInfo.processInfo.systemUptime - (origin ?? 0), preferredTimescale: 60000)
             let frame = CMTime(value: 1, timescale: 60)
@@ -207,7 +207,7 @@ final class StreamRecording: ScreenRecordingSession, @unchecked Sendable {
         }
         await writer.finishWriting()
         guard writer.status == .completed else {
-            throw writer.error ?? DeviceHubError.serviceFailed("The screen recording was not saved")
+            throw writer.error ?? DeviceHubError.serviceFailed(L("The screen recording was not saved"))
         }
         if let recordingFailure { throw recordingFailure }
         return destination

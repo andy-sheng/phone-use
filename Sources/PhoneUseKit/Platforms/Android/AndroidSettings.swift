@@ -85,7 +85,7 @@ struct AndroidSettings: DeviceSettingsBackend {
         case .style(let style):
             return "cmd uimode night \(style == .dark ? "yes" : "no")"
         case .textSize(let size):
-            guard let scale = fontScales.first(where: { $0.0 == size })?.1 else { throw unsupported("Text size \(size.rawValue)") }
+            guard let scale = fontScales.first(where: { $0.0 == size })?.1 else { throw unsupported(L("Text size \(size.rawValue)")) }
             return "settings put system font_scale \(scale)"
         case .reduceMotion(let on):
             let scale = on ? "0" : "1"
@@ -95,7 +95,7 @@ struct AndroidSettings: DeviceSettingsBackend {
             return "settings put secure high_text_contrast_enabled \(on ? 1 : 0)"
         case .colorFilter(let filter):
             guard let filter else { return "settings put secure accessibility_display_daltonizer_enabled 0" }
-            guard let mode = daltonizers.first(where: { $0.0 == filter })?.1 else { throw unsupported("Color filter \(filter.rawValue)") }
+            guard let mode = daltonizers.first(where: { $0.0 == filter })?.1 else { throw unsupported(L("Color filter \(filter.rawValue)")) }
             return "settings put secure accessibility_display_daltonizer \(mode); settings put secure accessibility_display_daltonizer_enabled 1"
         case .showBorders(let on):
             // SYSPROPS_TRANSACTION makes running apps read the property again, as Developer options does.
@@ -109,21 +109,21 @@ struct AndroidSettings: DeviceSettingsBackend {
 
     func locations() async throws -> [Settings.Location] {
         guard device.isAndroidEmulator else {
-            throw Self.unsupported("Location on a physical Android device; it needs a mock location app")
+            throw Self.unsupported(L("Location on a physical Android device; it needs a mock location app"))
         }
         return Settings.Location.presets
     }
 
     func simulate(_ location: Settings.Location?) async throws {
-        guard device.isAndroidEmulator else { throw Self.unsupported("Location on a physical Android device") }
+        guard device.isAndroidEmulator else { throw Self.unsupported(L("Location on a physical Android device")) }
         switch location?.kind {
         case .coordinate(let latitude, let longitude)?:
             // The console takes longitude first.
             _ = try await adb(["emu", "geo", "fix", String(longitude), String(latitude)])
         case .scenario?:
-            throw Self.unsupported("Location scenarios on Android")
+            throw Self.unsupported(L("Location scenarios on Android"))
         case nil:
-            throw DeviceHubError.serviceFailed("An Android emulator has no real location to return to; choose another location instead")
+            throw DeviceHubError.serviceFailed(L("An Android emulator has no real location to return to; choose another location instead"))
         }
     }
 
@@ -158,7 +158,7 @@ struct AndroidSettings: DeviceSettingsBackend {
                 throw DeviceHubError.serviceFailed(String(error))
             }
         case .push:
-            throw Self.unsupported("Simulated push on Android; Firebase messages need the app's server credentials")
+            throw Self.unsupported(L("Simulated push on Android; Firebase messages need the app's server credentials"))
         }
     }
 
@@ -174,7 +174,7 @@ struct AndroidSettings: DeviceSettingsBackend {
     }
 
     private func adb(_ arguments: [String]) async throws -> Data {
-        guard device.isReady else { throw DeviceHubError.deviceNotReady("Connect the Android device first.") }
+        guard device.isReady else { throw DeviceHubError.deviceNotReady(L("Connect the Android device first.")) }
         let adb = try await DeviceHub.shared.androidADBPath()
         return try await AndroidEmulators.run(adb, ["-s", device.serial] + arguments, timeout: .seconds(20))
     }

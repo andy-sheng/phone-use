@@ -24,7 +24,7 @@ public struct RemoteKeychain: Sendable {
         var result: CFTypeRef?
         let status = SecItemCopyMatching(request as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess else { throw Self.failure("读取", status) }
+        guard status == errSecSuccess else { throw Self.failure(status) { L("Cannot read the pairing key in the keychain: \($0)") } }
         return result as? Data
     }
 
@@ -33,20 +33,20 @@ public struct RemoteKeychain: Sendable {
         #if os(iOS)
         attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         #endif
+        let saving = { (reason: String) in L("Cannot save the pairing key in the keychain: \(reason)") }
         let status = SecItemUpdate(query(account) as CFDictionary, attributes as CFDictionary)
         if status == errSecSuccess { return }
-        guard status == errSecItemNotFound else { throw Self.failure("保存", status) }
+        guard status == errSecItemNotFound else { throw Self.failure(status, saving) }
         let added = SecItemAdd(query(account).merging(attributes) { $1 } as CFDictionary, nil)
-        guard added == errSecSuccess else { throw Self.failure("保存", added) }
+        guard added == errSecSuccess else { throw Self.failure(added, saving) }
     }
 
     public func removeKey(for account: String) throws {
         let status = SecItemDelete(query(account) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw Self.failure("删除", status) }
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw Self.failure(status) { L("Cannot delete the pairing key from the keychain: \($0)") } }
     }
 
-    private static func failure(_ action: String, _ status: OSStatus) -> RemoteError {
-        let message = SecCopyErrorMessageString(status, nil) as String? ?? "\(status)"
-        return .rejected("无法\(action)钥匙串中的配对密钥：\(message)")
+    private static func failure(_ status: OSStatus, _ message: (String) -> String) -> RemoteError {
+        .rejected(message(SecCopyErrorMessageString(status, nil) as String? ?? "\(status)"))
     }
 }

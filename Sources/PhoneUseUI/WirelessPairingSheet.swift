@@ -12,21 +12,21 @@ struct WirelessPairingSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Label("配对附近设备", systemImage: "wifi")
+            Label(L("Pair Nearby Device"), systemImage: "wifi")
                 .font(.title2.weight(.semibold))
-            Text("将 iPhone / iPad 与这台 Mac 连接到同一 Wi-Fi。首次无线配对需要 iOS / iPadOS 27 或更新版本。")
+            Text(L("Connect the iPhone or iPad to the same Wi-Fi network as this Mac. Pairing for the first time over Wi-Fi requires iOS or iPadOS 27 or later."))
                 .font(.callout).foregroundStyle(.secondary)
 
             if status?.state == .paired {
-                Label("已配对 \(status?.deviceName ?? "设备")", systemImage: "checkmark.circle.fill")
+                Label(L("Paired with \(status?.deviceName ?? L("the device"))"), systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
-                Text("设备已加入列表，可以选择设备进行连接。")
+                Text(L("The device is in the list. Select it to connect."))
                     .font(.callout).foregroundStyle(.secondary)
             } else {
                 instructions
                 if let pin = status?.pin {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("在设备上输入此验证码")
+                        Text(L("Enter this code on the device"))
                         Text(pin)
                             .font(.system(size: 36, weight: .semibold, design: .monospaced))
                             .tracking(8)
@@ -46,14 +46,14 @@ struct WirelessPairingSheet: View {
             HStack {
                 if status?.isActive == true {
                     ProgressView().controlSize(.small)
-                    Text(status?.state == .pairing ? "正在配对，请在设备上完成确认…" : "正在发现附近设备…")
+                    Text(status?.state == .pairing ? L("Pairing. Confirm on the device…") : L("Looking for nearby devices…"))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if errorMessage != nil || status?.state == .failed {
-                    Button("重试") { retryGeneration += 1 }
+                    Button(L("Retry")) { retryGeneration += 1 }
                 }
-                Button(status?.state == .paired ? "完成" : "取消") { dismiss() }
+                Button(status?.state == .paired ? L("Done") : L("Cancel")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
         }
@@ -64,13 +64,13 @@ struct WirelessPairingSheet: View {
 
     private var instructions: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("1. 在设备的「设置 › 隐私与安全性」中开启「开发者模式」，按提示重启并确认。")
-            Text("2. 打开「设置 › 开发者 › 已配对的 Mac」，选择下方这台电脑。")
+            Text(L("1. On the device, open Settings › Privacy & Security and turn on Developer Mode, then restart and confirm when asked."))
+            Text(L("2. Open Settings › Developer › Paired Macs and choose the computer below."))
             if let name = status?.hostName {
                 Text(name).font(.callout.weight(.semibold)).textSelection(.enabled)
             }
-            Text("3. 在设备上输入此窗口显示的验证码。若设备出现在下方列表，也可以直接点击「配对」。")
-            Text("旧版系统或找不到开发者模式时，可先用 USB 连接、信任并完成设置，再通过 Wi-Fi 重连。")
+            Text(L("3. Enter the code shown in this window on the device. If the device appears in the list below, you can also click Pair."))
+            Text(L("On earlier systems, or if Developer Mode is missing, connect with USB first, trust this Mac and finish setup, then reconnect over Wi-Fi."))
                 .foregroundStyle(.secondary)
         }
         .font(.callout)
@@ -80,7 +80,7 @@ struct WirelessPairingSheet: View {
     @ViewBuilder
     private var nearbyDevices: some View {
         if let status, !status.devices.isEmpty {
-            Text("附近的可配对设备").font(.headline)
+            Text(L("Nearby devices ready to pair")).font(.headline)
             ScrollView {
                 VStack(spacing: 10) {
                     ForEach(status.devices) { device in
@@ -88,7 +88,7 @@ struct WirelessPairingSheet: View {
                             Label(device.name, systemImage: "iphone")
                                 .lineLimit(1)
                             Spacer()
-                            Button("配对") { pair(device) }
+                            Button(L("Pair")) { pair(device) }
                                 .disabled(status.state != .waiting || choosingDevice)
                         }
                     }

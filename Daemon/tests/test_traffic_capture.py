@@ -179,7 +179,7 @@ class TrafficCaptureTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.01)
             state = await capture.command({"action": "read"})
         self.assertFalse(state["running"])
-        self.assertEqual(state["error"], "设备结束了抓包")
+        self.assertEqual(state["error"], "The device ended the capture")
         for params in ({"action": "sniff"}, {"action": "read", "after": -1}, {"action": "read", "after": "1"}):
             with self.assertRaises(RpcError):
                 await capture.command(params)

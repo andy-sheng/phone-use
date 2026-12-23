@@ -51,7 +51,7 @@ extension RemoteScreen {
     nonisolated func makeVideoFrameSource() -> RemoteVideoFrameSource? { nil }
 
     func wake() async throws {
-        throw DeviceHubError.capabilityUnavailable("唤醒这台设备的屏幕")
+        throw DeviceHubError.capabilityUnavailable(L("Waking the screen of this device"))
     }
 
     func audio() -> AsyncThrowingStream<DeviceAudioPacket, Error> {
@@ -290,7 +290,7 @@ public final class RemoteGateway {
 
     func disconnect(clientID: String) {
         for session in sessions.values where session.client.id == clientID {
-            session.end(reason: "本机已在 Mac 上被移除")
+            session.end(reason: L("This device was removed on the Mac"))
         }
     }
 
@@ -340,7 +340,7 @@ public final class RemoteGateway {
         let deadline = ContinuousClock.now + readyTimeout
         while devices?.contains(where: { $0.id == deviceID && $0.isReady }) != true {
             guard ContinuousClock.now < deadline else {
-                throw DeviceHubError.deviceNotReady("模拟器已启动，但 Mac 尚未识别到它。请稍后在设备列表中打开。")
+                throw DeviceHubError.deviceNotReady(L("The simulator started, but the Mac has not recognized it yet. Open it from the device list in a moment."))
             }
             try await Task.sleep(for: .milliseconds(250))
         }
@@ -554,7 +554,7 @@ final class RemoteClientSession {
         do {
             while !ended {
                 guard case .json(let data) = try await connection.receive() else {
-                    throw RemoteError.protocolViolation("客户端不应发送二进制数据")
+                    throw RemoteError.protocolViolation(L("the client must not send binary data"))
                 }
                 try handle(RemoteCoding.decode(ClientMessage.self, from: data))
             }
@@ -599,14 +599,14 @@ final class RemoteClientSession {
             guard let screen = pane.screen, !devices.contains(where: { $0.id == screen.device.id && $0.isReady }) else {
                 continue
             }
-            close(pane, reason: "\(screen.device.name) 已断开", notify: true)
+            close(pane, reason: L("\(screen.device.name) disconnected"), notify: true)
         }
     }
 
     private func handle(_ message: ClientMessage) throws {
         switch message {
         case .hello, .pair:
-            throw RemoteError.protocolViolation("会话中不应再次握手")
+            throw RemoteError.protocolViolation(L("the session has already completed its handshake"))
         case .subscribeDevices:
             subscribed = true
             if let devices = gateway.listedDevices { send(.devices(devices)) }
@@ -630,7 +630,7 @@ final class RemoteClientSession {
         case .press(let name):
             guard let screen else { return }
             guard let button = HardwareButton(rawValue: name), screen.capabilities.buttons.contains(name) else {
-                send(.notice("不支持的按键：\(name)"))
+                send(.notice(L("Unsupported button: \(name)")))
                 return
             }
             runInput(on: screen) { [gateway] in
@@ -639,7 +639,7 @@ final class RemoteClientSession {
             }
         case .wake:
             guard let screen else { return }
-            guard screen.capabilities.wake else { send(.notice("这台设备不能远程唤醒屏幕")); return }
+            guard screen.capabilities.wake else { send(.notice(L("This device's screen cannot be woken remotely"))); return }
             runInput(on: screen) { [gateway] in
                 try await $0.wake()
                 gateway.screenMayHaveChanged()
@@ -660,7 +660,7 @@ final class RemoteClientSession {
             screen.enqueueKeystroke(DeviceKeystroke(key.editingKey))
         case .rotate(let rotation):
             guard let screen else { return }
-            guard screen.capabilities.canRotate else { send(.notice("这台设备不能旋转")); return }
+            guard screen.capabilities.canRotate else { send(.notice(L("This device cannot be rotated"))); return }
             let direction: DeviceRotationDirection = rotation == .left ? .left : .right
             releaseTouch()
             runInput(on: screen) { try await $0.rotate(direction) }
@@ -668,7 +668,7 @@ final class RemoteClientSession {
             guard let screen else { return }
             runInput(on: screen) { [weak self] screen in
                 let image = try await screen.screenshot()
-                guard let png = ImageEncoding.png(image) else { throw DeviceHubError.serviceFailed("PNG 编码失败") }
+                guard let png = ImageEncoding.png(image) else { throw DeviceHubError.serviceFailed(L("The PNG could not be encoded")) }
                 self?.send(binary: RemoteScreenshot(png: png).encoded())
             }
         case .keyframe:
@@ -688,14 +688,14 @@ final class RemoteClientSession {
             defer { starts.remove(deviceID) }
             do {
                 guard let device = await gateway.device(id: deviceID) else {
-                    throw DeviceHubError.deviceNotReady("Mac 上已没有这台设备")
+                    throw DeviceHubError.deviceNotReady(L("The Mac no longer has this device"))
                 }
                 if device.isReady {
                     send(.started(deviceID: deviceID, readyID: deviceID))
                     return
                 }
                 guard device.canStartSimulator || device.isHibernated || device.stoppedAVDName != nil else {
-                    throw DeviceHubError.deviceNotReady("只能远程启动 Mac 上未运行的模拟器")
+                    throw DeviceHubError.deviceNotReady(L("Only simulators that are not running on the Mac can be started remotely"))
                 }
                 let readyID = try await gateway.start(device)
                 guard !ended else { return }
@@ -770,7 +770,7 @@ final class RemoteClientSession {
             guard let self, let pane else { return }
             do {
                 guard let device = await gateway.device(id: deviceID), device.isReady else {
-                    throw DeviceHubError.deviceNotReady("设备不可用，或尚未就绪")
+                    throw DeviceHubError.deviceNotReady(L("The device is unavailable or not ready yet"))
                 }
                 try Task.checkCancellation()
                 let screen = try await gateway.open(device)
@@ -806,8 +806,8 @@ final class RemoteClientSession {
             case .streamChanged: pane.requestKeyFrame()
             case .notice(let message):
                 // With several devices shown, say which one the message is about.
-                self.send(.notice(self.panes.count > 1 ? "\(screen.device.name)：\(message)" : message))
-            case .ended(let reason): self.close(pane, reason: reason ?? "设备画面已结束", notify: true)
+                self.send(.notice(self.panes.count > 1 ? L("\(screen.device.name): \(message)") : message))
+            case .ended(let reason): self.close(pane, reason: reason ?? L("The device screen has ended"), notify: true)
             }
         }
         sendOpened(pane)
@@ -886,11 +886,11 @@ final class RemoteClientSession {
         stopAudio(notify: false)
         guard let deviceID else { return }
         guard let pane = panes.first(where: { $0.deviceID == deviceID }), let screen = pane.screen else {
-            send(.audio(deviceID: deviceID, playing: false, reason: "设备画面尚未打开"))
+            send(.audio(deviceID: deviceID, playing: false, reason: L("The device screen is not open yet")))
             return
         }
         guard screen.capabilities.audio else {
-            send(.audio(deviceID: deviceID, playing: false, reason: "这台设备不能转发声音"))
+            send(.audio(deviceID: deviceID, playing: false, reason: L("Sound cannot be forwarded from this device")))
             return
         }
         let packets = screen.audio()
@@ -909,7 +909,7 @@ final class RemoteClientSession {
                                                           timestamp: timestamp, payload: packet.data).encoded()))
                 }
                 guard !Task.isCancelled else { return }
-                self?.audioEnded(deviceID, reason: "设备的声音已停止")
+                self?.audioEnded(deviceID, reason: L("Sound from the device stopped"))
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.audioEnded(deviceID, reason: Self.audioFailure(error))
@@ -934,10 +934,10 @@ final class RemoteClientSession {
 
     nonisolated static func audioFailure(_ error: Error) -> String {
         switch error {
-        case DeviceHubError.daemon(code: "androidAudioUnsupported", message: _): "转发声音需要 Android 11 或更高版本"
-        case DeviceHubError.daemon(code: "androidAudioUnavailable", message: _): "设备无法采集声音，请解锁设备后重试"
-        case DeviceHubError.capabilityUnavailable: "这台设备不能转发声音"
-        default: "声音转发已停止：\(error)"
+        case DeviceHubError.daemon(code: "androidAudioUnsupported", message: _): L("Forwarding sound requires Android 11 or later")
+        case DeviceHubError.daemon(code: "androidAudioUnavailable", message: _): L("The device could not capture sound. Unlock it and try again")
+        case DeviceHubError.capabilityUnavailable: L("Sound cannot be forwarded from this device")
+        default: L("Sound forwarding stopped: \(String(describing: error))")
         }
     }
 
@@ -1047,7 +1047,7 @@ final class RemoteClientSession {
                         keyFrameState.request()
                         if failures == 3 {
                             Diagnostics.record("remote.video.encode.failed", ["error": String(describing: error)])
-                            onEncodeError("视频编码失败：\(error)")
+                            onEncodeError(L("Video encoding failed: \(String(describing: error))"))
                         }
                     }
                 }
@@ -1085,7 +1085,7 @@ final class RemoteClientSession {
 
     private func keyboardAllowed(on screen: any RemoteScreen) -> Bool {
         guard screen.capabilities.keyboard else {
-            send(.notice(screen.capabilities.keyboardUnavailableReason ?? "这台设备不支持键盘输入"))
+            send(.notice(screen.capabilities.keyboardUnavailableReason ?? L("This device does not support keyboard input")))
             return false
         }
         return true

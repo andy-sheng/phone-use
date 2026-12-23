@@ -27,8 +27,8 @@ private struct SidebarBottomBar: View {
             } else {
                 RemoteAccessButton(status: .off) { openRemoteSettings() }
             }
-            Button("设置", systemImage: "gearshape") { openSettings() }
-                .help("设置")
+            Button(L("Settings"), systemImage: "gearshape") { openSettings() }
+                .help(L("Settings"))
         }
         .labelStyle(.iconOnly)
         .buttonStyle(SidebarIconButtonStyle())
@@ -61,9 +61,9 @@ struct RemoteAccessButton: View {
 
         var help: String {
             switch self {
-            case .off: "iPhone 与 iPad：远程访问未开启"
-            case .waiting: "iPhone 与 iPad：远程访问已开启，等待连接"
-            case .connected(let count): "iPhone 与 iPad：\(count) 台已连接"
+            case .off: L("iPhone and iPad: remote access is off")
+            case .waiting: L("iPhone and iPad: remote access is on, waiting for a connection")
+            case .connected(let count): L("iPhone and iPad: \(count) connected")
             }
         }
     }
@@ -72,7 +72,7 @@ struct RemoteAccessButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button("iPhone 与 iPad", systemImage: "iphone.radiowaves.left.and.right", action: action)
+        Button(L("iPhone and iPad"), systemImage: "iphone.radiowaves.left.and.right", action: action)
             .foregroundStyle(status.isConnected ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
             .help(status.help)
             .accessibilityValue(status.help)

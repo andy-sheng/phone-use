@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -171,7 +172,7 @@ fun RowChevron() {
     }
 }
 
-/** A small rounded label, such as "显示中". */
+/** A small rounded label, such as "Shown". */
 @Composable
 fun Tag(text: String, modifier: Modifier = Modifier) {
     val accent = MaterialTheme.colorScheme.primary
@@ -281,21 +282,23 @@ fun RemoteOccupant.onFill(): Color {
     return rgb(if (isSystemInDarkTheme()) brand.darkForeground else brand.foreground)
 }
 
-/** "Claude Code 正在使用" while an operation runs, "Claude Code 最近使用" after it. */
-val RemoteOccupant.title: String get() = if (isOperating) "$name 正在使用" else "$name 最近使用"
+/** "In use by Claude Code" while an operation runs, "Recently used by Claude Code" after it. */
+val RemoteOccupant.title: String @Composable get() = if (isOperating) stringResource(R.string.in_use_by, name) else stringResource(R.string.recently_used_by, name)
 
-/** "phone-use · 8 秒前操作", or "phone-use · 正在执行操作" while an operation runs. */
+/** "phone-use · Active 8 sec ago", or "phone-use · Operation in progress" while an operation runs. */
+@Composable
 fun RemoteOccupant.status(now: Long): String =
-    listOfNotNull(detail, if (isOperating) "正在执行操作" else ago(lastActive, now) + "操作").joinToString(" · ")
+    listOfNotNull(detail, if (isOperating) stringResource(R.string.operation_in_progress) else stringResource(R.string.active_ago, ago(lastActive, now))).joinToString(" · ")
 
-/** "刚刚", "8 秒前", "3 分钟前". The Mac's clock may run slightly ahead, so the future reads as now. */
+/** "just now", "8 sec ago", "3 min ago". The Mac's clock may run slightly ahead, so the future reads as now. */
+@Composable
 fun ago(date: Long, now: Long): String {
     val seconds = maxOf(0L, (now - date) / 1000)
     return when {
-        seconds < 3 -> "刚刚"
-        seconds < 60 -> "$seconds 秒前"
-        seconds < 3600 -> "${seconds / 60} 分钟前"
-        else -> "${seconds / 3600} 小时前"
+        seconds < 3 -> stringResource(R.string.just_now)
+        seconds < 60 -> stringResource(R.string.seconds_ago, seconds)
+        seconds < 3600 -> stringResource(R.string.minutes_ago, seconds / 60)
+        else -> stringResource(R.string.hours_ago, seconds / 3600)
     }
 }
 
@@ -333,7 +336,7 @@ fun AgentTag(occupant: RemoteOccupant, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AgentBadge(occupant)
         Text(
-            if (occupant.isOperating) "正在操作" else ago(occupant.lastActive, now),
+            if (occupant.isOperating) stringResource(R.string.in_use) else ago(occupant.lastActive, now),
             style = MaterialTheme.typography.bodySmall,
             color = if (occupant.isOperating) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,

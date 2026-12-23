@@ -9,6 +9,8 @@
 - 开发调试：[模拟位置](#模拟位置地图选点与-gpx) · [iPhone 和 iPad 网络](#iphone-和-ipad-网络) · [模拟器网络请求与限速](#模拟器网络请求与限速) · [设备性能](#设备性能) · [崩溃报告与设备日志](#崩溃报告与设备日志) · [安装应用](#安装应用) · [应用沙箱文件](#应用沙箱文件)
 - [诊断日志](#诊断日志)
 
+Mac、iPhone、iPad 和 Android 应用都有中文和英文界面，跟随系统语言：系统为简体中文时显示中文，其他语言显示英文。也可以在系统设置中单独为 PhoneUse 选择语言（Mac 在「通用 › 语言与地区 › 应用程序」，iPhone 和 iPad 在「设置 › App › PhoneUse」，Android 13 及以上在应用信息的「语言」中）。
+
 ## 连接设备
 
 ### Android
@@ -19,7 +21,7 @@ PhoneUse 优先使用 PATH、Android SDK 或 Homebrew 中已有的 ADB，找不�
 
 工具栏「更多（…）」菜单提供与 iPhone、模拟器对应的设备操作：「重启…」（`adb reboot`）、「收集 bugreport…」（Android 7 及以上，保存为 zip）；Android 模拟器另有「关机」和「在 Finder 中显示」（打开 AVD 目录）。
 
-「设备设置」通过 ADB 修改设备上的系统设置，断开后仍然保留：深色主题（Appearance）、字体大小（Text Size，默认 1.0 对应 iOS 的默认大小）、移除动画（Reduce Motion）、高对比度文字（Increase Contrast）、色彩校正与灰度（Color Filter）、显示布局边界（Show Borders）。「开发者工具」可进入 9:41 截图状态栏（系统界面演示模式）和打开深链；Android 模拟器还可以模拟位置。
+「设备设置」通过 ADB 修改设备上的系统设置，断开后仍然保留：深色主题（外观）、字体大小（文字大小，默认 1.0 对应 iOS 的默认大小）、移除动画（减弱动态效果）、高对比度文字（增强对比度）、色彩校正与灰度（色彩滤镜）、显示布局边界（显示边框）。「开发者工具」可进入 9:41 截图状态栏（系统界面演示模式）和打开深链；Android 模拟器还可以模拟位置。
 
 ### iPhone / iPad 无线连接
 
@@ -33,8 +35,8 @@ PhoneUse 优先使用 PATH、Android SDK 或 Homebrew 中已有的 ADB，找不�
 
 - 系统已信任并通过 Wi-Fi 暴露给 usbmuxd 的设备（包括 Xcode 已连接的设备）会直接出现在列表中，无需重新配对。应用复用系统连接，不导入 Xcode 的配对密钥。
 - 旧版系统或未显示开发者模式时，先通过 USB 连接、信任并完成设置；后台会尝试建立无线配对，之后可拔线重连。USB 与 Wi-Fi 同时可用时优先使用 USB。
-- 设备不再接受这台 Mac 的无线配对时（例如在设备上移除了已信任的电脑），设备显示「Wi-Fi pairing expired」且不再反复重试。用 USB 连接一次即可自动重新配对，设备上不会出现提示；没有数据线时也可以重新进行附近配对。
-- 设备通过 USB 连接时，检查器中的「Wi-Fi through macOS」开关相当于 Finder 的「在 Wi-Fi 上显示此 iPhone」。开启后，即使应用自身的无线配对失效，仍可通过系统连接使用 Wi-Fi。
+- 设备不再接受这台 Mac 的无线配对时（例如在设备上移除了已信任的电脑），设备显示「Wi-Fi 配对已过期」且不再反复重试。用 USB 连接一次即可自动重新配对，设备上不会出现提示；没有数据线时也可以重新进行附近配对。
+- 设备通过 USB 连接时，检查器中的「通过 macOS 使用 Wi-Fi」开关相当于 Finder 的「在 Wi-Fi 上显示此 iPhone」。开启后，即使应用自身的无线配对失效，仍可通过系统连接使用 Wi-Fi。
 
 ### 远程连接（Tailscale）
 
@@ -42,7 +44,7 @@ PhoneUse 优先使用 PATH、Android SDK 或 Homebrew 中已有的 ADB，找不�
 
 1. Mac 与设备都安装 Tailscale，并登录同一个 tailnet。
 2. 设备先按上文完成一次无线配对（USB 连接一次即可）。
-3. 在检查器「Remote access」中填写设备的 Tailscale 名称或地址，例如 `iphone.tailnet-xxxx.ts.net`、`100.64.0.5` 或 `[fd7a:115c:a1e0::5]:49152`。CLI 为 `phone-use --device <设备> remote-address <地址>`，`--clear` 清除。
+3. 在检查器「远程访问」中填写设备的 Tailscale 名称或地址，例如 `iphone.tailnet-xxxx.ts.net`、`100.64.0.5` 或 `[fd7a:115c:a1e0::5]:49152`。CLI 为 `phone-use --device <设备> remote-address <地址>`，`--clear` 清除。
 
 守护进程每 10 秒对该地址做一次不触发配对的 TCP 检查。地址可达时设备以 Wi-Fi 连接出现在列表中，之后连接、截图、输入和视频与局域网相同。该地址优先于局域网地址，所以从 Wi-Fi 进入的会话可以随设备离开当前网络。远程连接只使用应用自身的无线配对，系统 / Xcode 的 Wi-Fi 信任不能远程使用。
 
@@ -54,9 +56,9 @@ PhoneUse 优先使用 PATH、Android SDK 或 Homebrew 中已有的 ADB，找不�
 
 ### iOS 模拟器
 
-需要安装 Xcode，并通过 `xcode-select` 或 `DEVELOPER_DIR` 选中它；无需配对、开发者模式或 USB。本机自建、已启动或有使用记录的 iOS / iPadOS 模拟器会自动出现在设备列表中，连接方式显示为「Simulator」，ID 形如 `simulator:<UDID>`。Xcode 自动预置且从未启动的模拟器默认隐藏。
+需要安装 Xcode，并通过 `xcode-select` 或 `DEVELOPER_DIR` 选中它；无需配对、开发者模式或 USB。本机自建、已启动或有使用记录的 iOS / iPadOS 模拟器会自动出现在设备列表中，连接方式显示为「模拟器」，ID 形如 `simulator:<UDID>`。Xcode 自动预置且从未启动的模拟器默认隐藏。
 
-- **创建**：在侧栏点「+」，选 iPhone 或 iPad，再选择已安装的系统版本和兼容机型。名称留空时使用机型名。创建后设备以关机状态加入「Available」，点「启动」即可预览。也可以在 Simulator / Xcode 中启动，或运行 `xcrun simctl boot <UDID>`；关机后设备显示为未连接。
+- **创建**：在侧栏点「+」，选 iPhone 或 iPad，再选择已安装的系统版本和兼容机型。名称留空时使用机型名。创建后设备以关机状态加入「可用」，点「启动」即可预览。也可以在 Simulator / Xcode 中启动，或运行 `xcrun simctl boot <UDID>`；关机后设备显示为未连接。
 - **删除**：右键模拟器行或打开所选设备的「更多」菜单，选择「删除模拟器…」并确认，会永久删除该实例及其数据。
 - **休眠**：右键模拟器选择「休眠…」，PhoneUse 会关机，只把模拟器中安装的 App（App 本体、沙箱数据容器，以及 App 签名中声明的 App Group 容器）压缩成快照，校验通过后删除整台模拟器，释放系统盘空间。系统设置、钥匙串、照片、系统 App 的数据和 iOS 自动下载的资源都不保存。
 - **恢复**：休眠的模拟器显示在侧栏「休眠」分组。点「恢复」会新建同机型、同系统的模拟器，装回这些 App，关机后把数据放回系统新分配的容器，再开机（UDID 会改变）。再次休眠会更新原快照。

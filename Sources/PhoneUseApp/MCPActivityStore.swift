@@ -41,15 +41,15 @@ final class MCPActivityStore: ObservableObject {
         case "install_app" where args["url"] != nil:
             // Signed build links can contain credentials in either the query or the path.
             var summary = args
-            summary["url"] = (args["url"] as? String).flatMap { URL(string: $0)?.host } ?? "下载链接"
+            summary["url"] = (args["url"] as? String).flatMap { URL(string: $0)?.host } ?? L("Download link")
             displayedArguments = summary
         default:
             displayedArguments = params["arguments"] ?? [:]
         }
         let token = UUID()
         let start = ProcessInfo.processInfo.systemUptime
-        calls.insert(Call(id: token, name: Self.bounded(params["name"] as? String ?? "未知工具", limit: 200),
-                          device: Self.bounded(args["device"] as? String ?? "自动选择设备", limit: 300),
+        calls.insert(Call(id: token, name: Self.bounded(params["name"] as? String ?? L("Unknown tool"), limit: 200),
+                          device: Self.bounded(args["device"] as? String ?? L("Automatic device"), limit: 300),
                           arguments: Self.json(displayedArguments),
                           argumentSummary: Self.inlineSummary(displayedArguments), startedAt: Date()), at: 0)
         if calls.count > capacity { calls.removeLast(calls.count - capacity) }
@@ -68,23 +68,23 @@ final class MCPActivityStore: ObservableObject {
     }
 
     private static func summary(_ message: [String: Any]?) -> String {
-        guard let message else { return "调用结束，但未收到有效响应。" }
+        guard let message else { return L("The call ended without a valid response.") }
         if let error = message["error"] { return json(error) }
-        guard let result = message["result"] as? [String: Any] else { return "响应缺少工具结果。" }
+        guard let result = message["result"] as? [String: Any] else { return L("The response has no tool result.") }
         var parts: [String] = []
         var remaining = 12_000
         for item in result["content"] as? [[String: Any]] ?? [] {
-            guard remaining > 0 else { parts.append("…（结果已截断）"); break }
+            guard remaining > 0 else { parts.append(L("… (result truncated)")); break }
             let part: String
             switch item["type"] as? String {
             case "text": part = bounded(item["text"] as? String ?? "", limit: remaining)
-            case "image": part = "[截图 · \(item["mimeType"] as? String ?? "image")]"
-            default: part = "[\(item["type"] as? String ?? "内容")]"
+            case "image": part = L("[Screenshot · \(item["mimeType"] as? String ?? "image")]")
+            default: part = "[\(item["type"] as? String ?? L("Content"))]"
             }
             parts.append(part)
             remaining -= part.count
         }
-        return parts.isEmpty ? "调用完成，无文本结果。" : parts.joined(separator: "\n")
+        return parts.isEmpty ? L("The call finished without a text result.") : parts.joined(separator: "\n")
     }
 
     private static func inlineSummary(_ value: Any) -> String {
@@ -110,12 +110,12 @@ final class MCPActivityStore: ObservableObject {
 
     private static func json(_ value: Any) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys, .fragmentsAllowed]),
-              let text = String(data: data, encoding: .utf8) else { return "无法显示参数" }
+              let text = String(data: data, encoding: .utf8) else { return L("The arguments cannot be shown") }
         return bounded(text, limit: 8_000)
     }
 
     private static func bounded(_ text: String, limit: Int) -> String {
         let prefix = text.prefix(limit)
-        return prefix.endIndex == text.endIndex ? text : String(prefix) + "\n…（已截断）"
+        return prefix.endIndex == text.endIndex ? text : String(prefix) + "\n" + L("… (truncated)")
     }
 }

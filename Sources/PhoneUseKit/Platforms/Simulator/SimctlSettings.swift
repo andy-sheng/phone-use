@@ -12,7 +12,7 @@ struct SimctlSettings: DeviceSettingsBackend {
 
     private func simctl(_ arguments: [String]) async throws -> String {
         guard let developer = SimulatorTools.developerDirectory() else {
-            throw DeviceHubError.serviceFailed("Xcode is required to change simulator settings")
+            throw DeviceHubError.serviceFailed(L("Xcode is required to change simulator settings"))
         }
         return try await SimulatorTools.simctl(arguments, developerDirectory: developer)
     }
@@ -51,7 +51,7 @@ struct SimctlSettings: DeviceSettingsBackend {
         case .coordinate(let latitude, let longitude)?:
             try await simctl(["location", identifier, "set", "\(latitude),\(longitude)"])
         case .scenario?:
-            throw Self.unsupported("Location scenarios")
+            throw Self.unsupported(L("Location scenarios"))
         case nil:
             try await simctl(["location", identifier, "clear"])
         }
@@ -65,7 +65,7 @@ struct SimctlSettings: DeviceSettingsBackend {
     }
 
     func startRecording(to destination: URL) throws -> ScreenRecording {
-        guard let developer = SimulatorTools.developerDirectory() else { throw Self.unsupported("Screen recording") }
+        guard let developer = SimulatorTools.developerDirectory() else { throw Self.unsupported(L("Screen recording")) }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
         var arguments = ["simctl", "io", identifier, "recordVideo", "--codec=h264", "--force"]

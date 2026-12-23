@@ -57,14 +57,14 @@ extension DeviceSummary {
 
     func simulatorScreenLocked() async throws -> Bool {
         guard let developer = SimulatorTools.developerDirectory() else {
-            throw DeviceHubError.capabilityUnavailable("Xcode simulator tools")
+            throw DeviceHubError.capabilityUnavailable(L("Xcode simulator tools"))
         }
         let name = "com.apple.springboard.lockstate"
         let output = try await SimulatorTools.simctl(["spawn", deviceIdentifier, "notifyutil", "-g", name],
                                                     developerDirectory: developer, timeout: .seconds(5))
         let fields = output.split(whereSeparator: \.isWhitespace)
         guard fields.count == 2, fields[0] == Substring(name), let value = UInt64(fields[1]) else {
-            throw DeviceHubError.serviceFailed("Cannot read the simulator lock state")
+            throw DeviceHubError.serviceFailed(L("Cannot read the simulator lock state"))
         }
         return value != 0
     }
@@ -119,7 +119,7 @@ extension DeviceSession {
         func state() async throws -> (requiresPIN: Bool, firstUnlock: Bool) {
             let status = try await device.physicalLockStatus()
             guard let required = status.passcodeRequired, let sinceBoot = status.unlockedSinceBoot else {
-                throw DeviceHubError.serviceFailed("Cannot determine the device passcode state")
+                throw DeviceHubError.serviceFailed(L("Cannot determine the device passcode state"))
             }
             return (required, sinceBoot)
         }

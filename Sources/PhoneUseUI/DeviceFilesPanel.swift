@@ -60,8 +60,8 @@ final class DeviceFilesModel: ObservableObject {
             self.mounts = mounts
         } catch {
             guard token == generation, !Task.isCancelled else { return }
-            let hint = device.isAndroid ? "请确认设备已授权 ADB 调试。" : "请确认设备已解锁且 Xcode 能识别该设备。"
-            self.error = "无法获取应用。\(hint)\n\(error)"
+            let hint = device.isAndroid ? L("Check that the device has allowed ADB debugging.") : L("Check that the device is unlocked and that Xcode recognizes it.")
+            self.error = L("Cannot list the apps. \(hint)\n\(String(describing: error))")
         }
     }
 
@@ -93,10 +93,10 @@ final class DeviceFilesModel: ObservableObject {
             guard token == generation, !Task.isCancelled else { return }
             mounts.removeAll { $0.bundleID == app.bundleIdentifier }
             mounts.append(volume)
-            if !openFinder(volume.url) { error = "卷已挂载，但 Finder 未能打开：\(volume.path)" }
+            if !openFinder(volume.url) { error = L("The volume is mounted, but Finder could not open it: \(volume.path)") }
         } catch {
             guard token == generation, !Task.isCancelled else { return }
-            self.error = "无法挂载沙箱。请解锁设备，并确认此应用允许访问数据容器。\n\(error)"
+            self.error = L("Cannot mount the sandbox. Unlock the device, and check that this app allows access to its data container.\n\(String(describing: error))")
         }
     }
 
@@ -111,7 +111,7 @@ final class DeviceFilesModel: ObservableObject {
             mounts.removeAll { $0.id == volume.id }
         } catch {
             guard token == generation, !Task.isCancelled else { return }
-            self.error = "无法弹出卷，请先关闭正在使用的文件。\n\(error)"
+            self.error = L("Cannot eject the volume. Close any files that are in use first.\n\(String(describing: error))")
         }
     }
 }
@@ -131,14 +131,14 @@ public struct DeviceFilesPanel: View {
                 HStack(spacing: 12) {
                     Image(systemName: "folder.badge.gearshape").font(.system(size: 28)).foregroundStyle(.blue)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("在 Finder 中浏览").font(.headline)
+                        Text(L("Browse in Finder")).font(.headline)
                         Text(device.name).font(.subheadline).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Button { Task { await model.load(device) } } label: { Image(systemName: "arrow.clockwise") }
-                        .buttonStyle(.borderless).help("刷新应用").disabled(model.isBusy)
+                        .buttonStyle(.borderless).help(L("Refresh apps")).disabled(model.isBusy)
                 }
-                TextField(device.isAndroid ? "搜索应用包名" : "搜索应用名称或 Bundle ID", text: $search).textFieldStyle(.roundedBorder)
+                TextField(device.isAndroid ? L("Search package names") : L("Search app names or bundle IDs"), text: $search).textFieldStyle(.roundedBorder)
             }.padding(20)
             Divider()
             List(selection: $model.selection) {
@@ -164,11 +164,11 @@ public struct DeviceFilesPanel: View {
                         }
                         Spacer(minLength: 0)
                         if model.mounts.contains(where: { $0.bundleID == app.id }) {
-                            Label("已挂载", systemImage: "externaldrive").font(.caption).foregroundStyle(.secondary)
+                            Label(L("Mounted"), systemImage: "externaldrive").font(.caption).foregroundStyle(.secondary)
                         } else if app.containerAccessible == true {
-                            Text("可访问").font(.caption).foregroundStyle(.secondary)
+                            Text(L("Accessible")).font(.caption).foregroundStyle(.secondary)
                         } else if device.isAndroid && app.containerAccessible == false {
-                            Text("不可访问").font(.caption).foregroundStyle(.secondary)
+                            Text(L("Not accessible")).font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     .padding(.vertical, 5).tag(app.id).contentShape(Rectangle())
@@ -182,7 +182,7 @@ public struct DeviceFilesPanel: View {
             }
             .disabled(model.isBusy)
             .overlay {
-                if model.apps.isEmpty && model.isBusy { ProgressView("正在读取应用…") }
+                if model.apps.isEmpty && model.isBusy { ProgressView(L("Reading apps…")) }
             }
             Divider()
             VStack(alignment: .leading, spacing: 12) {
@@ -191,17 +191,17 @@ public struct DeviceFilesPanel: View {
                 }
                 HStack {
                     if model.isBusy { ProgressView().controlSize(.small) }
-                    Text(device.isAndroid ? "支持允许 run-as 的可调试应用，可只读挂载并导出到 Mac。" : "只读挂载，可预览或拖到 Mac 导出。")
+                    Text(device.isAndroid ? L("Works with debuggable apps that allow run-as. Mounted read-only, for copying to the Mac.") : L("Mounted read-only. Preview files, or drag them to the Mac to export."))
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
                 }
                 HStack {
                     if model.selectedMount != nil {
-                        Button("弹出", systemImage: "eject") { Task { await model.eject() } }.disabled(model.isBusy)
+                        Button(L("Eject"), systemImage: "eject") { Task { await model.eject() } }.disabled(model.isBusy)
                     }
                     Spacer()
-                    Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
-                    Button("在 Finder 中打开") { Task { await model.open() } }
+                    Button(L("Close")) { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button(L("Open in Finder")) { Task { await model.open() } }
                         .keyboardShortcut(.defaultAction).disabled(!model.canOpen || model.isBusy)
                 }
             }.padding(20)

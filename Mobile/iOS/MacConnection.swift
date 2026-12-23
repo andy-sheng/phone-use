@@ -157,7 +157,7 @@ final class MacConnection: ObservableObject {
         let name: String
         let platform: RemoteDevice.Platform
         var capabilities: RemoteDeviceCapabilities?
-        /// Set when the Mac stops showing the device; the view offers to open it again.
+        /// Set when the Mac stops showing the device, empty without a reason; the view offers to open it again.
         var closedReason: String?
         /// Tags the device's packets while the Mac shows devices with `show`.
         var stream: Int?
@@ -393,7 +393,7 @@ final class MacConnection: ObservableObject {
                     guard !Task.isCancelled else { return }
                     self?.handle(event)
                 }
-                if !Task.isCancelled { self?.lost("与 \(session.hostName) 的连接已断开", afterUSBDrop: afterUSBDrop) }
+                if !Task.isCancelled { self?.lost(L("The connection to \(session.hostName) was lost"), afterUSBDrop: afterUSBDrop) }
             } catch {
                 if !Task.isCancelled { self?.lost(String(describing: error), afterUSBDrop: afterUSBDrop) }
             }
@@ -561,7 +561,7 @@ final class MacConnection: ObservableObject {
         let successors = isPrimaryStage ? previewSlots.filter { $0 != previousFocus } : previousIDs
         holdsThumbnails = true
         if isRecording, Set(ids) != Set(previousIDs) {
-            stopRecording(reason: "显示的设备已变化，录屏已结束")
+            stopRecording(reason: L("The devices shown have changed, so recording ended"))
         }
         for screen in previous where !ids.contains(screen.deviceID) {
             router.stop(screen.deviceID)
@@ -733,11 +733,11 @@ final class MacConnection: ObservableObject {
     func startAudio(_ deviceID: String) {
         guard let screen = screens.first(where: { $0.deviceID == deviceID }), screen.isOpen else { return }
         guard canPlayAudio, let stream = screen.stream else {
-            show("请将 Mac 上的 PhoneUse 更新到最新版本，以播放设备声音")
+            show(L("Update PhoneUse on the Mac to the latest version to play device sound"))
             return
         }
         guard screen.capabilities?.audio == true else {
-            show(screen.platform == .android ? "转发声音需要 Android 11 或更高版本" : "暂不支持播放这台设备的声音")
+            show(screen.platform == .android ? L("Forwarding sound requires Android 11 or later") : L("Sound from this device cannot be played yet"))
             return
         }
         if audioDeviceID == nil { PlaybackAudioSession.acquire() }
@@ -810,7 +810,7 @@ final class MacConnection: ObservableObject {
         let now = ContinuousClock.now
         if let refusedControlAt, now - refusedControlAt < .seconds(3) { return }
         refusedControlAt = now
-        show("这就是正在使用的这台 \(ThisDevice.name)，可以查看画面，但不能在这里操控它自己")
+        show(L("This is the \(ThisDevice.name) you are using. You can view its screen, but not control it from here"))
     }
 
     // MARK: Clipboard
@@ -822,7 +822,7 @@ final class MacConnection: ObservableObject {
     func copyFromDevice() {
         guard screen?.capabilities != nil else { return }
         guard canCopyFromDevice else {
-            show("请将 Mac 上的 PhoneUse 更新到最新版本，以复制设备上的文字")
+            show(L("Update PhoneUse on the Mac to the latest version to copy text from the device"))
             return
         }
         session?.post(.readClipboard)
@@ -832,7 +832,7 @@ final class MacConnection: ObservableObject {
     func pasteToDevice() {
         guard screen?.capabilities != nil else { return }
         guard UIPasteboard.general.hasStrings, let text = UIPasteboard.general.string, !text.isEmpty else {
-            show("\(ThisDevice.name) 剪贴板中没有文字")
+            show(L("The \(ThisDevice.name) clipboard has no text"))
             return
         }
         paste(text)
@@ -846,23 +846,23 @@ final class MacConnection: ObservableObject {
         // Older Macs take only short text, typed rather than pasted.
         let limit = capabilities.clipboard ? remoteClipboardLimit : 1000
         guard text.count <= limit else {
-            show("文字超过 \(limit) 字，无法粘贴")
+            show(L("The text is longer than \(limit) characters and cannot be pasted"))
             return
         }
         session?.post(capabilities.clipboard ? .paste(text) : .text(text))
-        show("已粘贴到 \(screen.name)")
+        show(L("Pasted to \(screen.name)"))
     }
 
     private func receivedClipboard(_ text: String, from deviceID: String) {
         guard let screen = screens.first(where: { $0.deviceID == deviceID }) else { return }
         guard !text.isEmpty else {
-            show("\(screen.name) 的剪贴板中没有文字")
+            show(L("The clipboard of \(screen.name) has no text"))
             return
         }
         UIPasteboard.general.string = text
         let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
         let preview = line.count > 24 ? String(line.prefix(24)) + "…" : line
-        show("已复制到 \(ThisDevice.name)：\(preview)")
+        show(L("Copied to \(ThisDevice.name): \(preview)"))
     }
 
     // MARK: Recording
@@ -884,7 +884,7 @@ final class MacConnection: ObservableObject {
             Task { @MainActor in self?.stopRecording(reason: message) }
         }
         guard recorder.start() else {
-            show("无法开始录屏")
+            show(L("Recording could not start"))
             return
         }
         self.recorder = recorder
@@ -901,11 +901,11 @@ final class MacConnection: ObservableObject {
         Task {
             switch await recorder.finish() {
             case .saved(let file):
-                await saveToPhotos(.video, file: file, success: reason.map { "\($0)，已存入照片" } ?? "录屏已存入照片")
+                await saveToPhotos(.video, file: file, success: reason.map { L("\($0). Saved to Photos") } ?? L("Recording saved to Photos"))
             case .empty:
-                show(reason ?? "没有录到画面")
+                show(reason ?? L("Nothing was recorded"))
             case .failed(let message):
-                show("保存录屏失败：\(message)")
+                show(L("The recording could not be saved: \(message)"))
             }
         }
     }
@@ -964,7 +964,7 @@ final class MacConnection: ObservableObject {
 #if DEBUG
                 if deviceID == screen?.deviceID { stopDebugTelemetry() }
 #endif
-                screens[index].closedReason = reason ?? "设备画面已关闭"
+                screens[index].closedReason = reason ?? ""
                 // Side by side, the other devices go on being recorded.
                 if screens.count == 1 { stopRecording() }
                 if audioDeviceID == deviceID { stopAudio(notify: false) }
@@ -981,8 +981,8 @@ final class MacConnection: ObservableObject {
                 startFinished(deviceID, readyID: readyID)
             case let .startFailed(deviceID, reason):
                 starting.remove(deviceID)
-                let name = devices.first { $0.id == deviceID }?.name ?? "模拟器"
-                show("无法启动 \(name)：\(reason)")
+                let name = devices.first { $0.id == deviceID }?.name ?? L("Simulator")
+                show(L("\(name) could not be started: \(reason)"))
             case let .clipboard(deviceID, text):
                 receivedClipboard(text, from: deviceID)
             case .notice(let text):
@@ -1010,7 +1010,7 @@ final class MacConnection: ObservableObject {
         case .audio(let packet):
             router.deliver(audio: packet)
         case .screenshot(let screenshot):
-            Task { await saveToPhotos(.photo, data: screenshot.png, success: "截图已存入照片") }
+            Task { await saveToPhotos(.photo, data: screenshot.png, success: L("Screenshot saved to Photos")) }
         }
     }
 
@@ -1028,24 +1028,24 @@ final class MacConnection: ObservableObject {
         } else if opens && canShowSeveral && !screens.contains(where: { $0.deviceID == device.id }) {
             guard !isRecording else {
                 // Adding it would end the recording.
-                show("\(device.name) 已就绪，录屏结束后可添加")
+                show(L("\(device.name) is ready. You can add it when the recording ends"))
                 return
             }
             // Joins the devices shown where they are: the stack of small windows, or the stage.
             add([device])
-            show("\(device.name) 已启动")
+            show(L("\(device.name) has started"))
         } else {
-            show("\(device.name) 已启动")
+            show(L("\(device.name) has started"))
         }
     }
 
     /// Takes a movie file's ownership, removing it once saved or refused.
     private func saveToPhotos(_ type: PHAssetResourceType, data: Data? = nil, file: URL? = nil, success: String) async {
         defer { if let file { try? FileManager.default.removeItem(at: file) } }
-        let what = type == .video ? "录屏" : "截图"
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else {
-            show("没有添加到照片的权限，请在“设置”中允许 PhoneUse 保存\(what)")
+            show(type == .video ? L("PhoneUse may not add to Photos. Allow it in Settings to save recordings")
+                 : L("PhoneUse may not add to Photos. Allow it in Settings to save screenshots"))
             return
         }
         do {
@@ -1056,7 +1056,7 @@ final class MacConnection: ObservableObject {
             }
             show(success)
         } catch {
-            show("保存\(what)失败：\(error.localizedDescription)")
+            show(type == .video ? L("The recording could not be saved: \(error.localizedDescription)") : L("The screenshot could not be saved: \(error.localizedDescription)"))
         }
     }
 }

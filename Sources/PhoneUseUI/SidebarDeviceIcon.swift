@@ -2,16 +2,8 @@ import PhoneUseKit
 import SwiftUI
 
 /// ADB discovery and a PhoneUse session have separate lifetimes.
-enum AndroidSidebarStatus: String {
-    case ready = "可连接"
-    case connecting = "正在连接…"
-    case connected = "已连接"
-    case failed = "连接失败"
-    case probing = "正在检查设备…"
-    case unauthorized = "等待调试授权"
-    case offline = "设备离线"
-    case disconnected = "已断开连接"
-    case unavailable = "设备未就绪"
+enum AndroidSidebarStatus {
+    case ready, connecting, connected, failed, probing, unauthorized, offline, disconnected, unavailable
 
     init(device: DeviceSummary, connecting: Bool, failed: Bool) {
         switch device.state {
@@ -34,10 +26,24 @@ enum AndroidSidebarStatus: String {
         }
     }
 
+    var title: String {
+        switch self {
+        case .ready: L("Ready to connect")
+        case .connecting: L("Connecting…")
+        case .connected: L("Connected")
+        case .failed: L("Connection failed")
+        case .probing: L("Checking device…")
+        case .unauthorized: L("Awaiting authorization")
+        case .offline: L("Device offline")
+        case .disconnected: L("Disconnected")
+        case .unavailable: L("Device Not Ready")
+        }
+    }
+
     func subtitle(for device: DeviceSummary) -> String {
-        guard self != .disconnected else { return rawValue }
-        let transport = device.connection == "emulator" ? "模拟器" : device.connectionDescription
-        return "\(transport) · \(rawValue)"
+        guard self != .disconnected else { return title }
+        let transport = device.connection == "emulator" ? L("Simulator") : device.connectionDescription
+        return "\(transport) · \(title)"
     }
 }
 
@@ -58,17 +64,17 @@ struct SidebarDeviceIcon: View {
 
     private var statusDescription: String {
         if let androidStatus { return androidStatus.subtitle(for: device) }
-        if device.isHibernated { return "已休眠" }
+        if device.isHibernated { return L("Hibernated") }
         if !device.isSimulator {
-            if device.isReady { return "已连接" }
-            return device.isAttached ? "尚未就绪" : "未连接"
+            if device.isReady { return L("Connected") }
+            return device.isAttached ? L("Not ready") : L("Not connected")
         }
         return switch device.simulatorState {
-        case "Booted": "已开机"
-        case "Booting": "正在开机"
-        case "Shutting Down": "正在关机"
-        case "Shutdown": "已关机"
-        default: device.isReady ? "已开机" : "不可用"
+        case "Booted": L("Running")
+        case "Booting": L("Starting")
+        case "Shutting Down": L("Shutting down")
+        case "Shutdown": L("Shut down")
+        default: device.isReady ? L("Running") : L("Unavailable")
         }
     }
 
@@ -107,7 +113,7 @@ struct SidebarDeviceIcon: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(device.isSimulator || device.isHibernated ? "模拟器" : device.platformName)，\(statusDescription)")
+        .accessibilityLabel(L("\(device.isSimulator || device.isHibernated ? L("Simulator") : device.platformName), \(statusDescription)"))
         .help(statusDescription)
     }
 }

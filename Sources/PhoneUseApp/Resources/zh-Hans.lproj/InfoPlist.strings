@@ -1,0 +1,3 @@
+/* Simplified Chinese for the permission prompts. */
+"NSCameraUsageDescription" = "PhoneUse 通过系统的屏幕采集设备显示用 USB 连接的 iPhone 的画面。";
+"NSLocalNetworkUsageDescription" = "PhoneUse 在本地网络中查找并配对 iPhone 和 iPad，并为你已配对的 iPhone 上的 PhoneUse 提供服务。";

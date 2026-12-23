@@ -141,7 +141,7 @@ final class RemoteAccessHost: ObservableObject {
     /// be used throws and changes nothing.
     func setFixedPort(_ port: UInt16?) async throws {
         if let port, !RemoteServer.portRange.contains(port) {
-            throw RemoteError.rejected("端口须在 \(RemoteServer.portRange.lowerBound)–\(RemoteServer.portRange.upperBound) 之间")
+            throw RemoteError.rejected(L("The port must be between \(String(RemoteServer.portRange.lowerBound)) and \(String(RemoteServer.portRange.upperBound))"))
         }
         guard port != fixedPort else { return }
         if let server {
@@ -168,13 +168,13 @@ final class RemoteAccessHost: ObservableObject {
 
     /// Opens a pairing window on the running server and returns its code.
     func openPairing() async throws -> String {
-        guard let server else { throw RemoteError.rejected("远程访问未开启") }
+        guard let server else { throw RemoteError.rejected(L("Remote access is off")) }
         return try await server.openPairingWindow()
     }
 
     /// Hands a device back to the Mac: remote clients stop showing it.
     func closeDevice(_ deviceID: String) {
-        gateway?.closeDevice(deviceID, reason: "Mac 上结束了这台设备的远程查看")
+        gateway?.closeDevice(deviceID, reason: L("Remote viewing of this device was ended on the Mac"))
     }
 
     /// Shows paired iPhones which agent operates each device, keyed by device ID.
@@ -237,7 +237,7 @@ final class RemoteAccessHost: ObservableObject {
                 let started = since[key] ?? now
                 since[key] = started
                 occupants[deviceID] = DeviceOccupant(holderID: "remote:\(client.clientID)", name: client.clientName,
-                                                     detail: "通过 iPhone 或 iPad 远程控制", since: started, lastActive: now)
+                                                     detail: L("Controlled remotely from iPhone or iPad"), since: started, lastActive: now)
             }
         }
         since = since.filter { showing.contains($0.key) }

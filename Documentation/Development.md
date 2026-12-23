@@ -82,6 +82,30 @@ PYTHONPATH=Daemon .venv-daemon/bin/python -m unittest discover -s Daemon/tests -
 
 离线单元测试和识图回放通过不代表真机操作已经验证。
 
+## 界面文字与本地化
+
+应用跟随系统语言：简体中文显示中文，其他语言显示英文。源码中一律写英文，中文放在翻译表里：
+
+| 位置 | 写法 | 中文 |
+| --- | --- | --- |
+| Swift 界面与错误信息 | `L("Record Screen")`，英文原文即 key | 所在模块的 `Resources/zh-Hans.lproj/Localizable.strings`（iOS 在 `Mobile/iOS/zh-Hans.lproj`） |
+| 英文单复数 | 同上 | 单复数形式写在 `en.lproj/Localizable.stringsdict` |
+| 守护进程等 Python 消息 | 直接写英文 | `PhoneUseKit` 的 `Daemon.strings`、应用的 `NetworkDebug.strings` |
+| Android 界面 | `stringResource(R.string.…)`，Composable 之外用 `string(R.string.…)` | `res/values-b+zh+Hans/strings.xml` |
+| Android `remote` 模块 | `localized("English", "中文")` | 同一处 |
+| Web 预览页 | `t('English')` | `WebPreviewPage.swift` 中的 `chinese` 表 |
+
+- `L` 会按地区格式化数字（如 62,487）。端口、配对码、坐标等不是数量的值先转成字符串：`L("Port \(String(port))")`。
+- CLI 输出、MCP 工具说明和只给 AI 助手看的信息保持英文，不加 `L`。
+- Mac 发给手机的提示使用 Mac 的语言。
+- 新增资源文件后需要重新运行 `xcodegen generate`。
+
+`scripts/check-localization.py` 检查缺少的翻译、没有包 `L` 的界面文字、多余的条目和不一致的占位符，也包含在 `scripts/tests` 中：
+
+```sh
+python3 scripts/check-localization.py
+```
+
 ## 打包
 
 ```sh

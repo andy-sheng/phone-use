@@ -38,7 +38,7 @@ actor AndroidDeviceConnection: DeviceConnection {
     init(display: DisplayInfo, owner: String = UUID().uuidString, request: @escaping Request) throws {
         guard let width = Int(exactly: display.pixelWidth), let height = Int(exactly: display.pixelHeight),
               width > 0, height > 0, display.pointScale.isFinite, display.pointScale > 0 else {
-            throw DeviceHubError.serviceFailed("Android returned an invalid display size")
+            throw DeviceHubError.serviceFailed(L("Android returned an invalid display size"))
         }
         self.geometry = OSAllocatedUnfairLock(initialState: display)
         self.owner = owner
@@ -58,7 +58,7 @@ actor AndroidDeviceConnection: DeviceConnection {
 
     func rotate(_ direction: DeviceRotationDirection) async throws {
         try requireUsableDisplay()
-        guard let token = display.geometryID else { throw DeviceHubError.capabilityUnavailable("Android rotation") }
+        guard let token = display.geometryID else { throw DeviceHubError.capabilityUnavailable(L("Android rotation")) }
         rotating = true
         defer { rotating = false }
         let data = try await request("rotate", ["owner": owner, "geometryID": token, "direction": direction.rawValue])
@@ -70,7 +70,7 @@ actor AndroidDeviceConnection: DeviceConnection {
     /// worker puts the original size back when this session's rotation is restored or it closes.
     func setScreenSize(_ size: DeviceScreenSize?) async throws {
         try requireUsableDisplay()
-        guard let token = display.geometryID else { throw DeviceHubError.capabilityUnavailable("Android display size") }
+        guard let token = display.geometryID else { throw DeviceHubError.capabilityUnavailable(L("Android display size")) }
         rotating = true
         defer { rotating = false }
         var params = ["owner": owner, "geometryID": token]
@@ -121,7 +121,7 @@ actor AndroidDeviceConnection: DeviceConnection {
         let next = try JSONDecoder().decode(GeometryReply.self, from: data).display
         guard next.androidFrameOrientation != nil, next.geometryID != nil,
               next.pixelWidth > 0, next.pixelHeight > 0, next.pointScale > 0 else {
-            throw DeviceHubError.serviceFailed("Android returned invalid display geometry")
+            throw DeviceHubError.serviceFailed(L("Android returned invalid display geometry"))
         }
         geometry.withLock { $0 = next }
         displayChanged = false
@@ -129,7 +129,7 @@ actor AndroidDeviceConnection: DeviceConnection {
 
     static func coordinate(_ value: Double) throws -> String {
         guard value.isFinite, (0...1).contains(value) else {
-            throw DeviceHubError.serviceFailed("Touch is outside the device screen")
+            throw DeviceHubError.serviceFailed(L("Touch is outside the device screen"))
         }
         return String(value)
     }
@@ -252,7 +252,7 @@ actor AndroidDeviceConnection: DeviceConnection {
               let source = CGImageSourceCreateWithData(png as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
               image.width == screenshot.width, image.height == screenshot.height else {
-            throw DeviceHubError.serviceFailed("Android returned an invalid screenshot")
+            throw DeviceHubError.serviceFailed(L("Android returned an invalid screenshot"))
         }
         guard Double(image.width) == display.pixelWidth, Double(image.height) == display.pixelHeight else {
             displayChanged = true
@@ -265,7 +265,7 @@ actor AndroidDeviceConnection: DeviceConnection {
         try requireOpen()
         let reply = try JSONDecoder().decode([String: String].self, from: await request("unlockIdentity", [:]))
         guard let identity = reply["identity"], identity.count == 16, identity.allSatisfy(\.isHexDigit) else {
-            throw DeviceHubError.serviceFailed("Unknown Android user identity")
+            throw DeviceHubError.serviceFailed(L("Unknown Android user identity"))
         }
         return identity
     }
@@ -276,7 +276,7 @@ actor AndroidDeviceConnection: DeviceConnection {
             let data = try await request(action, parameters)
             let reply = try JSONDecoder().decode([String: String].self, from: data)
             guard let status = reply["status"].flatMap(DeviceUnlockResult.init(rawValue:)) else {
-                throw DeviceHubError.serviceFailed("Unknown Android unlock result")
+                throw DeviceHubError.serviceFailed(L("Unknown Android unlock result"))
             }
             return status
         }
@@ -296,7 +296,7 @@ actor AndroidDeviceConnection: DeviceConnection {
 
     func launchApp(bundleID: String) async throws {
         try requireOpen()
-        guard !bundleID.isEmpty else { throw DeviceHubError.serviceFailed("Missing Android package name") }
+        guard !bundleID.isEmpty else { throw DeviceHubError.serviceFailed(L("Missing Android package name")) }
         _ = try await request("launch", ["bundleID": bundleID])
     }
 

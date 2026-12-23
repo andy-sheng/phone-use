@@ -161,7 +161,7 @@ async def run(args):
             except TimeoutError:
                 proc.kill()
                 await proc.wait()
-                raise RuntimeError("启动应用超时，请从模拟器重新启动目标应用")
+                raise RuntimeError("Launching the app timed out. Start the app again from the simulator")
             if proc.returncode:
                 raise RuntimeError(detail.decode(errors="replace").strip()[:600])
             emit("launched")
@@ -178,9 +178,9 @@ async def run(args):
             except TimeoutError:
                 restore.kill()
                 await restore.wait()
-                raise RuntimeError("恢复超时，请从模拟器重新启动目标应用")
+                raise RuntimeError("Resuming timed out. Start the app again from the simulator")
             if restore.returncode:
-                raise RuntimeError("请从模拟器重新启动目标应用：" + detail.decode(errors="replace")[:300])
+                raise RuntimeError("Start the app again from the simulator: " + detail.decode(errors="replace")[:300])
         finally:
             loop.remove_reader(0)
             for task in tuple(relay.connections):

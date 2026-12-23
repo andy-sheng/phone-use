@@ -5,7 +5,7 @@ public enum AppPackageDownload {
     public static func url(_ input: String) throws -> URL {
         guard let url = URL(string: input), ["http", "https"].contains(url.scheme?.lowercased()),
               url.host?.isEmpty == false, url.user == nil, url.password == nil else {
-            throw DeviceHubError.serviceFailed("Enter an HTTP or HTTPS download link.")
+            throw DeviceHubError.serviceFailed(L("Enter an HTTP or HTTPS download link."))
         }
         return url
     }
@@ -37,7 +37,7 @@ public enum AppPackageDownload {
             do {
                 _ = try await HostCommand.run("/usr/bin/unzip", ["-Z1", archive.path, marker])
             } catch DeviceHubError.serviceFailed {
-                throw DeviceHubError.serviceFailed("The download is not a \(device.appPackageDescription). Use a direct package link.")
+                throw DeviceHubError.serviceFailed(L("The download is not a \(device.appPackageDescription). Use a direct package link."))
             }
             package = archive
         }
@@ -51,7 +51,7 @@ public enum AppPackageDownload {
         let fields = String(decoding: totals, as: UTF8.self).split(whereSeparator: \.isWhitespace)
         guard fields.count >= 4, let entries = Int(fields[0]), (1...200_000).contains(entries),
               let bytes = Int64(fields[2]), (1...16_000_000_000).contains(bytes) else {
-            throw DeviceHubError.serviceFailed("The simulator ZIP is invalid or too large to expand.")
+            throw DeviceHubError.serviceFailed(L("The simulator ZIP is invalid or too large to expand."))
         }
         let files = FileManager.default
         let root = directory.appendingPathComponent("unpacked")
@@ -64,23 +64,23 @@ public enum AppPackageDownload {
         let apps = try files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension.lowercased() == "app" }
         guard apps.count == 1, let app = apps.first else {
-            throw DeviceHubError.serviceFailed("Provide a ZIP containing one simulator .app at its top level.")
+            throw DeviceHubError.serviceFailed(L("Provide a ZIP containing one simulator .app at its top level."))
         }
         let values = try app.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
         guard values.isDirectory == true, values.isSymbolicLink == false else {
-            throw DeviceHubError.serviceFailed("The .app in the ZIP must be a directory.")
+            throw DeviceHubError.serviceFailed(L("The .app in the ZIP must be a directory."))
         }
         // simctl subsequently reads the bundle. Internal framework links may resolve only inside it.
         let prefix = app.resolvingSymlinksInPath().path + "/"
         var traversalError: Error?
         guard let members = files.enumerator(at: app, includingPropertiesForKeys: [.isSymbolicLinkKey],
                                               errorHandler: { _, error in traversalError = error; return false }) else {
-            throw DeviceHubError.serviceFailed("Cannot read the extracted .app.")
+            throw DeviceHubError.serviceFailed(L("Cannot read the extracted .app."))
         }
         for case let member as URL in members {
             if try member.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == true,
                !member.resolvingSymlinksInPath().path.hasPrefix(prefix) {
-                throw DeviceHubError.serviceFailed("The simulator .app contains a link outside its bundle.")
+                throw DeviceHubError.serviceFailed(L("The simulator .app contains a link outside its bundle."))
             }
         }
         if let traversalError { throw traversalError }

@@ -75,6 +75,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -83,9 +85,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import cn.andysheng.phoneuse.mobile.R
 import cn.andysheng.phoneuse.mobile.connection.FloatingDeckPlacement
 import cn.andysheng.phoneuse.mobile.connection.LayoutChoice
 import cn.andysheng.phoneuse.mobile.connection.MacConnection
+import cn.andysheng.phoneuse.mobile.string
 import cn.andysheng.phoneuse.mobile.ui.theme.PhoneUseColors
 import kotlinx.coroutines.launch
 import kotlin.math.max
@@ -229,6 +233,7 @@ private fun StashedTab(connection: MacConnection, count: Int, stack: StackGeomet
     // Follows the finger into the screen and along the side, never past the edge.
     val outward = if (trailing) min(0f, pull.x) else max(0f, pull.x)
     val shape = if (trailing) RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp) else RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp)
+    val deviceCount = pluralStringResource(R.plurals.device_count, count, count)
     Box(
         Modifier.offset { with(density) { IntOffset((x + outward).dp.roundToPx(), (y + pull.y).dp.roundToPx()) } }
             .size(44.dp, TAB_HEIGHT.dp)
@@ -255,8 +260,8 @@ private fun StashedTab(connection: MacConnection, count: Int, stack: StackGeomet
                 )
             })
             .semantics {
-                contentDescription = "小窗已收起"
-                stateDescription = "$count 台"
+                contentDescription = string(R.string.floating_window_tucked)
+                stateDescription = deviceCount
             },
         contentAlignment = if (trailing) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
@@ -284,15 +289,15 @@ private fun DeckCard(connection: MacConnection, screen: MacConnection.Screen, de
     Box(
         modifier.shadow(12.dp, shape).clip(shape).background(Color.Black)
             .border(1.dp, Color.White.copy(alpha = if (onTop) 0.24f else 0.16f), shape)
-            .then(if (onTop) Modifier.combinedClickable(onClickLabel = "放大", onLongClick = { menu = true }) {
+            .then(if (onTop) Modifier.combinedClickable(onClickLabel = stringResource(R.string.enlarge), onLongClick = { menu = true }) {
                 connection.expand(screen.deviceID)
             } else Modifier)
             .semantics {
-                contentDescription = "${screen.name}，小窗"
+                contentDescription = string(R.string.name_floating_window, screen.name)
                 stateDescription = buildList {
-                    if (count > 1) add("共 $count 台")
-                    if (connection.audioDeviceID == screen.deviceID) add("正在播放声音")
-                    if (screen.closedReason != null) add("画面已关闭")
+                    if (count > 1) add(string(R.string.device_count_in_all, count))
+                    if (connection.audioDeviceID == screen.deviceID) add(string(R.string.playing_sound))
+                    if (screen.closedReason != null) add(string(R.string.screen_closed))
                 }.joinToString("，")
             },
     ) {
@@ -306,16 +311,16 @@ private fun DeckCard(connection: MacConnection, screen: MacConnection.Screen, de
             DeviceNameLabel(connection, screen, Modifier.align(Alignment.BottomCenter))
             Row(Modifier.fillMaxWidth().align(Alignment.TopCenter), verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(44.dp).clickable(onClickLabel = "关闭“${screen.name}”的画面") { connection.stopShowing(screen.deviceID) },
+                    Modifier.size(44.dp).clickable(onClickLabel = stringResource(R.string.close_named, screen.name)) { connection.stopShowing(screen.deviceID) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(Modifier.size(24.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Close, "关闭“${screen.name}”的画面", tint = Color.White, modifier = Modifier.size(12.dp))
+                        Icon(Icons.Outlined.Close, stringResource(R.string.close_named, screen.name), tint = Color.White, modifier = Modifier.size(12.dp))
                     }
                 }
                 Spacer(Modifier.weight(1f))
                 if (count > 1) {
-                    Box(Modifier.height(44.dp).clickable(onClickLabel = "查看所有小窗", onClick = showSwitcher).padding(horizontal = 6.dp),
+                    Box(Modifier.height(44.dp).clickable(onClickLabel = stringResource(R.string.show_all_floating_windows), onClick = showSwitcher).padding(horizontal = 6.dp),
                         contentAlignment = Alignment.Center) {
                         Row(
                             Modifier.height(24.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(horizontal = 7.dp),
@@ -351,31 +356,31 @@ private fun CardStatus(connection: MacConnection, screen: MacConnection.Screen) 
 private fun DeckActions(connection: MacConnection, screen: MacConnection.Screen, count: Int, showSwitcher: () -> Unit, done: () -> Unit) {
     val id = screen.deviceID
     val deck = connection.deck
-    DropdownMenuItem(text = { Text("放大") }, leadingIcon = { Icon(Icons.Outlined.OpenInFull, null) },
+    DropdownMenuItem(text = { Text(stringResource(R.string.enlarge)) }, leadingIcon = { Icon(Icons.Outlined.OpenInFull, null) },
                      onClick = { done(); connection.expand(id) })
     if (connection.showsSeveral) {
-        DropdownMenuItem(text = { Text("设为主画面") }, leadingIcon = { Icon(LayoutChoice.PRIMARY.icon, null) },
+        DropdownMenuItem(text = { Text(stringResource(R.string.make_main_screen)) }, leadingIcon = { Icon(LayoutChoice.PRIMARY.icon, null) },
                          onClick = { done(); connection.setLayout(LayoutChoice.PRIMARY, id) })
-        DropdownMenuItem(text = { Text("等尺寸显示") }, leadingIcon = { Icon(LayoutChoice.GRID.icon, null) },
+        DropdownMenuItem(text = { Text(stringResource(R.string.show_at_equal_size)) }, leadingIcon = { Icon(LayoutChoice.GRID.icon, null) },
                          onClick = { done(); connection.setLayout(LayoutChoice.GRID, id) })
     }
     if (count > 1) {
-        DropdownMenuItem(text = { Text("查看所有小窗") }, leadingIcon = { Icon(Icons.Outlined.FilterNone, null) },
+        DropdownMenuItem(text = { Text(stringResource(R.string.show_all_floating_windows)) }, leadingIcon = { Icon(Icons.Outlined.FilterNone, null) },
                          onClick = { done(); showSwitcher() })
     }
     DropdownMenuItem(
-        text = { Text("收至边缘") },
+        text = { Text(stringResource(R.string.tuck_to_edge)) },
         leadingIcon = {
             Icon(if (deck.placement.trailing) Icons.AutoMirrored.Outlined.LastPage else Icons.Outlined.FirstPage, null)
         },
         onClick = { done(); deck.placement = deck.placement.copy(stashed = true) },
     )
     if (screen.closedReason != null) {
-        DropdownMenuItem(text = { Text("重新打开") }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
+        DropdownMenuItem(text = { Text(stringResource(R.string.reopen)) }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
                          onClick = { done(); connection.reopen(id) })
     }
     HorizontalDivider()
-    DropdownMenuItem(text = { Text("关闭“${screen.name}”的画面") }, leadingIcon = { Icon(Icons.Outlined.Close, null) },
+    DropdownMenuItem(text = { Text(stringResource(R.string.close_named, screen.name)) }, leadingIcon = { Icon(Icons.Outlined.Close, null) },
                      onClick = { done(); connection.stopShowing(id) })
 }
 
@@ -388,11 +393,11 @@ private fun DeckSwitcher(connection: MacConnection, dismiss: () -> Unit) {
     LaunchedEffect(members.size) { if (members.size <= 1) dismiss() }
     ModalBottomSheet(onDismissRequest = dismiss) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("小窗 · ${members.size} 台", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = dismiss) { Text("完成") }
+            Text(stringResource(R.string.floating_windows_count, members.size), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = dismiss) { Text(stringResource(R.string.done)) }
         }
         if (members.size >= 10) {
-            OutlinedTextField(query, { query = it }, placeholder = { Text("搜索设备") }, singleLine = true,
+            OutlinedTextField(query, { query = it }, placeholder = { Text(stringResource(R.string.search_devices)) }, singleLine = true,
                               modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
         }
         val shown = if (query.isBlank()) members else members.filter { it.name.contains(query.trim(), ignoreCase = true) }
@@ -410,9 +415,9 @@ private fun SwitcherRow(connection: MacConnection, screen: MacConnection.Screen,
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                .clickable(onClickLabel = "放到小窗最上层") { connection.bringToFront(id); done() }
+                .clickable(onClickLabel = stringResource(R.string.bring_to_top_hint)) { connection.bringToFront(id); done() }
                 .padding(horizontal = 8.dp, vertical = 10.dp)
-                .semantics { stateDescription = if (onTop) "在最上层" else "" },
+                .semantics { stateDescription = if (onTop) string(R.string.on_top) else "" },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -422,33 +427,33 @@ private fun SwitcherRow(connection: MacConnection, screen: MacConnection.Screen,
             Column(Modifier.weight(1f)) {
                 Text(screen.name, style = MaterialTheme.typography.titleSmall, maxLines = 2)
                 val detail = when {
-                    screen.closedReason != null -> "画面已关闭"
-                    screen.isOpening -> "正在打开"
-                    connection.audioDeviceID == id -> "正在播放声音"
+                    screen.closedReason != null -> stringResource(R.string.screen_closed)
+                    screen.isOpening -> stringResource(R.string.opening)
+                    connection.audioDeviceID == id -> stringResource(R.string.playing_sound)
                     else -> connection.occupant(id)?.title
                 }
                 if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        OutlinedButton(onClick = { done(); connection.expand(id) }) { Text("放大") }
+        OutlinedButton(onClick = { done(); connection.expand(id) }) { Text(stringResource(R.string.enlarge)) }
         Box {
-            Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "${screen.name}的更多操作") { menu = true },
+            Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = stringResource(R.string.more_actions_for, screen.name)) { menu = true },
                 contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.MoreVert, "${screen.name}的更多操作")
+                Icon(Icons.Outlined.MoreVert, stringResource(R.string.more_actions_for, screen.name))
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (connection.showsSeveral) {
-                    DropdownMenuItem(text = { Text("设为主画面") }, leadingIcon = { Icon(LayoutChoice.PRIMARY.icon, null) },
+                    DropdownMenuItem(text = { Text(stringResource(R.string.make_main_screen)) }, leadingIcon = { Icon(LayoutChoice.PRIMARY.icon, null) },
                                      onClick = { menu = false; done(); connection.setLayout(LayoutChoice.PRIMARY, id) })
-                    DropdownMenuItem(text = { Text("等尺寸显示") }, leadingIcon = { Icon(LayoutChoice.GRID.icon, null) },
+                    DropdownMenuItem(text = { Text(stringResource(R.string.show_at_equal_size)) }, leadingIcon = { Icon(LayoutChoice.GRID.icon, null) },
                                      onClick = { menu = false; done(); connection.setLayout(LayoutChoice.GRID, id) })
                 }
                 if (screen.closedReason != null) {
-                    DropdownMenuItem(text = { Text("重新打开") }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
+                    DropdownMenuItem(text = { Text(stringResource(R.string.reopen)) }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
                                      onClick = { menu = false; connection.reopen(id) })
                 }
                 HorizontalDivider()
-                DropdownMenuItem(text = { Text("关闭“${screen.name}”的画面") }, leadingIcon = { Icon(Icons.Outlined.Close, null) },
+                DropdownMenuItem(text = { Text(stringResource(R.string.close_named, screen.name)) }, leadingIcon = { Icon(Icons.Outlined.Close, null) },
                                  onClick = { menu = false; connection.stopShowing(id) })
             }
         }

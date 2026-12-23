@@ -37,6 +37,11 @@ android {
         compose = true
     }
 
+    // Lists the languages of `res/values*` in the system's per-app language settings.
+    androidResources {
+        generateLocaleConfig = true
+    }
+
     packaging {
         resources {
             // Bouncy Castle ships multi-release and OSGi metadata the APK does not need.

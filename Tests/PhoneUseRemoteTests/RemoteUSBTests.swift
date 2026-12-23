@@ -298,7 +298,7 @@ final class RemoteUSBTests: XCTestCase {
             _ = try await usb.tunnel(to: "host-1")
             XCTFail("No offer, no tunnel")
         } catch let error as RemoteError {
-            XCTAssertEqual(error, .connectionFailed("没有通过 USB 连接这台 Mac"))
+            XCTAssertEqual(error, .connectionFailed("this Mac is not connected over USB"))
         }
 
         let other = LoopbackUSBSource()
@@ -398,7 +398,7 @@ final class RemoteUSBTests: XCTestCase {
             unused.cancel()
             XCTFail("Port 1 has no listener")
         } catch let error as RemoteError {
-            XCTAssertEqual(error, .connectionFailed("iPhone 上的 PhoneUse 未打开"))
+            XCTAssertEqual(error, .connectionFailed("PhoneUse is not open on the iPhone or iPad"))
         }
     }
 }

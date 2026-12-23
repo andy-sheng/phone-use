@@ -43,7 +43,7 @@ final class PhysicalOrientationTests: XCTestCase {
                 setPose: { await poses.set($0) }, readInterface: { .portrait }, poll: .zero, attempts: 3)
             XCTFail("A rotation that changed nothing must report why")
         } catch DeviceHubError.deviceNotReady(let message) {
-            XCTAssertTrue(message.contains("不支持"), message)
+            XCTAssertTrue(message.contains("does not support"), message)
         }
         let set = await poses.values
         XCTAssertEqual(set, [.landscapeLeft, .portrait])
@@ -57,7 +57,7 @@ final class PhysicalOrientationTests: XCTestCase {
                 poll: .zero, attempts: 1)
             XCTFail("A locked device must report its lock")
         } catch DeviceHubError.deviceNotReady(let message) {
-            XCTAssertTrue(message.contains("方向锁定"), message)
+            XCTAssertTrue(message.contains("Orientation lock"), message)
         }
     }
 

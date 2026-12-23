@@ -49,13 +49,13 @@ final class DeviceTrafficSessionTests: XCTestCase {
             Self.snapshot("s1", running: false, cursor: 0, flows: []),
             Self.snapshot("s1", running: true, cursor: 2, flows: [Self.flow(1), Self.flow(2)]),
             Self.snapshot("s1", running: true, cursor: 3, flows: [Self.flow(1, received: 900, closed: true, requests: http)]),
-            Self.snapshot("s1", running: false, cursor: 3, flows: [], error: "设备结束了抓包"),
+            Self.snapshot("s1", running: false, cursor: 3, flows: [], error: "The device ended the capture"),
         ])
         let traffic = DeviceTrafficSession(interval: .milliseconds(1)) { try daemon.respond($0, $1, $2) }
         await traffic.attach(try device("phone-a"))
         XCTAssertFalse(traffic.running)
         traffic.start()
-        try await waitUntil { traffic.status == "设备结束了抓包" }
+        try await waitUntil { traffic.status == "The device ended the capture" }
         XCTAssertFalse(traffic.running)
         XCTAssertEqual(traffic.flows.map(\.id), [2, 1])
         let updated = try XCTUnwrap(traffic.flows.last)

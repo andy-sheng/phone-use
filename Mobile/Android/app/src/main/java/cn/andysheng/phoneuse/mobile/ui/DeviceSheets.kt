@@ -43,15 +43,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import cn.andysheng.phoneuse.mobile.R
 import cn.andysheng.phoneuse.mobile.connection.MacConnection
+import cn.andysheng.phoneuse.mobile.string
 import cn.andysheng.phoneuse.mobile.ui.theme.PhoneUseColors
 import cn.andysheng.phoneuse.remote.RemoteDevice
 import cn.andysheng.phoneuse.remote.RemotePlatform
 
-private enum class PlatformFilter(val title: String) { ALL("全部"), IOS("iOS"), ANDROID("Android") }
+private enum class PlatformFilter { ALL, IOS, ANDROID }
 
 private fun RemoteDevice.matches(query: String): Boolean {
     val q = query.trim()
@@ -63,7 +66,7 @@ private fun RemoteDevice.matches(query: String): Boolean {
 private fun SheetTitle(title: String, done: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        TextButton(onClick = done) { Text("完成", fontWeight = FontWeight.SemiBold) }
+        TextButton(onClick = done) { Text(stringResource(R.string.done), fontWeight = FontWeight.SemiBold) }
     }
 }
 
@@ -130,7 +133,7 @@ private fun SheetDeviceRow(device: RemoteDevice, detail: String?, modifier: Modi
 private fun Starting() {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-        Text("正在启动", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.starting), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -153,12 +156,12 @@ fun SimulatorSheet(connection: MacConnection, dismiss: () -> Unit, open: (Remote
     val unavailable = devices.filter { !it.isReady && !it.canStart }
     fun RemoteDevice.detail(): String {
         val version = osVersion?.let { "$systemName $it" } ?: systemName
-        return if (this.connection == "snapshot") "$version · 已休眠" else version
+        return if (this.connection == "snapshot") string(R.string.name_hibernated, version) else version
     }
 
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        SheetTitle("模拟器", dismiss)
-        SearchField(query, "搜索模拟器") { query = it }
+        SheetTitle(stringResource(R.string.simulators), dismiss)
+        SearchField(query, stringResource(R.string.search_simulators)) { query = it }
         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.navigationBarsPadding()) {
             item {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -166,44 +169,48 @@ fun SimulatorSheet(connection: MacConnection, dismiss: () -> Unit, open: (Remote
                         SegmentedButton(
                             selected = platform == choice, onClick = { platform = choice },
                             shape = SegmentedButtonDefaults.itemShape(index, PlatformFilter.entries.size),
-                        ) { Text(choice.title) }
+                        ) { Text(when (choice) {
+                                PlatformFilter.ALL -> stringResource(R.string.all)
+                                PlatformFilter.IOS -> "iOS"
+                                PlatformFilter.ANDROID -> "Android"
+                            }) }
                     }
                 }
             }
             item {
                 Column {
                     GroupCard(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-                        ToggleRow("就绪后自动打开", opensStarted) {
+                        ToggleRow(stringResource(R.string.open_automatically), opensStarted) {
                             opensStarted = it
                             connection.opensStartedDevices = it
                         }
                     }
-                    Footer("模拟器在 Mac 上启动完成后，直接进入远程控制。")
+                    Footer(stringResource(R.string.open_automatically_hint))
                 }
             }
             if (devices.isEmpty()) {
                 item {
                     Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (query.isEmpty()) "没有模拟器" else "没有找到“$query”", style = MaterialTheme.typography.titleMedium,
+                        Text(if (query.isEmpty()) stringResource(R.string.no_simulators) else stringResource(R.string.no_results_for, query), style = MaterialTheme.typography.titleMedium,
                              fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            if (query.isEmpty()) "在 Mac 上用 Xcode 或 Android Studio 创建模拟器后，它们会出现在这里。" else "换个关键词试试。",
+                            if (query.isEmpty()) stringResource(R.string.no_simulators_hint) else stringResource(R.string.no_results_hint),
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
                     }
                 }
             }
-            group("运行中", running) { device ->
+            group(string(R.string.running), running) { device ->
                 SheetDeviceRow(device, device.detail()) {
                     Button(
                         onClick = { open(device) },
                         colors = ButtonDefaults.buttonColors(containerColor = PhoneUseColors.mint, contentColor = PhoneUseColors.ink),
-                    ) { Text("打开") }
+                    ) { Text(stringResource(R.string.open)) }
                 }
             }
-            group("可启动", startable) { device ->
+            group(string(R.string.ready_to_start), startable) { device ->
                 SheetDeviceRow(device, device.detail()) {
                     if (device.id in connection.starting) {
                         Starting()
@@ -211,15 +218,15 @@ fun SimulatorSheet(connection: MacConnection, dismiss: () -> Unit, open: (Remote
                         OutlinedButton(onClick = { connection.start(device) }) {
                             Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.size(4.dp))
-                            Text("启动")
+                            Text(stringResource(R.string.start))
                         }
                     }
                 }
             }
             if (unavailable.isNotEmpty()) {
-                group("需在 Mac 上启动", unavailable) { device -> SheetDeviceRow(device, device.detail()) {} }
+                group(string(R.string.start_on_mac), unavailable) { device -> SheetDeviceRow(device, device.detail()) {} }
                 item {
-                    Footer("这些模拟器暂时无法从这台手机启动。旧版 Mac 端 PhoneUse 不能启动 Android 模拟器，请更新 Mac 上的 PhoneUse，或在 Mac 上启动后再打开。")
+                    Footer(stringResource(R.string.start_on_mac_hint))
                 }
             }
         }
@@ -252,38 +259,38 @@ fun AddDevicesSheet(connection: MacConnection, dismiss: () -> Unit, showList: ()
     fun RemoteDevice.version(): String? = osVersion?.takeIf { it.isNotEmpty() }?.let { "$systemName $it" }
 
     ModalBottomSheet(onDismissRequest = dismiss) {
-        SheetTitle("添加设备", dismiss)
-        SearchField(query, "搜索设备") { query = it }
+        SheetTitle(stringResource(R.string.add_devices), dismiss)
+        SearchField(query, stringResource(R.string.search_devices)) { query = it }
         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.navigationBarsPadding()) {
             if (ready.isEmpty() && startable.isEmpty() && query.isEmpty()) {
                 item {
                     Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("暂无其他可添加的设备", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.no_other_devices_to_add), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))
-                        Text("将设备连接到 Mac，或在 Mac 上启动模拟器后刷新。", style = MaterialTheme.typography.bodyMedium,
+                        Text(stringResource(R.string.no_other_devices_hint), style = MaterialTheme.typography.bodyMedium,
                              color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = connection::refreshDevices) { Text("刷新") }
-                            TextButton(onClick = { dismiss(); showList() }) { Text("返回设备列表") }
+                            OutlinedButton(onClick = connection::refreshDevices) { Text(stringResource(R.string.refresh)) }
+                            TextButton(onClick = { dismiss(); showList() }) { Text(stringResource(R.string.back_to_device_list)) }
                         }
                     }
                 }
             }
             if (ready.isNotEmpty()) {
-                item { SectionHeader("可添加的设备", Modifier.padding(horizontal = 16.dp)) }
+                item { SectionHeader(stringResource(R.string.available_devices), Modifier.padding(horizontal = 16.dp)) }
                 item {
                     GroupCard(Modifier.padding(horizontal = 16.dp)) {
                         if (ready.size > 1) {
                             TextButton(onClick = { add(ready) }, modifier = Modifier.padding(horizontal = 4.dp)) {
-                                Text("全部添加（${ready.size} 台）")
+                                Text(stringResource(R.string.add_all, ready.size))
                             }
                             HorizontalDivider()
                         }
                         ready.forEachIndexed { index, device ->
                             if (index > 0) HorizontalDivider(Modifier.padding(start = 70.dp))
                             SheetDeviceRow(device, device.version(), Modifier.combinedClickable { add(listOf(device)) }) {
-                                Icon(Icons.Filled.AddCircle, contentDescription = "添加", tint = MaterialTheme.colorScheme.primary,
+                                Icon(Icons.Filled.AddCircle, contentDescription = stringResource(R.string.add), tint = MaterialTheme.colorScheme.primary,
                                      modifier = Modifier.size(28.dp))
                             }
                         }
@@ -291,29 +298,29 @@ fun AddDevicesSheet(connection: MacConnection, dismiss: () -> Unit, showList: ()
                 }
             }
             if (startable.isNotEmpty()) {
-                group("启动模拟器", startable) { device ->
+                group(string(R.string.start_simulator), startable) { device ->
                     val starting = device.id in connection.starting
                     SheetDeviceRow(device, device.version(), Modifier.combinedClickable(enabled = !starting) { connection.start(device) }) {
                         if (starting) Starting()
-                        else Text("启动", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                        else Text(stringResource(R.string.start), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
                                   color = MaterialTheme.colorScheme.primary)
                     }
                 }
                 item {
                     Column {
                         GroupCard(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-                            ToggleRow("就绪后自动加入", opensStarted) {
+                            ToggleRow(stringResource(R.string.add_automatically), opensStarted) {
                                 opensStarted = it
                                 connection.opensStartedDevices = it
                             }
                         }
-                        Footer(if (opensStarted) "启动完成后加入当前画面的布局。" else "启动完成后，可以在这里添加。")
+                        Footer(if (opensStarted) stringResource(R.string.add_automatically_hint) else stringResource(R.string.add_manually_hint))
                     }
                 }
             }
-            group("已在显示", shown) { device ->
+            group(string(R.string.already_shown), shown) { device ->
                 SheetDeviceRow(device, device.version()) {
-                    Text("显示中", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                    Text(stringResource(R.string.shown), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                          color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -322,9 +329,9 @@ fun AddDevicesSheet(connection: MacConnection, dismiss: () -> Unit, showList: ()
     confirming?.let { devices ->
         AlertDialog(
             onDismissRequest = { confirming = null },
-            title = { Text("添加设备会结束并保存当前录屏") },
-            confirmButton = { TextButton(onClick = { finishAdding(devices) }) { Text("结束录屏并添加") } },
-            dismissButton = { TextButton(onClick = { confirming = null }) { Text("取消") } },
+            title = { Text(stringResource(R.string.adding_ends_recording)) },
+            confirmButton = { TextButton(onClick = { finishAdding(devices) }) { Text(stringResource(R.string.end_recording_and_add)) } },
+            dismissButton = { TextButton(onClick = { confirming = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }

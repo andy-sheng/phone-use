@@ -6,6 +6,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
+import cn.andysheng.phoneuse.mobile.R
+import cn.andysheng.phoneuse.mobile.string
 import cn.andysheng.phoneuse.remote.RemoteError
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -40,7 +42,7 @@ class KeyVault(context: Context) {
             cipher.init(Cipher.DECRYPT_MODE, wrappingKey, GCMParameterSpec(128, bytes, 0, IV_LENGTH))
             cipher.doFinal(bytes, IV_LENGTH, bytes.size - IV_LENGTH)
         } catch (e: Exception) {
-            throw RemoteError.Rejected("无法读取配对密钥：${e.message ?: e.javaClass.simpleName}")
+            throw RemoteError.Rejected(string(R.string.pairing_key_read_failed, e.message ?: e.javaClass.simpleName))
         }
     }
 
@@ -53,10 +55,10 @@ class KeyVault(context: Context) {
             val sealed = cipher.iv + cipher.doFinal(key)
             check(cipher.iv.size == IV_LENGTH)
             if (!preferences.edit().putString(account, Base64.encodeToString(sealed, Base64.NO_WRAP)).commit()) {
-                throw IllegalStateException("写入失败")
+                throw IllegalStateException(string(R.string.writing_failed))
             }
         } catch (e: Exception) {
-            throw RemoteError.Rejected("无法保存配对密钥：${e.message ?: e.javaClass.simpleName}")
+            throw RemoteError.Rejected(string(R.string.pairing_key_save_failed, e.message ?: e.javaClass.simpleName))
         }
     }
 

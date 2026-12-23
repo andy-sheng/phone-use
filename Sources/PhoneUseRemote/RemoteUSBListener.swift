@@ -35,7 +35,7 @@ public final class RemoteUSBListener: ObservableObject {
     /// Oldest first. A Mac normally holds one; a second can appear briefly when it reconnects.
     private var links: [Link] = []
 
-    static let refusedMessage = "Mac 未接受 USB 连接，请确认 Mac 上 PhoneUse 的远程访问已开启"
+    static let refusedMessage = L("the Mac did not accept the USB connection. Check that remote access is on in PhoneUse on the Mac")
 
     /// `port` 0 lets the system choose, for tests.
     public init(port: UInt16 = RemoteUSB.devicePort) {
@@ -105,7 +105,7 @@ public final class RemoteUSBListener: ObservableObject {
     /// Mac's TLS listener. Each endpoint takes one connection; ask again for the next session.
     public func tunnel(to hostID: String, timeout: Duration = .seconds(3)) async throws -> NWEndpoint {
         guard let link = links.last(where: { $0.offer?.hostID == hostID }) else {
-            throw RemoteError.connectionFailed("没有通过 USB 连接这台 Mac")
+            throw RemoteError.connectionFailed(L("this Mac is not connected over USB"))
         }
         // Claimed: the Mac offers a fresh connection for the next session.
         remove(link)
@@ -133,11 +133,11 @@ public final class RemoteUSBListener: ObservableObject {
                 try await link.connection.start(timeout: .seconds(5))
                 while true {
                     guard case .json(let data) = try await link.connection.receive() else {
-                        throw RemoteError.protocolViolation("USB 连接收到二进制数据")
+                        throw RemoteError.protocolViolation(L("binary data on the USB connection"))
                     }
                     switch try RemoteCoding.decode(RemoteUSBMessage.self, from: data) {
                     case .offer(let offer):
-                        guard RemotePairing.isIdentifier(offer.hostID) else { throw RemoteError.protocolViolation("Mac 标识无效") }
+                        guard RemotePairing.isIdentifier(offer.hostID) else { throw RemoteError.protocolViolation(L("invalid Mac identifier")) }
                         link.offer = RemoteUSBOffer(hostID: offer.hostID, hostName: String(offer.hostName.prefix(100)),
                                                     hostModel: RemoteMacKind.cleanModel(offer.hostModel),
                                                     pairing: offer.pairing, protocolVersion: offer.protocolVersion)
@@ -151,7 +151,7 @@ public final class RemoteUSBListener: ObservableObject {
                         link.claim = nil
                         return
                     case .use:
-                        throw RemoteError.protocolViolation("USB 消息方向错误")
+                        throw RemoteError.protocolViolation(L("USB message in the wrong direction"))
                     }
                 }
             } catch {
@@ -231,11 +231,11 @@ public final class RemoteUSBListener: ObservableObject {
             try await RemoteSocket.start(listener, queue: queue)
         } catch {
             listener.cancel()
-            throw RemoteError.connectionFailed("无法建立 USB 通道：\(error)")
+            throw RemoteError.connectionFailed(L("the USB channel could not be opened: \(String(describing: error))"))
         }
         guard let port = listener.port else {
             listener.cancel()
-            throw RemoteError.connectionFailed("无法建立 USB 通道")
+            throw RemoteError.connectionFailed(L("the USB channel could not be opened"))
         }
         queue.asyncAfter(deadline: .now() + 15) {
             taken.run {

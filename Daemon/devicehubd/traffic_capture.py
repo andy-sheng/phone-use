@@ -392,14 +392,14 @@ class TrafficCapture:
             lockdown = await asyncio.wait_for(
                 create_using_usbmux(serial=self.udid, autopair=False, connection_type="USB"), 15)
         except Exception as error:
-            raise RpcError("needsUsb", "实时抓包需要用 USB 线连接这台设备") from error
+            raise RpcError("needsUsb", "Live capture needs this device connected with a USB cable") from error
         service = PcapdService(lockdown)
         try:
             await asyncio.wait_for(service.connect(), 15)
         except Exception as error:
             with contextlib.suppress(Exception):
                 await lockdown.close()
-            raise RpcError("captureUnavailable", f"设备未提供抓包服务：{error}") from error
+            raise RpcError("captureUnavailable", f"The device does not offer packet capture: {error}") from error
         return lockdown, service
 
     async def _start(self) -> None:
@@ -415,7 +415,7 @@ class TrafficCapture:
             while True:
                 message = await service.service.recv_plist()
                 if not message:
-                    self.error = "设备结束了抓包"
+                    self.error = "The device ended the capture"
                     return
                 self.packets += 1
                 try:
@@ -428,7 +428,7 @@ class TrafficCapture:
             raise
         except Exception as error:
             logger.warning("traffic capture ended: %s", error)
-            self.error = f"抓包已中断：{error}"
+            self.error = f"The capture was interrupted: {error}"
         finally:
             with contextlib.suppress(Exception):
                 await service.close()

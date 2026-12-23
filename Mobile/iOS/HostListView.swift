@@ -45,7 +45,7 @@ struct HostListView: View {
                 if let error = store.saveError {
                     Section {
                         Label(error, systemImage: "exclamationmark.triangle")
-                        Button("重新保存", action: store.save)
+                        Button(L("Save Again"), action: store.save)
                     }
                 }
                 if !store.hosts.isEmpty {
@@ -54,26 +54,26 @@ struct HostListView: View {
                 nearbyHosts
                 if store.hosts.isEmpty && store.unpairedNearby.isEmpty && store.browseError == nil {
                     Section {
-                        Label("打开 PhoneUse 设置，进入“iPhone 与 iPad”并开启远程访问。", systemImage: "gearshape")
+                        Label(L("Open PhoneUse settings, go to iPhone and iPad, and turn on remote access."), systemImage: "gearshape")
                             .font(.subheadline)
                             .padding(.vertical, 4)
-                        Label("点“配对新的 iPhone 或 iPad…”，在这里选择你的 Mac，输入 4 位配对码。", systemImage: "number")
+                        Label(L("Click Pair New iPhone or iPad, choose your Mac here and enter the 4-digit pairing code."), systemImage: "number")
                             .font(.subheadline)
                             .padding(.vertical, 4)
                     } header: {
-                        Text("在 Mac 上准备配对")
+                        Text(L("Get Ready on the Mac"))
                     }
                 }
             }
             .mobileListStyle(centered: horizontalSizeClass == .compact)
             .navigationTitle("PhoneUse")
             .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 440)
-            .alert("移除“\(removing?.hostName ?? "")”？", isPresented: Binding(
+            .alert(L("Remove “\(removing?.hostName ?? "")”?"), isPresented: Binding(
                 get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { host in
-                Button("取消", role: .cancel) {}
-                Button("移除", role: .destructive) { store.remove(host) }
+                Button(L("Cancel"), role: .cancel) {}
+                Button(L("Remove"), role: .destructive) { store.remove(host) }
             } message: { _ in
-                Text("移除后，需要重新输入配对码才能连接这台 Mac。")
+                Text(L("To connect to this Mac again, you will need to enter a new pairing code."))
             }
         } detail: {
             if let selection, let host = store.host(id: selection) {
@@ -121,21 +121,21 @@ struct HostListView: View {
     private var noSelection: some View {
         if store.hosts.isEmpty {
             ContentUnavailableView {
-                Label("连接到 Mac", systemImage: ThisDevice.isPad ? "macbook.and.ipad" : "macbook.and.iphone")
+                Label(L("Connect to a Mac"), systemImage: ThisDevice.isPad ? "macbook.and.ipad" : "macbook.and.iphone")
             } description: {
-                Text("在 Mac 上打开 PhoneUse 设置，进入“iPhone 与 iPad”并开启远程访问，然后在边栏中选择你的 Mac 配对。")
+                Text(L("On the Mac, open PhoneUse settings, go to iPhone and iPad and turn on remote access. Then choose your Mac in the sidebar to pair."))
             }
         } else {
             ContentUnavailableView {
-                Label("选择一台 Mac", systemImage: "desktopcomputer")
+                Label(L("Choose a Mac"), systemImage: "desktopcomputer")
             } description: {
-                Text("在边栏中选择一台 Mac，查看和操控它连接的设备。")
+                Text(L("Choose a Mac in the sidebar to view and control the devices connected to it."))
             }
         }
     }
 
     private var pairedHosts: some View {
-        Section("我的 Mac") {
+        Section(L("My Macs")) {
             ForEach(store.hosts) { host in
                 let nearby = store.nearby(for: host)
                 NavigationLink(value: host.hostID) {
@@ -143,12 +143,12 @@ struct HostListView: View {
                             detail: detail(for: host), nearby: nearby)
                 }
                 .swipeActions(allowsFullSwipe: false) {
-                    Button("移除", role: .destructive) { removing = host }
-                    Button("重新配对") { repair(host) }.tint(MobileTheme.accent)
+                    Button(L("Remove"), role: .destructive) { removing = host }
+                    Button(L("Pair Again")) { repair(host) }.tint(MobileTheme.accent)
                 }
                 .contextMenu {
-                    Button("重新配对", systemImage: "link") { repair(host) }
-                    Button("移除", systemImage: "trash", role: .destructive) { removing = host }
+                    Button(L("Pair Again"), systemImage: "link") { repair(host) }
+                    Button(L("Remove"), systemImage: "trash", role: .destructive) { removing = host }
                 }
             }
         }
@@ -163,14 +163,14 @@ struct HostListView: View {
     }
 
     private var nearbyHosts: some View {
-        Section("附近的 Mac") {
+        Section(L("Nearby Macs")) {
             ForEach(store.unpairedNearby) { mac in
                 if mac.hostID == nil {
-                    HostRow(name: mac.name, kind: mac.kind, detail: "请先更新 Mac 上的 PhoneUse", nearby: mac)
+                    HostRow(name: mac.name, kind: mac.kind, detail: L("Update PhoneUse on the Mac first"), nearby: mac)
                 } else {
                     Button { pairing = .nearby(mac) } label: {
                         HostRow(name: mac.name, kind: mac.kind,
-                                detail: mac.pairingOpen ? "已准备好配对" : "在 Mac 上点“配对新的 iPhone 或 iPad…”",
+                                detail: mac.pairingOpen ? L("Ready to pair") : L("On the Mac, click Pair New iPhone or iPad"),
                                 nearby: mac, canPair: true)
                     }
                     .buttonStyle(.plain)
@@ -178,7 +178,7 @@ struct HostListView: View {
             }
             if let error = store.browseError {
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("无法查找局域网中的 Mac", systemImage: "wifi.exclamationmark")
+                    Label(L("Cannot Look for Macs on the Local Network"), systemImage: "wifi.exclamationmark")
                         .font(.headline)
                     Text(error).font(.subheadline).foregroundStyle(.secondary)
                     ViewThatFits(in: .horizontal) {
@@ -193,17 +193,17 @@ struct HostListView: View {
                 HStack(spacing: 12) {
                     if searching {
                         ProgressView().frame(width: 24).accessibilityHidden(true)
-                        Text("正在查找附近的 Mac…")
+                        Text(L("Looking for nearby Macs…"))
                     } else {
                         Image(systemName: "magnifyingglass").frame(width: 24).accessibilityHidden(true)
-                        Text(store.hosts.isEmpty ? "暂未发现附近的 Mac" : "暂未发现其他 Mac")
+                        Text(store.hosts.isEmpty ? L("No nearby Macs found") : L("No other Macs found"))
                         Spacer(minLength: 0)
                         Button(action: refresh) {
                             Image(systemName: "arrow.clockwise")
                                 .frame(width: 44, height: 44).contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
-                        .accessibilityLabel("重新查找")
+                        .accessibilityLabel(L("Search Again"))
                     }
                 }
                 .font(.subheadline)
@@ -213,7 +213,7 @@ struct HostListView: View {
             Button { pairing = .address(nil) } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "network").frame(width: 24)
-                    Text("输入 IP 地址配对…").font(.body.weight(.medium))
+                    Text(L("Pair by IP Address…")).font(.body.weight(.medium))
                     Spacer(minLength: 0)
                     // Grey like the Mac rows' navigation chevrons above, not the button's tint.
                     Image(systemName: "chevron.forward")
@@ -227,10 +227,10 @@ struct HostListView: View {
     }
 
     @ViewBuilder private var discoveryActions: some View {
-        Button("打开设置") {
+        Button(L("Open Settings")) {
             if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
         }
-        Button("重新查找", action: refresh)
+        Button(L("Search Again"), action: refresh)
     }
 
     private func refresh() {
@@ -242,10 +242,10 @@ struct HostListView: View {
     private var connectionCard: some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 9) {
-                Text("连接到 Mac")
+                Text(L("Connect to a Mac"))
                     .font(.title2.bold())
                     .accessibilityAddTraits(.isHeader)
-                Text("接入同一局域网或用 USB 数据线连接，即可操控 Mac 上的设备。")
+                Text(L("Join the same local network or connect a USB cable to control the devices on your Mac."))
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.85))
             }
@@ -266,9 +266,9 @@ struct HostListView: View {
     }
 
     private func detail(for host: RemoteHost) -> String {
-        if let mac = store.nearby(for: host) { return mac.overUSB ? "已通过 USB 连接" : "在附近" }
+        if let mac = store.nearby(for: host) { return mac.overUSB ? L("Connected over USB") : L("Nearby") }
         if let entered = host.enteredAddress { return entered.formatted(defaultPort: host.port) }
-        return host.addresses.first ?? "不在附近"
+        return host.addresses.first ?? L("Not nearby")
     }
 }
 
@@ -301,7 +301,7 @@ private struct HostRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     if let nearby {
                         Image(systemName: nearby.overUSB ? "cable.connector" : "wifi")
-                            .accessibilityLabel(nearby.overUSB ? "USB" : "局域网")
+                            .accessibilityLabel(nearby.overUSB ? "USB" : L("Local network"))
                     }
                     Text(detail)
                 }
@@ -318,7 +318,7 @@ private struct HostRow: View {
     }
 
     private var pairLabel: some View {
-        Text("配对")
+        Text(L("Pair"))
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(MobileTheme.accent)
             .fixedSize(horizontal: true, vertical: false)
@@ -367,7 +367,7 @@ struct PairingView: View {
                     instructions
                     if mac == nil { addressField }
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("4 位配对码").font(.headline)
+                        Text(L("4-digit pairing code")).font(.headline)
                         codeField
                         if let pairingError {
                             errorLabel(pairingError)
@@ -380,17 +380,17 @@ struct PairingView: View {
                         } else if working {
                             HStack(spacing: 10) {
                                 ProgressView()
-                                Text("正在配对…")
+                                Text(L("Pairing…"))
                             }
                             .font(.subheadline)
                         } else {
-                            Text("输入完整后自动配对。配对码 3 分钟内有效。")
+                            Text(L("Pairing starts once the code is complete. The code is valid for 3 minutes."))
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
                     }
                     if !working && code.count == RemotePairing.codeLength {
-                        Button("配对", action: submit)
+                        Button(L("Pair"), action: submit)
                             .frame(maxWidth: .infinity)
                             .buttonStyle(.borderedProminent)
                             .controlSize(.large)
@@ -403,11 +403,11 @@ struct PairingView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("配对 Mac")
+            .navigationTitle(L("Pair Mac"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }.disabled(working)
+                    Button(L("Cancel")) { dismiss() }.disabled(working)
                 }
             }
         }
@@ -424,13 +424,13 @@ struct PairingView: View {
                 if !dynamicTypeSize.isAccessibilitySize {
                     MacIcon(kind: mac?.kind, size: 52)
                 }
-                Text(mac?.name ?? "通过 IP 地址配对")
+                Text(mac?.name ?? L("Pair by IP Address"))
                     .font(.title2.bold())
                     .accessibilityAddTraits(.isHeader)
             }
             Text(mac?.pairingOpen == true
-                 ? "输入 Mac 上显示的配对码。"
-                 : "在 Mac 上打开 PhoneUse 设置，进入“iPhone 与 iPad”，点“配对新的 iPhone 或 iPad…”。")
+                 ? L("Enter the pairing code shown on the Mac.")
+                 : L("On the Mac, open PhoneUse settings, go to iPhone and iPad and click Pair New iPhone or iPad."))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
@@ -438,7 +438,7 @@ struct PairingView: View {
 
     private var addressField: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("连接地址").font(.headline)
+            Text(L("Address")).font(.headline)
             HStack(spacing: 4) {
                 TextField("192.168.1.5:52345", text: $address)
                     .focused($focused, equals: .address)
@@ -451,7 +451,7 @@ struct PairingView: View {
                         if code.count == RemotePairing.codeLength { submit() } else { focused = .code }
                     }
                     .font(.body.monospaced())
-                    .accessibilityLabel("Mac 的连接地址")
+                    .accessibilityLabel(L("The Mac's address"))
                     .onChange(of: address) { _, _ in
                         addressError = nil
                         pairingError = nil
@@ -465,7 +465,7 @@ struct PairingView: View {
                             .foregroundStyle(.secondary)
                             .frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel("清除连接地址")
+                    .accessibilityLabel(L("Clear address"))
                 }
             }
             .padding(.leading, 14)
@@ -481,7 +481,7 @@ struct PairingView: View {
             if let addressError {
                 errorLabel(addressError)
             } else {
-                Text("填写 Mac 显示的地址和端口，也可以使用 VPN 地址。")
+                Text(L("Enter the address and port shown on the Mac. A VPN address works too."))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -527,7 +527,7 @@ struct PairingView: View {
             }
             .contentShape(Rectangle())
             .simultaneousGesture(TapGesture().onEnded { focused = .code })
-            .accessibilityLabel("4 位数字配对码")
+            .accessibilityLabel(L("4-digit pairing code"))
             .onChange(of: code) { _, value in
                 let digits = value.compactMap { $0.wholeNumberValue }.filter { (0...9).contains($0) }
                 let normalized = digits.prefix(RemotePairing.codeLength).map(String.init).joined()
@@ -543,9 +543,9 @@ struct PairingView: View {
     private func validateAddress() -> Bool {
         if enteredAddress?.port != nil { return true }
         if let host = enteredAddress?.host {
-            addressError = "请加上端口，例如 \(RemoteAddress.format(host: host, port: 52345))。"
+            addressError = L("Add the port, for example \(RemoteAddress.format(host: host, port: 52345)).")
         } else {
-            addressError = "请输入 IP 地址或主机名和端口，例如 192.168.1.5:52345。"
+            addressError = L("Enter an IP address or host name with its port, for example 192.168.1.5:52345.")
         }
         focused = .address
         return false

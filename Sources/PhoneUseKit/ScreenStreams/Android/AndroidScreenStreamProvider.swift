@@ -14,7 +14,7 @@ enum AndroidScreenStreamProvider {
             return video
         } catch {
             video.stop()
-            let message = "Android video unavailable: \(error). Using screenshot preview."
+            let message = L("Android video unavailable: \(String(describing: error)). Using screenshot preview.")
             // The feed tries video again, backing off, so a passing failure does not leave the
             // device on slow screenshots for good.
             let fallback = ScreenshotScreenStream(session: session, recoveryPolicy: .retryVideo,

@@ -24,7 +24,7 @@ final class SimulatorNetworkSessionTests: XCTestCase {
         let request = try XCTUnwrap(monitor.requests.first)
         XCTAssertTrue(monitor.active)
         XCTAssertTrue(helper.isRunning)
-        XCTAssertEqual(monitor.status, "已连接，正在记录请求")
+        XCTAssertEqual(monitor.status, "Connected. Recording requests")
         XCTAssertEqual(request.url, "https://example.test/a")
         XCTAssertEqual(request.millis, 75)
         monitor.endSelection()
@@ -34,6 +34,6 @@ final class SimulatorNetworkSessionTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertFalse(monitor.active)
-        XCTAssertEqual(monitor.status, "已结束")
+        XCTAssertEqual(monitor.status, "Closed")
     }
 }

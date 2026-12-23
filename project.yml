@@ -2,6 +2,7 @@
 name: phone-use
 options:
   bundleIdPrefix: cn.andysheng
+  developmentLanguage: en
   deploymentTarget:
     macOS: "15.0"
   createIntermediateGroups: true
@@ -82,6 +83,8 @@ targets:
       properties:
         CFBundleName: PhoneUse
         CFBundleDisplayName: PhoneUse
+        # The interface follows the system language among these.
+        CFBundleLocalizations: [en, zh-Hans]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.developer-tools
@@ -212,10 +215,10 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSLocalNetworkUsageDescription: PhoneUse 需要在本地网络查找并连接你的 Mac，以便查看和操作 Mac 上的设备。
+        NSLocalNetworkUsageDescription: PhoneUse finds and connects to your Mac on the local network to show and control its devices.
         NSBonjourServices:
           - _phoneuse._tcp
-        NSPhotoLibraryAddUsageDescription: PhoneUse 需要将远程设备的截图和录屏保存到照片图库。
+        NSPhotoLibraryAddUsageDescription: PhoneUse saves screenshots and screen recordings of remote devices to your photo library.
         # Picture in Picture keeps the device's picture over other apps.
         UIBackgroundModes:
           - audio

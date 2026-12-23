@@ -27,11 +27,11 @@ struct DeviceWindow: View {
                 .id(host.pairedAt)
             } else {
                 ContentUnavailableView {
-                    Label("找不到这台 Mac", systemImage: "desktopcomputer")
+                    Label(L("Mac Not Found"), systemImage: "desktopcomputer")
                 } description: {
-                    Text("这台 Mac 已从 PhoneUse 中移除。重新配对后，从设备列表再次打开设备。")
+                    Text(L("This Mac was removed from PhoneUse. Pair it again, then open the devices from the device list."))
                 } actions: {
-                    Button("关闭窗口", action: scene.close)
+                    Button(L("Close Window"), action: scene.close)
                 }
             }
         }
@@ -84,7 +84,7 @@ private struct DeviceWindowScreen: View {
 
     private var title: String {
         let names = connection.screens.map(\.name)
-        return names.isEmpty ? connection.hostName : names.joined(separator: "、")
+        return names.isEmpty ? connection.hostName : names.joined(separator: L(", "))
     }
 }
 

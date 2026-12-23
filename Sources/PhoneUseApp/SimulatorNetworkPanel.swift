@@ -10,7 +10,7 @@ private func networkResource(_ name: String, _ ext: String) throws -> URL {
     let bundle = Bundle.main
     #endif
     guard let url = bundle.url(forResource: name, withExtension: ext) else {
-        throw DeviceHubError.serviceFailed("缺少网络调试资源 \(name).\(ext)")
+        throw DeviceHubError.serviceFailed(L("Missing network debugging resource \(name).\(ext)"))
     }
     return url
 }
@@ -37,12 +37,12 @@ final class SimulatorNetworkSession: ObservableObject {
     func start(device: DeviceSummary, bundle: String, rate: Int) {
         guard !active, device.isSimulator, device.isReady else { return }
         guard bundle.wholeMatch(of: #/[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)*/#) != nil else {
-            status = "请输入有效的 Bundle ID"
+            status = L("Enter a valid bundle ID")
             return
         }
         do {
             guard let python = DaemonLauncher.pythonExecutable else {
-                throw DeviceHubError.serviceFailed("找不到 PhoneUse 的 Python 运行环境")
+                throw DeviceHubError.serviceFailed(L("Cannot find PhoneUse's Python runtime"))
             }
             let process = Process()
             process.executableURL = python
@@ -65,7 +65,7 @@ final class SimulatorNetworkSession: ObservableObject {
         stopping = false
         attached = false
         clear()
-        status = "正在重新启动 \(bundle)…"
+        status = L("Restarting \(bundle)…")
         // A pipe can stay open for the entire session. Consume each available chunk
         // on a dedicated queue, including records smaller than a Foundation read buffer.
         DispatchQueue(label: "PhoneUse.network-events").async { [self] in
@@ -79,14 +79,14 @@ final class SimulatorNetworkSession: ObservableObject {
                 while let newline = pending.firstIndex(of: 10) {
                     let record = pending[..<newline]
                     if let event = try? JSONDecoder().decode(Event.self, from: record) {
-                        if event.event == "error" { failure = event.message }
+                        if event.event == "error" { failure = event.message.map(localizedNetworkDebugMessage) }
                         DispatchQueue.main.async { if !self.stopping { self.receive(event) } }
                     }
                     pending.removeSubrange(...newline)
                 }
             }
             process.waitUntilExit()
-            let result = failure ?? (process.terminationStatus == 0 ? "已结束" : "网络调试进程意外退出")
+            let result = failure ?? (process.terminationStatus == 0 ? L("Closed") : L("The network debugging process exited unexpectedly"))
             DispatchQueue.main.async {
                 try? self.input?.close()
                 self.input = nil
@@ -99,10 +99,10 @@ final class SimulatorNetworkSession: ObservableObject {
     private func receive(_ event: Event) {
         switch event.event {
         case "launched":
-            if !attached { status = "已启动，等待应用创建调试 URLSession…" }
+            if !attached { status = L("Started. Waiting for the app to create the debugging URLSession…") }
         case "attached":
             attached = true
-            status = "已连接，正在记录请求"
+            status = L("Connected. Recording requests")
         case "request":
             requests.insert(event, at: 0)
             if requests.count > 300 { requests.removeLast() }
@@ -113,7 +113,7 @@ final class SimulatorNetworkSession: ObservableObject {
     func stop() {
         guard active, !stopping else { return }
         stopping = true
-        status = "正在结束并恢复应用网络…"
+        status = L("Ending and restoring the app's network…")
         try? input?.close()
         input = nil
     }
@@ -144,44 +144,44 @@ struct SimulatorNetworkPanel: View {
         if let device, device.isSimulator, device.isReady {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    TextField("应用 Bundle ID", text: $bundle)
-                    Picker("上下行各限速", selection: $rate) {
-                        Text("不限速").tag(0)
+                    TextField(L("App bundle ID"), text: $bundle)
+                    Picker(L("Upload and download limit"), selection: $rate) {
+                        Text(L("Unlimited")).tag(0)
                         ForEach([32, 128, 512, 2048], id: \.self) { Text("\($0) KiB/s").tag($0) }
                     }.fixedSize()
                 }.disabled(monitor.active)
                 HStack {
-                    Button(monitor.active ? "结束并重启应用" : "重启应用并开始") {
+                    Button(monitor.active ? L("Stop and Restart App") : L("Restart App and Begin")) {
                         if monitor.active { monitor.stop() }
                         else { monitor.start(device: device, bundle: bundle.trimmingCharacters(in: .whitespacesAndNewlines), rate: rate) }
                     }
-                    Button("导出接入文件") { monitor.exportClient() }
+                    Button(L("Export Integration File")) { monitor.exportClient() }
                     Spacer()
-                    Button("清空") { monitor.clear() }.disabled(monitor.requests.isEmpty)
+                    Button(L("Clear List")) { monitor.clear() }.disabled(monitor.requests.isEmpty)
                 }
-                Text("iOS 17+ 调试构建：将接入文件加入应用，用 PhoneUseNetworkDebug.session() 创建要观察的 URLSession。")
+                Text(L("Debug builds for iOS 17 or later: add the integration file to the app, and create the URLSession to observe with PhoneUseNetworkDebug.session()."))
                     .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                 if !monitor.status.isEmpty { Text(monitor.status).font(.callout).textSelection(.enabled) }
                 Divider()
                 if monitor.requests.isEmpty {
-                    ContentUnavailableView("暂无请求", systemImage: "network", description: Text("发起请求后，在这里查看已完成的传输。"))
+                    ContentUnavailableView(L("No Requests"), systemImage: "network", description: Text(L("Make a request to see completed transfers here.")))
                 } else {
                     List(monitor.requests) { row in
                         VStack(alignment: .leading, spacing: 3) {
                             HStack {
                                 Text(row.method ?? "").bold()
-                                Text(row.status == 0 ? "无 HTTP 响应" : "HTTP \(row.status ?? 0)")
+                                Text(row.status == 0 ? L("No HTTP response") : "HTTP \(row.status ?? 0)")
                                 Spacer()
                                 Text("\(row.millis ?? 0) ms")
                             }
                             Text(row.url ?? "").textSelection(.enabled)
-                            Text("上传 \(row.sent ?? 0) B · 下载 \(row.received ?? 0) B").foregroundStyle(.secondary)
+                            Text(L("Sent \(row.sent ?? 0) B · Received \(row.received ?? 0) B")).foregroundStyle(.secondary)
                         }.font(.caption)
                     }
                 }
             }.padding(10)
         } else {
-            ContentUnavailableView("请选择已就绪的 iPhone、iPad 或 iOS 模拟器", systemImage: "network")
+            ContentUnavailableView(L("Choose an iPhone, iPad or iOS simulator that is ready"), systemImage: "network")
         }
     }
 }

@@ -14,14 +14,14 @@ struct RemoteConnection: Identifiable, Equatable {
     var symbolName: String { name.localizedCaseInsensitiveContains("iPad") ? "ipad" : "iphone" }
 
     var detail: String {
-        let showing = deviceNames.isEmpty ? "已连接" : "正在查看 " + Self.summary(of: deviceNames)
-        return [showing, overUSB ? "USB" : "网络"].joined(separator: " · ")
+        let showing = deviceNames.isEmpty ? L("Connected") : L("Viewing \(Self.summary(of: deviceNames))")
+        return [showing, overUSB ? "USB" : L("Network")].joined(separator: " · ")
     }
 
     /// Names up to three shown devices; an iPhone can show any number, so more are counted.
     static func summary(of devices: [String]) -> String {
-        guard devices.count > 3 else { return devices.joined(separator: "、") }
-        return devices.prefix(2).joined(separator: "、") + " 等 \(devices.count) 台设备"
+        guard devices.count > 3 else { return devices.joined(separator: L(", ")) }
+        return L("\(devices.prefix(2).joined(separator: L(", "))) and more, \(devices.count) devices in all")
     }
 
     /// The connected iPhones in pairing order. A device the Mac no longer lists shows its ID.
@@ -69,7 +69,7 @@ private struct ConnectedClientsStatus: View {
             if !connections.isEmpty {
                 Button { showsDetails.toggle() } label: { RemoteClientsSummary(connections: connections) }
                     .buttonStyle(.plain)
-                    .help("已连接的 iPhone 和 iPad 可以查看和控制这台 Mac 上的设备")
+                    .help(L("Connected iPhones and iPads can view and control the devices on this Mac"))
                     .popover(isPresented: $showsDetails, arrowEdge: .trailing) { details(connections) }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
@@ -84,7 +84,7 @@ private struct ConnectedClientsStatus: View {
 
     private func details(_ connections: [RemoteConnection]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("已连接的 iPhone 和 iPad").font(.headline)
+            Text(L("Connected iPhones and iPads")).font(.headline)
             ForEach(connections) { connection in
                 HStack(spacing: 10) {
                     Image(systemName: connection.symbolName)
@@ -103,7 +103,7 @@ private struct ConnectedClientsStatus: View {
             Divider()
             HStack {
                 Spacer()
-                Button("远程访问设置…") {
+                Button(L("Remote Access Settings…")) {
                     showsDetails = false
                     settingsTab = .remote
                     openSettings()
@@ -127,9 +127,9 @@ struct RemoteClientsSummary: View {
                 .foregroundStyle(.green)
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 1) {
-                Text(single?.name ?? "\(connections.count) 台 iPhone 或 iPad 已连接")
+                Text(single?.name ?? L("\(connections.count) iPhones or iPads connected"))
                     .lineLimit(1)
-                Text(single?.detail ?? connections.map(\.name).joined(separator: "、"))
+                Text(single?.detail ?? connections.map(\.name).joined(separator: L(", ")))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -141,6 +141,6 @@ struct RemoteClientsSummary: View {
         .contentShape(Rectangle())
         .glassSurface(in: RoundedRectangle(cornerRadius: 12, style: .continuous), interactive: true)
         .accessibilityElement(children: .combine)
-        .accessibilityHint("显示已连接的 iPhone 和 iPad 的详细信息")
+        .accessibilityHint(L("Shows details about the connected iPhones and iPads"))
     }
 }

@@ -27,11 +27,11 @@ struct WebInspectorPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Image(systemName: android ? "globe" : "safari").foregroundStyle(.secondary)
-                Text(page.map { $0.title.isEmpty ? $0.bundle_id : $0.title } ?? "可调试页面")
+                Text(page.map { $0.title.isEmpty ? $0.bundle_id : $0.title } ?? L("Inspectable Pages"))
                     .font(.headline).lineLimit(1)
                 Spacer()
                 if page == nil && !android {
-                    Picker("调试器", selection: $chrome) {
+                    Picker(L("Debugger"), selection: $chrome) {
                         Text("Chrome DevTools").tag(true)
                         Text("WebKit").tag(false)
                     }
@@ -41,12 +41,12 @@ struct WebInspectorPanel: View {
                 }
                 if busy { ProgressView().controlSize(.small) }
                 if page != nil {
-                    Button("断开") { select(nil) }
+                    Button(L("Disconnect")) { select(nil) }
                 } else if device != nil {
-                    Button { revision += 1 } label: { Label("刷新页面", systemImage: "arrow.clockwise") }
+                    Button { revision += 1 } label: { Label(L("Refresh Pages"), systemImage: "arrow.clockwise") }
                         .labelStyle(.iconOnly).disabled(busy)
                 }
-                let position = detached ? "停靠到主窗口" : "在独立窗口中打开"
+                let position = detached ? L("Dock to main window") : L("Open in separate window")
                 Button(action: toggleWindow) {
                     Label(position, systemImage: detached ? "macwindow" : "macwindow.on.rectangle")
                 }
@@ -59,13 +59,13 @@ struct WebInspectorPanel: View {
                 Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled).padding(10)
             }
             if device == nil {
-                ContentUnavailableView("请选择已就绪的 iPhone、iPad 或 Android 设备", systemImage: "safari")
+                ContentUnavailableView(L("Choose an iPhone, iPad or Android device that is ready"), systemImage: "safari")
             } else if page == nil {
                 if pages.isEmpty && !busy && error == nil {
-                    ContentUnavailableView("没有可调试页面", systemImage: android ? "globe" : "safari",
+                    ContentUnavailableView(L("No Inspectable Pages"), systemImage: android ? "globe" : "safari",
                         description: Text(android
-                            ? "在设备上打开 Chrome 网页，或打开已启用 WebView 调试的应用，然后刷新。"
-                            : "在设备的 Safari 高级设置中开启网页检查器，然后打开网页并刷新。"))
+                            ? L("Open a web page in Chrome on the device, or an app with WebView debugging enabled, then refresh.")
+                            : L("Turn on Web Inspector in Safari's advanced settings on the device, then open a web page and refresh.")))
                 } else {
                     List(pages) { item in
                         Button { select(item) } label: {
@@ -73,7 +73,7 @@ struct WebInspectorPanel: View {
                                 Text(item.title.isEmpty ? item.bundle_id : item.title).lineLimit(1)
                                 Text(item.url.isEmpty ? "\(item.bundle_id) · \(item.kind)" : item.url).lineLimit(2)
                                     .font(.caption).foregroundStyle(.secondary)
-                                if item.attached && !item.attached_here { Text("其他调试器已连接").font(.caption) }
+                                if item.attached && !item.attached_here { Text(L("Another debugger is connected")).font(.caption) }
                             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(.plain).disabled(!selectable(item))
                     }.listStyle(.plain)

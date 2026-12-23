@@ -461,7 +461,7 @@ struct CompactFrameResizer: View {
             }
         }
         .accessibilityElement()
-        .accessibilityLabel("设备大小")
+        .accessibilityLabel(L("Device size"))
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment:
@@ -487,7 +487,7 @@ struct CompactFrameResizer: View {
             .onTapGesture(count: 2) {
                 controller.resetFrameSize(frameAspectRatio: frameAspectRatio, reduceMotion: reduceMotion)
             }
-            .help("拖动边框缩放设备，双击恢复默认大小")
+            .help(L("Drag the border to resize the device; double-click to restore the default size"))
     }
 
     /// Where `edge`'s band lies, in the frame's coordinates: `band` wide outside the frame, with

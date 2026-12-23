@@ -227,7 +227,7 @@ final class AndroidScrcpyScreenStream: ScreenStream {
             if isConnected && displaySleeping { return }
             try await Task.sleep(for: .milliseconds(20))
         }
-        throw DeviceHubError.timeout("waiting for the first decoded Android video frame")
+        throw DeviceHubError.timeout(L("waiting for the first decoded Android video frame"))
     }
 
     func stop() {
@@ -251,7 +251,7 @@ final class AndroidScrcpyScreenStream: ScreenStream {
     private func failed(_ message: String, generation id: UUID) {
         guard generation == id, failure == nil else { return }
         failure = message
-        recordingSink.fail("The Android video stream ended: \(message)")
+        recordingSink.fail(L("The Android video stream ended: \(message)"))
         readTask?.cancel()
         healthTask?.cancel()
         transport?.close()

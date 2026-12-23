@@ -159,7 +159,7 @@ public final class RemoteServer: ObservableObject {
     /// Established connections are unaffected.
     public func setFixedPort(_ newPort: UInt16?) async throws {
         if let newPort, !Self.portRange.contains(newPort) {
-            throw RemoteError.rejected("端口须在 \(Self.portRange.lowerBound)–\(Self.portRange.upperBound) 之间")
+            throw RemoteError.rejected(L("The port must be between \(String(Self.portRange.lowerBound)) and \(String(Self.portRange.upperBound))"))
         }
         guard newPort != fixedPort else { return }
         let previous = fixedPort
@@ -320,7 +320,7 @@ public final class RemoteServer: ObservableObject {
                     attempt = 0
                     continue
                 }
-                throw RemoteError.connectionFailed("无法开始监听：\(error)")
+                throw RemoteError.connectionFailed(L("listening could not start: \(String(describing: error))"))
             }
         }
     }
@@ -388,9 +388,9 @@ public final class RemoteServer: ObservableObject {
 
     private static func unavailable(_ port: UInt16, _ error: Error) -> RemoteError {
         if case .posix(.EADDRINUSE) = error as? NWError {
-            return .rejected("端口 \(port) 已被其他程序占用，请换一个端口")
+            return .rejected(L("Port \(String(port)) is used by another program. Choose a different port"))
         }
-        return .rejected("无法使用端口 \(port)：\(error)")
+        return .rejected(L("Port \(String(port)) cannot be used: \(String(describing: error))"))
     }
 
     private static func waitUntilReady(_ listener: NWListener) async throws {
@@ -435,13 +435,13 @@ public final class RemoteServer: ObservableObject {
         try await connection.send(json: ServerMessage.challenge(nonce: nonce, hostID: hostID, hostName: hostName,
                                                                 protocolVersion: remoteProtocolVersion))
         guard case .json(let data) = try await connection.receive(timeout: Self.handshakeTimeout) else {
-            throw RemoteError.protocolViolation("握手时收到二进制数据")
+            throw RemoteError.protocolViolation(L("binary data during the handshake"))
         }
         switch try RemoteCoding.decode(ClientMessage.self, from: data) {
         case let .hello(clientID, proof, clientName):
             guard let index = clients.firstIndex(where: { $0.id == clientID }),
                   RemoteProof.verify(proof, key: clients[index].key, nonce: nonce, clientID: clientID) else {
-                throw RemoteError.rejected("本机尚未配对或已被移除，请重新配对")
+                throw RemoteError.rejected(L("This device is not paired or was removed. Pair again"))
             }
             if !clientName.isEmpty { clients[index].name = String(clientName.prefix(100)) }
             clients[index].lastSeen = Date()
@@ -454,15 +454,15 @@ public final class RemoteServer: ObservableObject {
             if overUSB { usbConnectedClients[clientID, default: 0] += 1 }
             onConnection?(RemoteServerConnection(client: clients[index], connection: connection, overUSB: overUSB))
         case let .pair(clientID, clientName, publicKey, proof):
-            guard let window = pairing, window.expires > Date() else { throw RemoteError.rejected("Mac 上的配对已结束，请重新开始配对") }
+            guard let window = pairing, window.expires > Date() else { throw RemoteError.rejected(L("Pairing on the Mac has ended. Start pairing again")) }
             // A client that found this Mac over Bonjour binds the code to its ID; one that entered
             // an address could not know the ID yet.
             let pairingKeys = [RemotePairing.key(code: window.code, hostID: hostID), RemotePairing.key(code: window.code, hostID: nil)]
             guard pairingKeys.contains(where: { RemoteProof.verify(proof, key: $0, nonce: nonce, clientID: clientID) }) else {
                 countPairingFailure()
-                throw RemoteError.rejected("配对码不正确")
+                throw RemoteError.rejected(L("The pairing code is wrong"))
             }
-            guard RemotePairing.isIdentifier(clientID) else { throw RemoteError.protocolViolation("客户端标识无效") }
+            guard RemotePairing.isIdentifier(clientID) else { throw RemoteError.protocolViolation(L("invalid client identifier")) }
             let exchange = Curve25519.KeyAgreement.PrivateKey()
             let key = try RemotePairing.clientKey(privateKey: exchange, peerPublicKey: publicKey, nonce: nonce, clientID: clientID)
             let record = RemoteClientRecord(id: clientID, name: String(clientName.prefix(100)), key: key)
@@ -479,7 +479,7 @@ public final class RemoteServer: ObservableObject {
             lastPaired = record
             connection.cancel()
         default:
-            throw RemoteError.protocolViolation("握手消息无效")
+            throw RemoteError.protocolViolation(L("invalid handshake message"))
         }
     }
 

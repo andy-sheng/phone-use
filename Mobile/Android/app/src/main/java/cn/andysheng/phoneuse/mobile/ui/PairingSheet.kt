@@ -50,6 +50,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -58,7 +59,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import cn.andysheng.phoneuse.mobile.R
 import cn.andysheng.phoneuse.mobile.data.HostStore
+import cn.andysheng.phoneuse.mobile.string
 import cn.andysheng.phoneuse.remote.RemoteAddress
 import cn.andysheng.phoneuse.remote.RemoteError
 import cn.andysheng.phoneuse.remote.RemoteHost
@@ -98,8 +101,8 @@ fun PairingSheet(target: PairingTarget, store: HostStore, dismiss: () -> Unit, p
 
     fun validateAddress(): Boolean {
         if (entered?.port != null) return true
-        addressError = if (entered != null) "请加上端口，例如 ${RemoteAddress.format(entered.host, 52345)}。"
-                       else "请输入 IP 地址或主机名和端口，例如 192.168.1.5:52345。"
+        addressError = if (entered != null) string(R.string.address_add_port, RemoteAddress.format(entered.host, 52345))
+                       else string(R.string.address_invalid)
         addressFocus.requestFocus()
         return false
     }
@@ -151,25 +154,25 @@ fun PairingSheet(target: PairingTarget, store: HostStore, dismiss: () -> Unit, p
         ) {
             Column(Modifier.widthIn(max = 500.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("配对 Mac", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    Text(stringResource(R.string.pair_mac), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                          modifier = Modifier.weight(1f))
-                    TextButton(onClick = dismiss, enabled = !working) { Text("取消") }
+                    TextButton(onClick = dismiss, enabled = !working) { Text(stringResource(R.string.cancel)) }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         MacIcon(mac?.kind, size = 52.dp)
-                        Text(mac?.name ?: "通过 IP 地址配对", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(mac?.name ?: stringResource(R.string.pair_by_address), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     }
                     Text(
-                        if (mac?.pairingOpen == true) "输入 Mac 上显示的配对码。"
-                        else "在 Mac 上打开 PhoneUse 设置，进入“iPhone 与 iPad”，点“配对新的 iPhone 或 iPad…”。",
+                        if (mac?.pairingOpen == true) stringResource(R.string.pairing_code_hint)
+                        else stringResource(R.string.pair_by_address_hint),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 
                 if (mac == null) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("连接地址", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.address), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         OutlinedTextField(
                             value = address,
                             onValueChange = {
@@ -177,7 +180,7 @@ fun PairingSheet(target: PairingTarget, store: HostStore, dismiss: () -> Unit, p
                                 addressError = null
                                 pairingError = null
                             },
-                            modifier = Modifier.fillMaxWidth().focusRequester(addressFocus).semantics { contentDescription = "Mac 的连接地址" },
+                            modifier = Modifier.fillMaxWidth().focusRequester(addressFocus).semantics { contentDescription = string(R.string.mac_address) },
                             enabled = !working,
                             placeholder = { Text("192.168.1.5:52345", fontFamily = FontFamily.Monospace) },
                             textStyle = TextStyle(fontFamily = FontFamily.Monospace),
@@ -187,7 +190,7 @@ fun PairingSheet(target: PairingTarget, store: HostStore, dismiss: () -> Unit, p
                             trailingIcon = if (address.isEmpty()) null else {
                                 {
                                     IconButton(onClick = { address = ""; addressFocus.requestFocus() }) {
-                                        Icon(Icons.Outlined.Cancel, contentDescription = "清除连接地址")
+                                        Icon(Icons.Outlined.Cancel, contentDescription = stringResource(R.string.clear_address))
                                     }
                                 }
                             },
@@ -199,14 +202,14 @@ fun PairingSheet(target: PairingTarget, store: HostStore, dismiss: () -> Unit, p
                             }),
                         )
                         addressError?.let { ErrorLabel(it) } ?: Text(
-                            "填写 Mac 显示的地址和端口，也可以使用 VPN 地址。",
+                            stringResource(R.string.address_hint),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("4 位配对码", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.pairing_code), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     CodeField(
                         code = code,
                         enabled = !working,
@@ -224,15 +227,15 @@ fun PairingSheet(target: PairingTarget, store: HostStore, dismiss: () -> Unit, p
                         pairingError != null -> ErrorLabel(pairingError!!)
                         working -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Text("正在配对…", style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.pairing), style = MaterialTheme.typography.bodyMedium)
                         }
-                        else -> Text("输入完整后自动配对。配对码 3 分钟内有效。", style = MaterialTheme.typography.bodySmall,
+                        else -> Text(stringResource(R.string.pairing_code_footer), style = MaterialTheme.typography.bodySmall,
                                      color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
                 if (!working && code.length == RemotePairing.CODE_LENGTH) {
-                    Button(onClick = ::submit, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("配对") }
+                    Button(onClick = ::submit, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text(stringResource(R.string.pair)) }
                 }
             }
         }
@@ -270,7 +273,7 @@ private fun CodeField(
             textStyle = TextStyle(color = Color.Transparent),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.Transparent),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-            modifier = modifier.matchParentSize().semantics { contentDescription = "4 位数字配对码" },
+            modifier = modifier.matchParentSize().semantics { contentDescription = string(R.string.pairing_code) },
         )
         Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             repeat(RemotePairing.CODE_LENGTH) { index ->

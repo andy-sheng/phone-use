@@ -18,7 +18,7 @@ final class AndroidSidebarStatusTests: XCTestCase {
             let status = AndroidSidebarStatus(device: device, connecting: true, failed: true)
             XCTAssertEqual(status, expected)
             XCTAssertEqual(status.needsAttention, state == "offline" || state == "unauthorized")
-            if state == "disconnected" { XCTAssertEqual(status.subtitle(for: device), "已断开连接") }
+            if state == "disconnected" { XCTAssertEqual(status.subtitle(for: device), "Disconnected") }
         }
     }
 
@@ -28,7 +28,7 @@ final class AndroidSidebarStatusTests: XCTestCase {
             let device = try device(session: session, connection: "network")
             let status = AndroidSidebarStatus(device: device, connecting: false, failed: false)
             XCTAssertEqual(status, expected)
-            XCTAssertEqual(status.subtitle(for: device), "Wi-Fi · " + expected.rawValue)
+            XCTAssertEqual(status.subtitle(for: device), "Wi-Fi · " + expected.title)
         }
         let device = try device(session: "failed")
         XCTAssertEqual(AndroidSidebarStatus(device: device, connecting: true, failed: false), .connecting)

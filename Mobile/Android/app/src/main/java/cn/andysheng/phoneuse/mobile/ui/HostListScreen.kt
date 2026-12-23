@@ -62,8 +62,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cn.andysheng.phoneuse.mobile.R
 import cn.andysheng.phoneuse.mobile.data.HostStore
 import cn.andysheng.phoneuse.mobile.data.NearbyMac
 import cn.andysheng.phoneuse.mobile.ui.theme.PhoneUseColors
@@ -128,12 +130,12 @@ fun HostListScreen(store: HostStore, open: (RemoteHost) -> Unit) {
                         GroupCard(Modifier.padding(top = 16.dp)) {
                             IconRow(Icons.Outlined.Warning, error)
                             HorizontalDivider()
-                            TextButton(onClick = store::save, modifier = Modifier.padding(horizontal = 8.dp)) { Text("重新保存") }
+                            TextButton(onClick = store::save, modifier = Modifier.padding(horizontal = 8.dp)) { Text(stringResource(R.string.save_again)) }
                         }
                     }
                 }
                 if (store.hosts.isNotEmpty()) {
-                    item { SectionHeader("我的 Mac") }
+                    item { SectionHeader(stringResource(R.string.my_macs)) }
                     item {
                         GroupCard {
                             store.hosts.forEachIndexed { index, host ->
@@ -143,18 +145,18 @@ fun HostListScreen(store: HostStore, open: (RemoteHost) -> Unit) {
                         }
                     }
                 }
-                item { SectionHeader("附近的 Mac") }
+                item { SectionHeader(stringResource(R.string.nearby_macs)) }
                 item {
                     GroupCard {
                         val unpaired = store.unpairedNearby
                         unpaired.forEachIndexed { index, mac ->
                             if (index > 0) HorizontalDivider(Modifier.padding(start = 76.dp))
                             if (mac.hostID == null) {
-                                HostRow(mac.name, mac.kind, "请先更新 Mac 上的 PhoneUse", nearby = true)
+                                HostRow(mac.name, mac.kind, stringResource(R.string.update_phoneuse_on_mac_first), nearby = true)
                             } else {
                                 HostRow(
                                     mac.name, mac.kind,
-                                    if (mac.pairingOpen) "已准备好配对" else "在 Mac 上点“配对新的 iPhone 或 iPad…”",
+                                    if (mac.pairingOpen) stringResource(R.string.ready_to_pair) else stringResource(R.string.start_pairing_on_mac),
                                     nearby = true, canPair = true,
                                     modifier = Modifier.combinedClickable(onClick = { pairing = PairingTarget.Nearby(mac) }),
                                 )
@@ -166,14 +168,14 @@ fun HostListScreen(store: HostStore, open: (RemoteHost) -> Unit) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Icon(Icons.Outlined.WifiOff, contentDescription = null)
-                                    Text("无法查找局域网中的 Mac", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    Text(stringResource(R.string.cannot_look_for_macs), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 }
                                 Text(browseError, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = {
                                         context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                    }) { Text("打开设置") }
-                                    OutlinedButton(onClick = ::refresh) { Text("重新查找") }
+                                    }) { Text(stringResource(R.string.open_settings)) }
+                                    OutlinedButton(onClick = ::refresh) { Text(stringResource(R.string.search_again)) }
                                 }
                             }
                             HorizontalDivider(Modifier.padding(start = 16.dp))
@@ -189,16 +191,16 @@ fun HostListScreen(store: HostStore, open: (RemoteHost) -> Unit) {
                                 Spacer(Modifier.width(12.dp))
                                 Text(
                                     when {
-                                        searching -> "正在查找附近的 Mac…"
-                                        store.hosts.isEmpty() -> "暂未发现附近的 Mac"
-                                        else -> "暂未发现其他 Mac"
+                                        searching -> stringResource(R.string.looking_for_nearby_macs)
+                                        store.hosts.isEmpty() -> stringResource(R.string.no_nearby_macs_found)
+                                        else -> stringResource(R.string.no_other_macs_found)
                                     },
                                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f),
                                 )
                                 if (!searching) {
                                     IconButton(onClick = ::refresh) {
-                                        Icon(Icons.Outlined.Refresh, contentDescription = "重新查找", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.search_again), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -211,7 +213,7 @@ fun HostListScreen(store: HostStore, open: (RemoteHost) -> Unit) {
                         ) {
                             Icon(Icons.Outlined.Lan, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.width(24.dp))
                             Spacer(Modifier.width(12.dp))
-                            Text("输入 IP 地址配对…", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                            Text(stringResource(R.string.pair_by_address_menu), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
                                  color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                             Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, contentDescription = null,
                                  tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(14.dp))
@@ -219,12 +221,12 @@ fun HostListScreen(store: HostStore, open: (RemoteHost) -> Unit) {
                     }
                 }
                 if (store.hosts.isEmpty() && store.unpairedNearby.isEmpty() && store.browseError == null) {
-                    item { SectionHeader("在 Mac 上准备配对") }
+                    item { SectionHeader(stringResource(R.string.get_ready_on_mac)) }
                     item {
                         GroupCard {
-                            IconRow(Icons.Outlined.Settings, "打开 PhoneUse 设置，进入“iPhone 与 iPad”并开启远程访问。")
+                            IconRow(Icons.Outlined.Settings, stringResource(R.string.pairing_step_remote_access))
                             HorizontalDivider(Modifier.padding(start = 52.dp))
-                            IconRow(Icons.Outlined.Numbers, "点“配对新的 iPhone 或 iPad…”，在这里选择你的 Mac，输入 4 位配对码。")
+                            IconRow(Icons.Outlined.Numbers, stringResource(R.string.pairing_step_code))
                         }
                     }
                 }
@@ -242,14 +244,14 @@ fun HostListScreen(store: HostStore, open: (RemoteHost) -> Unit) {
     removing?.let { host ->
         AlertDialog(
             onDismissRequest = { removing = null },
-            title = { Text("移除“${host.hostName}”？") },
-            text = { Text("移除后，需要重新输入配对码才能连接这台 Mac。") },
+            title = { Text(stringResource(R.string.remove_mac_title, host.hostName)) },
+            text = { Text(stringResource(R.string.remove_mac_message)) },
             confirmButton = {
                 TextButton(onClick = { store.remove(host); removing = null }) {
-                    Text("移除", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("取消") } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
@@ -260,20 +262,20 @@ private fun PairedHostRow(host: RemoteHost, store: HostStore, open: () -> Unit, 
     var menu by remember { mutableStateOf(false) }
     val nearby = store.nearby(host)
     val detail = when {
-        nearby != null -> "在附近"
+        nearby != null -> stringResource(R.string.nearby)
         host.enteredAddress != null -> host.enteredAddress!!.formatted(host.port)
-        else -> host.addresses.firstOrNull() ?: "不在附近"
+        else -> host.addresses.firstOrNull() ?: stringResource(R.string.not_nearby)
     }
     Box {
         HostRow(
             host.hostName, RemoteMacKind.of(host.hostModel ?: nearby?.model, host.hostName), detail,
             nearby = nearby != null, chevron = true,
-            modifier = Modifier.combinedClickable(onClick = open, onLongClick = { menu = true }, onLongClickLabel = "更多操作"),
+            modifier = Modifier.combinedClickable(onClick = open, onLongClick = { menu = true }, onLongClickLabel = stringResource(R.string.more_actions)),
         )
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("重新配对") }, leadingIcon = { Icon(Icons.Outlined.Link, null) },
+            DropdownMenuItem(text = { Text(stringResource(R.string.pair_again)) }, leadingIcon = { Icon(Icons.Outlined.Link, null) },
                              onClick = { menu = false; repair() })
-            DropdownMenuItem(text = { Text("移除", color = MaterialTheme.colorScheme.error) },
+            DropdownMenuItem(text = { Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error) },
                              leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) },
                              onClick = { menu = false; remove() })
         }
@@ -299,7 +301,7 @@ private fun HostRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (nearby) Icon(Icons.Outlined.Wifi, contentDescription = "局域网", modifier = Modifier.size(14.dp),
+                if (nearby) Icon(Icons.Outlined.Wifi, contentDescription = stringResource(R.string.local_network), modifier = Modifier.size(14.dp),
                                  tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -307,7 +309,7 @@ private fun HostRow(
         if (canPair) {
             val accent = MaterialTheme.colorScheme.primary
             Text(
-                "配对", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = accent,
+                stringResource(R.string.pair), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = accent,
                 modifier = Modifier.background(accent.copy(alpha = 0.1f), CircleShape).padding(horizontal = 13.dp, vertical = 7.dp),
             )
         } else if (chevron) {
@@ -329,8 +331,8 @@ private fun ConnectionCard(modifier: Modifier = Modifier) {
     HeaderCard(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("连接到 Mac", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("接入与 Mac 相同的局域网，即可操控 Mac 上的设备。", color = Color.White.copy(alpha = 0.85f),
+                Text(stringResource(R.string.connect_to_mac), color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.connect_to_mac_hint), color = Color.White.copy(alpha = 0.85f),
                      style = MaterialTheme.typography.bodyMedium)
             }
             Icon(Icons.Outlined.Devices, contentDescription = null, tint = PhoneUseColors.mint, modifier = Modifier.size(64.dp))

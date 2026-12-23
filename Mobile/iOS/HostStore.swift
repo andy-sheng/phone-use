@@ -81,10 +81,10 @@ final class HostStore: ObservableObject {
                 guard let self, let browser, browser === self.browser else { return }
                 switch state {
                 case .failed(let error):
-                    self.browseError = "无法搜索局域网中的 Mac。\(error.localizedDescription)"
+                    self.browseError = L("Cannot look for Macs on the local network. \(error.localizedDescription)")
                     self.stopBrowsing()
                 case .waiting:
-                    self.browseError = "请检查网络连接，并在系统设置中允许 PhoneUse 访问本地网络。也可以用 USB 数据线连接。"
+                    self.browseError = L("Check the network connection, and allow PhoneUse to access the local network in Settings. You can also connect with a USB cable.")
                 case .ready:
                     self.browseError = nil
                 default: break
@@ -159,7 +159,7 @@ final class HostStore: ObservableObject {
     // MARK: Pairing
 
     func pair(with mac: NearbyMac, code: String) async throws -> RemoteHost {
-        guard let hostID = mac.hostID else { throw RemoteError.rejected("这台 Mac 上的 PhoneUse 版本过旧，请先更新") }
+        guard let hostID = mac.hostID else { throw RemoteError.rejected(L("PhoneUse on this Mac is too old. Update it first")) }
         let identity = identity
         var (host, key) = try await preferringUSB(hostID: hostID, network: { [self] in nearby(for: hostID)?.endpoint.map { [$0] } ?? [] }) {
             try await RemoteClient.pair(code: code, hostID: hostID, identity: identity, endpoints: $0)
@@ -172,7 +172,7 @@ final class HostStore: ObservableObject {
     /// not reach (another subnet, a VPN, a forwarded port). The address is remembered.
     func pair(address: RemoteAddress, code: String) async throws -> RemoteHost {
         guard let endpoint = RemoteClient.endpoint(address) else {
-            throw RemoteError.rejected("请在地址后加上端口，例如 192.168.1.5:52345。端口显示在 Mac 上的 PhoneUse 设置 › iPhone 与 iPad 中。")
+            throw RemoteError.rejected(L("Add the port after the address, for example 192.168.1.5:52345. The port is shown on the Mac in PhoneUse Settings › iPhone and iPad."))
         }
         var (host, key) = try await RemoteClient.pair(code: code, hostID: nil, identity: identity, endpoints: [endpoint])
         // The Mac's own port follows the Mac when it changes; another port is a forwarded one.
@@ -202,7 +202,7 @@ final class HostStore: ObservableObject {
     func connect(to requested: RemoteHost) async throws -> (session: RemoteSession, overUSB: Bool) {
         let host = hosts.first { $0.hostID == requested.hostID } ?? requested
         guard let key = try keychain.key(for: host.hostID) else {
-            throw RemoteError.rejected("找不到与这台 Mac 的配对信息，请重新配对")
+            throw RemoteError.rejected(L("The pairing with this Mac was not found. Pair again"))
         }
         let identity = identity
         let (session, overUSB) = try await preferringUSB(hostID: host.hostID, network: { [self] in try await networkEndpoints(for: host) }) {
@@ -250,7 +250,7 @@ final class HostStore: ObservableObject {
             try JSONEncoder().encode(hosts).write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             saveError = nil
         } catch {
-            saveError = "无法保存配对信息：\(error.localizedDescription)"
+            saveError = L("Cannot save the pairing: \(error.localizedDescription)")
         }
     }
 }

@@ -16,7 +16,7 @@ struct SimulatorSnapshotSettingsView: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("快照位置") {
+                LabeledContent(L("Snapshot location")) {
                     VStack(alignment: .trailing, spacing: 4) {
                         Text(location?.directory.path ?? "—")
                             .font(.callout.monospaced())
@@ -24,40 +24,40 @@ struct SimulatorSnapshotSettingsView: View {
                             .truncationMode(.middle)
                             .textSelection(.enabled)
                         if location?.isReachable == false {
-                            Text("所在磁盘未连接").font(.caption).foregroundStyle(.orange)
+                            Text(L("Its disk is not connected")).font(.caption).foregroundStyle(.orange)
                         }
                     }
                 }
                 HStack {
                     if isMoving {
                         ProgressView().controlSize(.small)
-                        Text("正在移动快照…").foregroundStyle(.secondary)
+                        Text(L("Moving snapshots…")).foregroundStyle(.secondary)
                     }
                     Spacer()
                     if location?.isCustom == true {
-                        Button("恢复默认位置") { move(to: nil) }.disabled(isMoving)
+                        Button(L("Restore Default Location")) { move(to: nil) }.disabled(isMoving)
                     }
-                    Button("在 Finder 中显示") {
+                    Button(L("Show in Finder")) {
                         if let directory = location?.directory {
                             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                             NSWorkspace.shared.open(directory)
                         }
                     }
                     .disabled(isMoving || location?.isReachable != true)
-                    Button("更改…", action: chooseLocation).disabled(isMoving)
+                    Button(L("Change…"), action: chooseLocation).disabled(isMoving)
                 }
-                LabeledContent("系统盘可用") { Text(simulatorFreeSpace.map(SnapshotSize.format) ?? "—") }
-                LabeledContent("快照所在磁盘可用") { Text(snapshotFreeSpace.map(SnapshotSize.format) ?? "—") }
-                LabeledContent("快照合计（共享文件只计一次）") { Text(SnapshotSize.format(storageUsage)) }
+                LabeledContent(L("Free on the startup disk")) { Text(simulatorFreeSpace.map(SnapshotSize.format) ?? "—") }
+                LabeledContent(L("Free on the snapshot disk")) { Text(snapshotFreeSpace.map(SnapshotSize.format) ?? "—") }
+                LabeledContent(L("All snapshots (shared files counted once)")) { Text(SnapshotSize.format(storageUsage)) }
             } footer: {
-                Text("休眠只把模拟器中安装的 App 及其沙箱和 App Group 数据保存到这里，然后删除模拟器，释放系统盘空间。恢复时新建同机型、同系统的模拟器并装回这些 App；系统设置、钥匙串和照片不保存。更改位置会移动已有的快照。")
+                Text(L("Hibernating saves only the simulator's installed apps with their sandbox and app group data here, then deletes the simulator to free space on the startup disk. Resuming creates a simulator of the same model and system and installs those apps again. System settings, the keychain and photos are not saved. Changing the location moves existing snapshots."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            Section("快照") {
+            Section(L("Snapshots")) {
                 if snapshots.isEmpty {
-                    Text("没有休眠的模拟器。在设备列表中右键模拟器，选择“休眠…”。")
+                    Text(L("No hibernated simulators. Control-click a simulator in the device list and choose Hibernate."))
                         .foregroundStyle(.secondary)
                 }
                 ForEach(snapshots) { snapshot in
@@ -79,10 +79,10 @@ struct SimulatorSnapshotSettingsView: View {
                             NSWorkspace.shared.activateFileViewerSelecting([snapshot.directory])
                         } label: { Image(systemName: "folder") }
                             .buttonStyle(.borderless)
-                            .help("在 Finder 中显示")
+                            .help(L("Show in Finder"))
                         Button(role: .destructive) { pendingDeletion = snapshot } label: { Image(systemName: "trash") }
                             .buttonStyle(.borderless)
-                            .help("删除快照")
+                            .help(L("Delete Snapshot"))
                             .disabled(snapshot.isBusy || isMoving)
                     }
                 }
@@ -92,27 +92,27 @@ struct SimulatorSnapshotSettingsView: View {
         .frame(width: 560, height: 520)
         .task { await refreshLoop() }
         .onReceive(NotificationCenter.default.publisher(for: SimulatorSnapshots.didChangeNotification)) { _ in refresh() }
-        .alert("快照操作失败", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-            Button("好") { error = nil }
+        .alert(L("Snapshot Action Failed"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button(L("OK")) { error = nil }
         } message: {
             Text(error ?? "")
         }
-        .confirmationDialog("删除快照“\(pendingDeletion?.name ?? "")”？", isPresented: Binding(
+        .confirmationDialog(L("Delete the snapshot “\(pendingDeletion?.name ?? "")”?"), isPresented: Binding(
             get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }
         )) {
-            Button("删除快照", role: .destructive) {
+            Button(L("Delete Snapshot"), role: .destructive) {
                 if let snapshot = pendingDeletion { delete(snapshot) }
             }
         } message: {
             Text(pendingDeletion?.isHibernated == false
-                 ? "正在运行的模拟器不受影响，但之后无法再从这份快照恢复。"
-                 : "快照中的 App 和数据将被永久删除。")
+                 ? L("The running simulator is not affected, but it can no longer be resumed from this snapshot.")
+                 : L("The apps and data in the snapshot are permanently deleted."))
         }
     }
 
     private func detail(_ snapshot: SimulatorSnapshot) -> String {
         let model = snapshot.productType ?? snapshot.deviceType
-        let state = snapshot.isBusy ? "使用中" : snapshot.isHibernated ? "休眠于 \(snapshot.hibernatedAt.formatted(.dateTime.month().day().hour().minute()))" : "已恢复为模拟器"
+        let state = snapshot.isBusy ? L("In use") : snapshot.isHibernated ? L("Hibernated \(snapshot.hibernatedAt.formatted(.dateTime.month().day().hour().minute()))") : L("Resumed as a simulator")
         return "\(model) · iOS \(snapshot.runtimeVersion) · \(state)"
     }
 
@@ -144,8 +144,8 @@ struct SimulatorSnapshotSettingsView: View {
 
     private func chooseLocation() {
         let panel = NSOpenPanel()
-        panel.title = "选择快照位置"
-        panel.prompt = "选择"
+        panel.title = L("Choose Snapshot Location")
+        panel.prompt = L("Choose")
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true

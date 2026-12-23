@@ -26,19 +26,19 @@ struct SimulatorCreationSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("创建 \(family.rawValue) 模拟器").font(.headline)
+            Text(L("Create \(family.rawValue) Simulator")).font(.headline)
             if loading {
-                ProgressView("正在读取模拟器机型和系统版本…")
+                ProgressView(L("Reading simulator models and system versions…"))
             } else if runtimes.isEmpty {
-                Text("没有可用于 \(family.rawValue) 的模拟器运行时。").foregroundStyle(.secondary)
-                Link("在 Xcode 中添加平台…", destination: URL(string: "xcode://settings/components/addSimulator")!)
+                Text(L("No simulator runtime is available for \(family.rawValue).")).foregroundStyle(.secondary)
+                Link(L("Add Platform in Xcode…"), destination: URL(string: "xcode://settings/components/addSimulator")!)
             } else {
                 Form {
-                    TextField("名称", text: $name, prompt: Text(models.first { $0.id == modelID }?.name ?? ""))
-                    Picker("系统版本", selection: $runtimeID) {
+                    TextField(L("Name"), text: $name, prompt: Text(models.first { $0.id == modelID }?.name ?? ""))
+                    Picker(L("System version"), selection: $runtimeID) {
                         ForEach(runtimes) { Text($0.name).tag($0.id) }
                     }
-                    Picker("机型", selection: $modelID) {
+                    Picker(L("Model"), selection: $modelID) {
                         ForEach(models) { Text($0.name).tag($0.id) }
                     }
                 }
@@ -50,11 +50,11 @@ struct SimulatorCreationSheet: View {
             if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
                 if !loading && runtimes.isEmpty {
-                    Button("重新加载") { Task { await load() } }
+                    Button(L("Reload")) { Task { await load() } }
                 }
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction).disabled(creating)
-                Button(creating ? "正在创建…" : "创建") { create() }
+                Button(L("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction).disabled(creating)
+                Button(creating ? L("Creating…") : L("Create")) { create() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(loading || creating || !models.contains { $0.id == modelID })
             }

@@ -436,7 +436,7 @@ public actor DaemonClient {
     private static func settings(in data: Data) throws -> [String: Any] {
         guard let result = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let settings = result["settings"] as? [String: Any] else {
-            throw DeviceHubError.serviceFailed("The daemon returned no accessibility settings")
+            throw DeviceHubError.serviceFailed(L("The daemon returned no accessibility settings"))
         }
         return settings
     }
@@ -466,7 +466,7 @@ public actor DaemonClient {
         let token = endpoint.token.utf8
         guard endpoint.port != 0, (16...128).contains(token.count),
               token.allSatisfy(Self.videoTokenBytes.contains) else {
-            throw DeviceHubError.serviceFailed("Android video returned an invalid endpoint")
+            throw DeviceHubError.serviceFailed(L("Android video returned an invalid endpoint"))
         }
         return endpoint
     }

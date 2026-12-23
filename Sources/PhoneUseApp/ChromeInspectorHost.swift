@@ -45,7 +45,7 @@ final class ChromeInspectorHost: NSObject, WKScriptMessageHandler, WKNavigationD
         timeout = Task { [weak self] in
             try? await Task.sleep(for: .seconds(50))
             guard !Task.isCancelled else { return }
-            self?.failed("Chrome DevTools 加载超时。请检查网络，或断开后选择 WebKit。")
+            self?.failed(L("Chrome DevTools took too long to load. Check the network, or disconnect and choose WebKit."))
         }
     }
 
@@ -79,7 +79,7 @@ final class ChromeInspectorHost: NSObject, WKScriptMessageHandler, WKNavigationD
         failed(error.localizedDescription)
     }
 
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { failed("Chrome DevTools 进程已退出。") }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { failed(L("The Chrome DevTools process has exited.")) }
 
     func close() {
         timeout?.cancel()

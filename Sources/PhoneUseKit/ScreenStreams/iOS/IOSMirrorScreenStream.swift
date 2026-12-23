@@ -63,7 +63,7 @@ final class MirrorScreenStream: ScreenStream {
         let response = try await chunkStream.start(url: url)
         guard response.statusCode == 200 else {
             chunkStream.cancel()
-            throw DeviceHubError.serviceFailed("The mirror stream is not available")
+            throw DeviceHubError.serviceFailed(L("The mirror stream is not available"))
         }
         self.chunkStream = chunkStream
         let renderer = displayLayer.sampleBufferRenderer
@@ -84,7 +84,7 @@ final class MirrorScreenStream: ScreenStream {
                     if frameKind == 2 {
                         recordingSink.reset()
                         renderer.flush()
-                        recordingSink.fail("The video stream dropped frames. Start a new recording.")
+                        recordingSink.fail(L("The video stream dropped frames. Start a new recording."))
                     }
                     guard let decoded = decoder.sample(fromAccessUnit: frame.dropFirst(), isKey: frameKind != 1) else { continue }
                     if decoded.formatChanged {
@@ -100,8 +100,8 @@ final class MirrorScreenStream: ScreenStream {
                 }
             } catch {
                 if !Task.isCancelled {
-                    recordingSink.fail("The video stream ended: \(error)")
-                    await MainActor.run { owner.value?.onError?("The video stream ended: \(error)") }
+                    recordingSink.fail(L("The video stream ended: \(String(describing: error))"))
+                    await MainActor.run { owner.value?.onError?(L("The video stream ended: \(String(describing: error))")) }
                 }
                 FileHandle.standardError.write(Data("mirror stream ended: \(error)\n".utf8))
             }
@@ -178,7 +178,7 @@ private final class MirrorChunkStream: NSObject, URLSessionDataDelegate, @unchec
             pending?.resume(returning: http)
         } else {
             completionHandler(.cancel)
-            let error = DeviceHubError.serviceFailed("The mirror stream is not available")
+            let error = DeviceHubError.serviceFailed(L("The mirror stream is not available"))
             pending?.resume(throwing: error)
             streamContinuation.finish(throwing: error)
         }

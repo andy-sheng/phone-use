@@ -54,7 +54,7 @@ public enum IOSDeviceManagement {
     public static func rename(_ device: DeviceSummary, to name: String) async throws {
         let id = try identifier(for: device)
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { throw DeviceHubError.serviceFailed("Enter a device name.") }
+        guard !name.isEmpty else { throw DeviceHubError.serviceFailed(L("Enter a device name.")) }
         _ = try await DeviceCtl.run(["device", "rename", "--device", id, "--name=\(name)"])
         // Ready devices are not continuously probed. Publish the successful change to all clients.
         try await DeviceHub.shared.daemon().deviceRenamed(device.id, name: name)
@@ -74,14 +74,14 @@ public enum IOSDeviceManagement {
         let id = try identifier(for: device)
         let result = try await DeviceCtl.run(["device", "info", "mountpoint", "--device", id])
         guard let path = result["dataPath"] as? String, path.hasPrefix("/") else {
-            throw DeviceHubError.serviceFailed("Xcode did not return a device mount path.")
+            throw DeviceHubError.serviceFailed(L("Xcode did not return a device mount path."))
         }
         return URL(fileURLWithPath: path, isDirectory: true)
     }
 
     private static func identifier(for device: DeviceSummary) throws -> String {
         guard device.platform == .ios, !device.isSimulator, !device.deviceIdentifier.isEmpty else {
-            throw DeviceHubError.capabilityUnavailable("Managing this device through Xcode CoreDevice")
+            throw DeviceHubError.capabilityUnavailable(L("Managing this device through Xcode CoreDevice"))
         }
         return device.deviceIdentifier
     }

@@ -87,7 +87,7 @@ final class SimulatorScreenStream: ScreenStream {
     }
 
     func startRecording(to destination: URL) throws -> any ScreenRecordingSession {
-        guard let record else { throw DeviceHubError.capabilityUnavailable("Simulator recording") }
+        guard let record else { throw DeviceHubError.capabilityUnavailable(L("Simulator recording")) }
         return try record(destination)
     }
     private var observer: UUID?
@@ -105,7 +105,7 @@ final class SimulatorScreenStream: ScreenStream {
     func start() async throws {
         stop()
         guard let surface = display.currentSurface else {
-            throw DeviceHubError.serviceFailed("The simulator has no framebuffer")
+            throw DeviceHubError.serviceFailed(L("The simulator has no framebuffer"))
         }
         let gate = gate
         observer = display.addObserver { [weak self] in
@@ -264,7 +264,7 @@ private final class FrameGate: @unchecked Sendable {
 enum SimulatorScreenStreamProvider {
     static func makeStream(_ session: DeviceSession) async -> any ScreenStream {
         if let video = await makeVideo(session) { return video }
-        let message = "Simulator display unavailable. Using screenshot preview."
+        let message = L("Simulator display unavailable. Using screenshot preview.")
         let fallback = ScreenshotScreenStream(session: session, recoveryPolicy: .retryVideo,
                                               statusMessage: message, stopOnError: false)
         if !Task.isCancelled { try? await fallback.start() }

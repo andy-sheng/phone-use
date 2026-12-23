@@ -78,7 +78,7 @@ extension RemoteUSBMessage: Codable {
         case "offer": self = .offer(try container.decode(RemoteUSBOffer.self, forKey: .offer))
         case "use": self = .use
         case "ready": self = .ready
-        case let type: throw RemoteError.protocolViolation("未知 USB 消息 \(type)")
+        case let type: throw RemoteError.protocolViolation(L("unknown USB message \(type)"))
         }
     }
 

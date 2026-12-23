@@ -5,16 +5,16 @@ import SwiftUI
 extension SimulatorSnapshots.Stage {
     var title: String {
         switch self {
-        case .capturingPreview: "正在保存最后画面…"
-        case .shuttingDown: "正在关机…"
-        case .archiving: "正在压缩模拟器数据…"
-        case .verifying: "正在校验快照…"
-        case .removingSimulator: "正在删除模拟器…"
-        case .checkingSnapshot: "正在校验快照…"
-        case .creatingSimulator: "正在创建模拟器…"
-        case .restoringData: "正在写入 App 数据…"
-        case .booting: "正在启动…"
-        case .reinstallingApps: "正在安装 App…"
+        case .capturingPreview: L("Saving the last screen…")
+        case .shuttingDown: L("Shutting down…")
+        case .archiving: L("Compressing simulator data…")
+        case .verifying: L("Verifying the snapshot…")
+        case .removingSimulator: L("Deleting the simulator…")
+        case .checkingSnapshot: L("Verifying the snapshot…")
+        case .creatingSimulator: L("Creating the simulator…")
+        case .restoringData: L("Writing app data…")
+        case .booting: L("Starting…")
+        case .reinstallingApps: L("Installing apps…")
         }
     }
 }
@@ -57,15 +57,15 @@ struct SnapshotStandbyView: View {
                 Text(device.name)
                     .font(.title3.weight(.semibold))
                     .multilineTextAlignment(.center)
-                Text([device.osDescription, "已休眠"].compactMap { $0 }.joined(separator: " · "))
+                Text([device.osDescription, L("Hibernated")].compactMap { $0 }.joined(separator: " · "))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 if let snapshot {
-                    Text("休眠于 \(SnapshotFormat.date(snapshot.hibernatedAt)) · 快照 \(SnapshotFormat.size(snapshot.totalBytes))")
+                    Text(L("Hibernated \(SnapshotFormat.date(snapshot.hibernatedAt)) · Snapshot \(SnapshotFormat.size(snapshot.totalBytes))"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                     if !snapshot.apps.isEmpty {
-                        Text(snapshot.apps.map(\.name).joined(separator: "、"))
+                        Text(snapshot.apps.map(\.name).joined(separator: L(", ")))
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
@@ -82,12 +82,12 @@ struct SnapshotStandbyView: View {
                         .foregroundStyle(.secondary)
                 }
                 if isResuming {
-                    Button("取消", action: cancel)
+                    Button(L("Cancel"), action: cancel)
                         .glassButton()
                         .accessibilityIdentifier("snapshot.resume.cancel")
                 }
             } else if snapshot?.isBusy == true {
-                Label("另一个进程正在使用此快照", systemImage: "hourglass")
+                Label(L("Another process is using this snapshot"), systemImage: "hourglass")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             } else {
@@ -101,13 +101,13 @@ struct SnapshotStandbyView: View {
                 }
                 if let neededSpace {
                     Text(lacksSpace
-                         ? "恢复需要系统盘约 \(SnapshotFormat.size(neededSpace))，当前仅剩 \(SnapshotFormat.size(freeSpace ?? 0))"
-                         : "恢复需要系统盘约 \(SnapshotFormat.size(neededSpace))")
+                         ? L("Resuming needs about \(SnapshotFormat.size(neededSpace)) on the startup disk; only \(SnapshotFormat.size(freeSpace ?? 0)) is free")
+                         : L("Resuming needs about \(SnapshotFormat.size(neededSpace)) on the startup disk"))
                         .font(.caption)
                         .foregroundStyle(lacksSpace ? Color.orange : Color.secondary)
                 }
                 Button(action: resume) {
-                    Label(error == nil ? "恢复" : "重试", systemImage: "play.fill")
+                    Label(error == nil ? L("Resume") : L("Retry"), systemImage: "play.fill")
                 }
                 .glassButton(prominent: true)
                 .controlSize(.large)

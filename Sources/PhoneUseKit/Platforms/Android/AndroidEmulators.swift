@@ -92,7 +92,7 @@ public enum AndroidEmulators {
             if !process.isRunning { throw failure(name, log: log) }
             try await Task.sleep(for: .seconds(1))
         }
-        throw DeviceHubError.timeout("waiting for the Android emulator \(name) to start")
+        throw DeviceHubError.timeout(L("waiting for the Android emulator \(name) to start"))
     }
 
     private static func waitForBoot(serial: String, adb: String, process: Process?, log: URL?, name: String,
@@ -107,13 +107,14 @@ public enum AndroidEmulators {
             if let process, !process.isRunning { throw failure(name, log: log) }
             try await Task.sleep(for: .seconds(1))
         }
-        throw DeviceHubError.timeout("waiting for the Android emulator \(name) to finish booting")
+        throw DeviceHubError.timeout(L("waiting for the Android emulator \(name) to finish booting"))
     }
 
     private static func failure(_ name: String, log: URL?) -> DeviceHubError {
         let detail = log.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
             .map { lines(Data($0.utf8)).filter { $0.contains("ERROR") || $0.contains("FATAL") }.suffix(3).joined(separator: "\n") }
-        return .serviceFailed("Android 模拟器 \(name) 启动失败" + (detail.map { $0.isEmpty ? "" : "：\($0)" } ?? ""))
+        guard let detail, !detail.isEmpty else { return .serviceFailed(L("The Android emulator \(name) did not start")) }
+        return .serviceFailed(L("The Android emulator \(name) did not start: \(detail)"))
     }
 
     private static func lines(_ data: Data) -> [String] {

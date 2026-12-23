@@ -124,7 +124,7 @@ class RemoteMessageConnection internal constructor(private val socket: Socket, p
             is Message.Json -> 0 to message.data
             is Message.Binary -> 1 to message.data
         }
-        if (payload.size > MAXIMUM_PAYLOAD) throw RemoteError.ProtocolViolation("消息过大")
+        if (payload.size > MAXIMUM_PAYLOAD) throw RemoteError.ProtocolViolation(localized("message too large", "消息过大"))
         val frame = ByteArray(5 + payload.size)
         frame[0] = kind.toByte()
         frame[1] = (payload.size ushr 24).toByte()
@@ -154,13 +154,13 @@ class RemoteMessageConnection internal constructor(private val socket: Socket, p
             val kind = input.read()
             if (kind < 0) throw EOFException()
             val length = input.readInt()
-            if (length < 0 || length > MAXIMUM_PAYLOAD) throw RemoteError.ProtocolViolation("消息过大")
+            if (length < 0 || length > MAXIMUM_PAYLOAD) throw RemoteError.ProtocolViolation(localized("message too large", "消息过大"))
             val payload = ByteArray(length)
             input.readFully(payload)
             return when (kind) {
                 0 -> Message.Json(payload)
                 1 -> Message.Binary(payload)
-                else -> throw RemoteError.ProtocolViolation("未知消息类型")
+                else -> throw RemoteError.ProtocolViolation(localized("unknown message type", "未知消息类型"))
             }
         } catch (e: SocketTimeoutException) {
             close()

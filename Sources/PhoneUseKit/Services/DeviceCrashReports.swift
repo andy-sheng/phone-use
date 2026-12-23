@@ -93,7 +93,7 @@ extension DeviceSummary {
 
     func requireDiagnostics() throws {
         guard isReady, !isHibernated else {
-            throw DeviceHubError.deviceNotReady("\(name) is not ready (\(state.rawValue))")
+            throw DeviceHubError.deviceNotReady(L("\(name) is not ready (\(state.rawValue))"))
         }
     }
 }

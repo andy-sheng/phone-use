@@ -98,8 +98,8 @@ final class MCPActivityTests: XCTestCase {
         XCTAssertFalse(call.result.contains("PRIVATE_BASE64_PAYLOAD"))
         XCTAssertLessThan(call.result.count, 12_100)
         XCTAssertLessThan(call.arguments.count, 8_100)
-        XCTAssertTrue(call.result.contains("截断"))
-        XCTAssertTrue(call.arguments.contains("截断"))
+        XCTAssertTrue(call.result.contains("truncated"))
+        XCTAssertTrue(call.arguments.contains("truncated"))
         XCTAssertLessThanOrEqual(call.argumentSummary.count, 301)
         XCTAssertFalse(call.argumentSummary.contains("\n"))
     }

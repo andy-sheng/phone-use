@@ -61,7 +61,7 @@ enum SimulatorPerformance {
         let table = processTable()
         let marker = "/Devices/\(identifier)/"
         guard let root = table.first(where: { $0.name == "launchd_sim" && arguments($0.pid).contains(marker) }) else {
-            throw DeviceHubError.deviceNotReady("The simulator \(identifier) is not running")
+            throw DeviceHubError.deviceNotReady(L("The simulator \(identifier) is not running"))
         }
         let members = descendants(of: root.pid, in: table.map { ($0.pid, $0.parent) })
         let timebase = Self.timebase

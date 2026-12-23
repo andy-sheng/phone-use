@@ -107,7 +107,7 @@ struct RemoteScreenView: View {
         }
         .onAppear {
             ScreenWakeLock.acquire()
-            pictureInPicture.onFailure = { [connection] _ in connection.show("无法开始画中画") }
+            pictureInPicture.onFailure = { [connection] _ in connection.show(L("Picture in Picture could not start")) }
             // The picture will not come back without the user, so a floating window would only freeze.
             pictureInPicture.stop(when: connection.$state.combineLatest(connection.$screen).map { state, screen in
                 if case .failed = state { return true }
@@ -291,7 +291,7 @@ struct RemoteScreenView: View {
                 DeviceIcon(device: device, size: 32)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(screen?.name ?? "设备画面")
+                Text(screen?.name ?? L("Device Screen"))
                     .font(.headline)
                     .lineLimit(1)
                 Text(connection.hostName)
@@ -310,7 +310,7 @@ struct RemoteScreenView: View {
                     } label: {
                         HeaderIcon(symbol: "camera")
                     }
-                    .accessibilityLabel("保存设备截图")
+                    .accessibilityLabel(L("Save Device Screenshot"))
                 }
                 if showsPictureInPictureButton { pictureInPictureButton }
                 fullScreenButton
@@ -327,7 +327,7 @@ struct RemoteScreenView: View {
         } label: {
             HeaderIcon(symbol: connection.layoutChoice.symbol)
         }
-        .accessibilityLabel("布局")
+        .accessibilityLabel(L("Layout"))
         .accessibilityValue(connection.layoutChoice.title)
         .systemMenuColors()
     }
@@ -336,8 +336,8 @@ struct RemoteScreenView: View {
         Button(action: openAddDevices) {
             HeaderIcon(symbol: "plus")
         }
-        .accessibilityLabel("添加设备")
-        .accessibilityHint("同时显示更多设备，或启动模拟器")
+        .accessibilityLabel(L("Add Devices"))
+        .accessibilityHint(L("Show more devices together, or start a simulator"))
     }
 
     private func chooseLayout(_ choice: RemoteLayoutChoice) {
@@ -410,8 +410,8 @@ struct RemoteScreenView: View {
         } label: {
             HeaderIcon(symbol: "arrow.up.left.and.arrow.down.right")
         }
-        .accessibilityLabel("全屏")
-        .accessibilityHint("画面铺满屏幕，操作收进可拖动的悬浮球")
+        .accessibilityLabel(L("Full Screen"))
+        .accessibilityHint(L("The picture fills the screen, and the controls move into a floating ball you can drag"))
     }
 
     private func setFullScreen(_ fullScreen: Bool) {
@@ -427,13 +427,13 @@ struct RemoteScreenView: View {
         } label: {
             HeaderIcon(symbol: pictureInPicture.isActive ? "pip.exit" : "pip.enter")
         }
-        .accessibilityLabel(pictureInPicture.isActive ? "退出画中画" : "画中画")
-        .accessibilityHint(pictureInPicture.isActive ? "回到这里显示设备画面" : "在其他 App 上方显示设备画面")
+        .accessibilityLabel(pictureInPicture.isActive ? L("Exit Picture in Picture") : L("Picture in Picture"))
+        .accessibilityHint(pictureInPicture.isActive ? L("Shows the device screen here again") : L("Shows the device screen above other apps"))
     }
 
     private func toggleKeyboard() {
         if let capabilities, !capabilities.keyboard {
-            connection.show(capabilities.keyboardUnavailableReason ?? "这台设备不支持键盘输入")
+            connection.show(capabilities.keyboardUnavailableReason ?? L("This device does not support keyboard input"))
         } else {
             keyboard.toggle()
         }
@@ -458,7 +458,7 @@ struct RemoteScreenView: View {
     }
 
     private var closeTitle: String {
-        closeWindow != nil ? "关闭窗口" : "关闭设备画面"
+        closeWindow != nil ? L("Close Window") : L("Close Device Screen")
     }
 
     /// Moves the devices shown here into a window of their own, for Split View and Stage Manager.
@@ -516,10 +516,10 @@ struct RemoteScreenView: View {
         Button {
             toggleKeyboard()
         } label: {
-            ControlLabel(title: keyboard ? "收起" : "键盘", symbol: keyboard ? "keyboard.chevron.compact.down" : "keyboard",
+            ControlLabel(title: keyboard ? L("Hide") : L("Keyboard"), symbol: keyboard ? "keyboard.chevron.compact.down" : "keyboard",
                          compact: compact, selected: keyboard)
         }
-        .accessibilityLabel(keyboard ? "收起键盘" : "显示键盘")
+        .accessibilityLabel(keyboard ? L("Hide Keyboard") : L("Show Keyboard"))
     }
 
     @ViewBuilder
@@ -538,24 +538,24 @@ struct RemoteScreenView: View {
             Menu {
                 clipboardActions
             } label: {
-                ControlLabel(title: "剪贴板", symbol: "doc.on.clipboard", compact: false)
+                ControlLabel(title: L("Clipboard"), symbol: "doc.on.clipboard", compact: false)
             }
-            .accessibilityLabel("剪贴板")
+            .accessibilityLabel(L("Clipboard"))
             .systemMenuColors()
             if canPlaySound { soundButton(compact: false) }
         }
         Menu {
-            Section(screen?.name ?? "设备画面") {
+            Section(screen?.name ?? L("Device Screen")) {
                 if compact || !headerHasScreenshot {
-                    Button("保存设备截图", systemImage: "camera") { connection.send(.screenshot) }
+                    Button(L("Save Device Screenshot"), systemImage: "camera") { connection.send(.screenshot) }
                 }
                 if connection.isRecording {
-                    Button("停止录屏", systemImage: "stop.circle") { connection.stopRecording() }
+                    Button(L("Stop Recording"), systemImage: "stop.circle") { connection.stopRecording() }
                 } else {
-                    Button(showsSeveral ? "录制全部设备（同框）" : "录制屏幕", systemImage: "record.circle", action: startRecording)
+                    Button(showsSeveral ? L("Record All Devices Together") : L("Record Screen"), systemImage: "record.circle", action: startRecording)
                 }
                 if compact && canPlaySound {
-                    Button(soundPlaying ? "关闭声音" : "播放设备声音",
+                    Button(soundPlaying ? L("Turn Off Sound") : L("Play Device Sound"),
                            systemImage: soundPlaying ? "speaker.slash" : "speaker.wave.2") { connection.toggleAudio() }
                 }
             }
@@ -564,8 +564,8 @@ struct RemoteScreenView: View {
             }
             if capabilities?.canRotate == true {
                 Section {
-                    Button("向左旋转", systemImage: "rotate.left") { connection.send(.rotate(.left)) }
-                    Button("向右旋转", systemImage: "rotate.right") { connection.send(.rotate(.right)) }
+                    Button(L("Rotate Left"), systemImage: "rotate.left") { connection.send(.rotate(.left)) }
+                    Button(L("Rotate Right"), systemImage: "rotate.right") { connection.send(.rotate(.right)) }
                 }
             }
             moreActions
@@ -575,9 +575,9 @@ struct RemoteScreenView: View {
                 }
             }
         } label: {
-            ControlLabel(title: "更多", symbol: "ellipsis", compact: compact)
+            ControlLabel(title: L("More"), symbol: "ellipsis", compact: compact)
         }
-        .accessibilityLabel("更多设备操作")
+        .accessibilityLabel(L("More Device Actions"))
         .systemMenuColors()
     }
 
@@ -585,11 +585,11 @@ struct RemoteScreenView: View {
         Button {
             connection.toggleAudio()
         } label: {
-            ControlLabel(title: soundPlaying ? "静音" : "声音", symbol: soundPlaying ? "speaker.wave.2.fill" : "speaker.slash",
+            ControlLabel(title: soundPlaying ? L("Mute") : L("Sound"), symbol: soundPlaying ? "speaker.wave.2.fill" : "speaker.slash",
                          compact: compact, selected: soundPlaying)
         }
-        .accessibilityLabel(soundPlaying ? "关闭设备声音" : "播放设备声音")
-        .accessibilityHint("设备的声音会在 \(ThisDevice.name) 上播放，设备本身暂时静音")
+        .accessibilityLabel(soundPlaying ? L("Turn Off Device Sound") : L("Play Device Sound"))
+        .accessibilityHint(L("The device's sound plays on this \(ThisDevice.name), and the device itself is muted meanwhile"))
     }
 
 
@@ -598,8 +598,8 @@ struct RemoteScreenView: View {
             Color.black
             canvas()
             if pictureInPicture.isActive {
-                ScreenStatus(title: "设备画面正在画中画中显示", symbol: "pip",
-                             action: ("在此显示", pictureInPicture.stop))
+                ScreenStatus(title: L("The device screen is in Picture in Picture"), symbol: "pip",
+                             action: (L("Show Here"), pictureInPicture.stop))
                     .background(Color.black)
             }
         }
@@ -683,8 +683,8 @@ struct RemoteScreenView: View {
     @ViewBuilder
     private func floatingMenu(wide: Bool) -> some View {
         if showsBall {
-            FloatingBall(title: keyboard ? "收起键盘" : "设备操作",
-                         hint: keyboard ? nil : "打开设备操作菜单。按住拖动可移到其他位置",
+            FloatingBall(title: keyboard ? L("Hide Keyboard") : L("Device Controls"),
+                         hint: keyboard ? nil : L("Opens the device control menu. Hold and drag to move it"),
                          isOpen: menuOpen,
                          action: ballTapped) {
                 ballLabel
@@ -719,7 +719,7 @@ struct RemoteScreenView: View {
     private func menuContent(columns: Int) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(screen?.name ?? "设备画面")
+                Text(screen?.name ?? L("Device Screen"))
                     .font(.headline)
                     .foregroundStyle(.white)
                 Text(connection.hostName)
@@ -750,28 +750,28 @@ struct RemoteScreenView: View {
         HStack(spacing: 8) {
             if canMinimize {
                 Button { closingMenu(minimize) } label: {
-                    BallAction(title: "小窗", symbol: "chevron.down")
+                    BallAction(title: L("Minimize"), symbol: "chevron.down")
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("缩小为小窗")
-                .accessibilityHint("设备在小窗中继续显示，可以回到设备列表打开或启动其他设备")
+                .accessibilityLabel(L("Minimize to Floating Window"))
+                .accessibilityHint(L("The device stays in a floating window while you open or start other devices from the list"))
             }
             if showsSeveral {
                 Menu {
                     LayoutChoices(current: connection.layoutChoice, choose: chooseLayout)
                 } label: {
-                    BallAction(title: "布局", symbol: connection.layoutChoice.symbol)
+                    BallAction(title: L("Layout"), symbol: connection.layoutChoice.symbol)
                 }
-                .accessibilityLabel("布局")
+                .accessibilityLabel(L("Layout"))
                 .accessibilityValue(connection.layoutChoice.title)
                 .systemMenuColors()
             }
             if canAdd {
                 Button(action: openAddDevices) {
-                    BallAction(title: "添加", symbol: "plus")
+                    BallAction(title: L("Add"), symbol: "plus")
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("添加设备")
+                .accessibilityLabel(L("Add Devices"))
             }
         }
     }
@@ -784,9 +784,9 @@ struct RemoteScreenView: View {
                 connection.send(.press(button: button.name))
             }
         }
-        menuButton("键盘", symbol: "keyboard", label: "显示键盘") {
+        menuButton(L("Keyboard"), symbol: "keyboard", label: L("Show Keyboard")) {
             if let capabilities, !capabilities.keyboard {
-                connection.show(capabilities.keyboardUnavailableReason ?? "这台设备不支持键盘输入")
+                connection.show(capabilities.keyboardUnavailableReason ?? L("This device does not support keyboard input"))
             } else {
                 keyboard = true
             }
@@ -794,42 +794,43 @@ struct RemoteScreenView: View {
         Menu {
             clipboardActions
         } label: {
-            MenuTile(title: "剪贴板", symbol: "doc.on.clipboard")
+            MenuTile(title: L("Clipboard"), symbol: "doc.on.clipboard")
         }
-        .accessibilityLabel("剪贴板")
+        .accessibilityLabel(L("Clipboard"))
         .systemMenuColors()
         if canPlaySound {
-            menuButton(soundPlaying ? "静音" : "声音", symbol: soundPlaying ? "speaker.wave.2.fill" : "speaker.slash",
-                       label: soundPlaying ? "关闭设备声音" : "播放设备声音", selected: soundPlaying) {
+            menuButton(soundPlaying ? L("Mute") : L("Sound"), symbol: soundPlaying ? "speaker.wave.2.fill" : "speaker.slash",
+                       label: soundPlaying ? L("Turn Off Device Sound") : L("Play Device Sound"), selected: soundPlaying) {
                 connection.toggleAudio()
             }
-            .accessibilityHint("设备的声音会在 \(ThisDevice.name) 上播放，设备本身暂时静音")
+            .accessibilityHint(L("The device's sound plays on this \(ThisDevice.name), and the device itself is muted meanwhile"))
         }
-        menuButton("截图", symbol: "camera", label: "保存设备截图") {
+        menuButton(L("Screenshot"), symbol: "camera", label: L("Save Device Screenshot")) {
             connection.send(.screenshot)
         }
         if connection.isRecording {
-            menuButton("停止录屏", symbol: "stop.fill", tint: .red) { connection.stopRecording() }
+            menuButton(L("Stop"), symbol: "stop.fill", label: L("Stop Recording"), tint: .red) { connection.stopRecording() }
         } else {
-            menuButton(showsSeveral ? "同框录制" : "录屏", symbol: "record.circle",
-                       label: showsSeveral ? "录制全部设备（同框）" : "录制屏幕", action: startRecording)
+            menuButton(showsSeveral ? L("Record All") : L("Record"), symbol: "record.circle",
+                       label: showsSeveral ? L("Record All Devices Together") : L("Record Screen"), action: startRecording)
         }
         if showsPictureInPictureButton {
-            menuButton(pictureInPicture.isActive ? "退出画中画" : "画中画",
-                       symbol: pictureInPicture.isActive ? "pip.exit" : "pip.enter") {
+            menuButton(pictureInPicture.isActive ? L("Exit PiP") : L("PiP"),
+                       symbol: pictureInPicture.isActive ? "pip.exit" : "pip.enter",
+                       label: pictureInPicture.isActive ? L("Exit Picture in Picture") : L("Picture in Picture")) {
                 keyboard = false
                 pictureInPicture.toggle()
             }
-            .accessibilityHint(pictureInPicture.isActive ? "回到这里显示设备画面" : "在其他 App 上方显示设备画面")
+            .accessibilityHint(pictureInPicture.isActive ? L("Shows the device screen here again") : L("Shows the device screen above other apps"))
         }
         if capabilities?.canRotate == true {
             Menu {
-                Button("向左旋转", systemImage: "rotate.left") { closingMenu { connection.send(.rotate(.left)) } }
-                Button("向右旋转", systemImage: "rotate.right") { closingMenu { connection.send(.rotate(.right)) } }
+                Button(L("Rotate Left"), systemImage: "rotate.left") { closingMenu { connection.send(.rotate(.left)) } }
+                Button(L("Rotate Right"), systemImage: "rotate.right") { closingMenu { connection.send(.rotate(.right)) } }
             } label: {
-                MenuTile(title: "旋转", symbol: "rotate.right")
+                MenuTile(title: L("Rotate"), symbol: "rotate.right")
             }
-            .accessibilityLabel("旋转")
+            .accessibilityLabel(L("Rotate"))
             .systemMenuColors()
         }
         Menu {
@@ -841,35 +842,35 @@ struct RemoteScreenView: View {
                 }
             }
         } label: {
-            MenuTile(title: "更多", symbol: "ellipsis")
+            MenuTile(title: L("More"), symbol: "ellipsis")
         }
-        .accessibilityLabel("更多设备操作")
+        .accessibilityLabel(L("More Device Actions"))
         .systemMenuColors()
-        menuButton("退出全屏", symbol: "arrow.down.right.and.arrow.up.left") {
+        menuButton(L("Exit"), symbol: "arrow.down.right.and.arrow.up.left", label: L("Exit Full Screen")) {
             setFullScreen(false)
         }
-        .accessibilityHint("回到顶部和底部都有按钮的布局")
+        .accessibilityHint(L("Goes back to the layout with buttons at the top and bottom"))
     }
 
     /// Volume, lock and the devices shown at once, which the menus have no room for.
     @ViewBuilder
     private var moreActions: some View {
         if canAdd || showsSeveral {
-            Section("同时显示") {
+            Section(L("Shown Together")) {
                 if canAdd {
-                    Button("添加设备…", systemImage: "plus.rectangle.on.rectangle") { closingMenu(openAddDevices) }
+                    Button(L("Add Devices…"), systemImage: "plus.rectangle.on.rectangle") { closingMenu(openAddDevices) }
                 }
                 if showsSeveral, let screen {
-                    Button("关闭“\(screen.name)”的画面", systemImage: "xmark.rectangle") {
+                    Button(L("Close “\(screen.name)”"), systemImage: "xmark.rectangle") {
                         closingMenu { connection.stopShowing(screen.deviceID) }
                     }
-                    Button("关闭全部设备画面", systemImage: "xmark.square") { closingMenu(closeAll) }
+                    Button(L("Close All Device Screens"), systemImage: "xmark.square") { closingMenu(closeAll) }
                 }
             }
         }
         if supportsMultipleWindows && closeWindow == nil {
             Section {
-                Button("在新窗口中打开", systemImage: "macwindow.badge.plus") { closingMenu(moveToWindow) }
+                Button(L("Open in New Window"), systemImage: "macwindow.badge.plus") { closingMenu(moveToWindow) }
             }
         }
         Section {
@@ -881,7 +882,7 @@ struct RemoteScreenView: View {
         }
 #if DEBUG
         Section {
-            Toggle("显示传输统计", systemImage: "chart.bar", isOn: $showStatistics)
+            Toggle(L("Show Streaming Statistics"), systemImage: "chart.bar", isOn: $showStatistics)
         }
 #endif
     }
@@ -917,14 +918,14 @@ struct RemoteScreenView: View {
 
     /// Text between this iPhone and the device: paste into its focused field, or copy what it copied.
     private var clipboardActions: some View {
-        Section("剪贴板") {
-            Button("粘贴到设备", systemImage: "doc.on.clipboard") {
+        Section(L("Clipboard")) {
+            Button(L("Paste to Device"), systemImage: "doc.on.clipboard") {
                 closingMenu {
                     keyboard = false
                     connection.pasteToDevice()
                 }
             }
-            Button("从设备复制", systemImage: "doc.on.doc") { closingMenu { connection.copyFromDevice() } }
+            Button(L("Copy from Device"), systemImage: "doc.on.doc") { closingMenu { connection.copyFromDevice() } }
         }
     }
 
@@ -971,26 +972,26 @@ struct RemoteScreenView: View {
                 HeaderIcon(symbol: symbol)
             }
         }
-        .accessibilityLabel(canMinimize ? "缩小为小窗" : "关闭窗口")
-        .accessibilityHint(canMinimize ? "设备在小窗中继续显示，可以回到设备列表打开或启动其他设备" : "")
+        .accessibilityLabel(canMinimize ? L("Minimize to Floating Window") : L("Close Window"))
+        .accessibilityHint(canMinimize ? L("The device stays in a floating window while you open or start other devices from the list") : "")
     }
 
     @ViewBuilder
     private var status: some View {
         if case .failed(let message) = connection.state {
-            ScreenStatus(title: "远程控制已暂停", detail: message, symbol: "antenna.radiowaves.left.and.right.slash",
-                         action: ("重新连接", connection.connect))
+            ScreenStatus(title: L("Remote Control Paused"), detail: message, symbol: "antenna.radiowaves.left.and.right.slash",
+                         action: (L("Reconnect"), connection.connect))
         } else if connection.state == .connecting {
-            ScreenStatus(title: "正在连接 Mac", detail: connection.hostName)
+            ScreenStatus(title: L("Connecting to the Mac"), detail: connection.hostName)
         } else if let reason = screen?.closedReason {
-            ScreenStatus(title: "设备画面已关闭", detail: reason == "设备画面已关闭" ? nil : reason,
-                         symbol: "rectangle.slash", action: ("重新打开", { connection.reopen(screen?.deviceID) }))
+            ScreenStatus(title: L("Device Screen Closed"), detail: reason.isEmpty ? nil : reason,
+                         symbol: "rectangle.slash", action: (L("Reopen"), { connection.reopen(screen?.deviceID) }))
         } else if screen?.isOpening == true {
-            ScreenStatus(title: "正在打开设备画面", detail: screen?.name)
+            ScreenStatus(title: L("Opening Device Screen"), detail: screen?.name)
         } else if isOpen, let screen, connection.isDisplayOff(screen.deviceID) {
             // Covers the last picture, which is out of date while the display is off.
             let locked = connection.isLocked(screen.deviceID)
-            ScreenStatus(title: "屏幕已关闭", detail: locked ? "设备已锁定" : "设备屏幕亮起后显示画面",
+            ScreenStatus(title: L("Screen off"), detail: locked ? L("Device locked") : L("The picture appears when the device screen turns on"),
                          symbol: locked ? "lock.fill" : "moon.fill", action: wakeAction(screen))
                 .background(Color.black)
         } else if isOpen && !hasPicture {
@@ -1007,7 +1008,7 @@ struct RemoteScreenView: View {
     /// Wakes a device whose display is off, on Macs that can.
     private func wakeAction(_ screen: MacConnection.Screen) -> (title: String, run: () -> Void)? {
         guard screen.capabilities?.wake == true else { return nil }
-        return ("唤醒屏幕", { connection.wake(screen.deviceID) })
+        return (L("Wake Screen"), { connection.wake(screen.deviceID) })
     }
 
     fileprivate static let buttonSize: CGFloat = 44
@@ -1021,14 +1022,14 @@ struct RemoteScreenView: View {
     private static let tileSpacing: CGFloat = 8
 
     private static let navigationButtons = [
-        (name: "back", title: "返回", symbol: "chevron.backward"),
-        (name: "home", title: "主屏幕", symbol: "circle"),
-        (name: "app_switch", title: "最近使用", symbol: "square.on.square"),
+        (name: "back", title: L("Back"), symbol: "chevron.backward"),
+        (name: "home", title: L("Home"), symbol: "circle"),
+        (name: "app_switch", title: L("Recents"), symbol: "square.on.square"),
     ]
     private static let hardwareButtons = [
-        (name: "volume_up", title: "提高音量", symbol: "speaker.wave.3"),
-        (name: "volume_down", title: "降低音量", symbol: "speaker.wave.1"),
-        (name: "lock", title: "锁定", symbol: "lock"),
+        (name: "volume_up", title: L("Volume Up"), symbol: "speaker.wave.3"),
+        (name: "volume_down", title: L("Volume Down"), symbol: "speaker.wave.1"),
+        (name: "lock", title: L("Lock"), symbol: "lock"),
     ]
 }
 
@@ -1159,8 +1160,8 @@ private struct DeviceChip: View {
                 .frame(minHeight: 34)
             }
             .accessibilityLabel(screen.name)
-            .accessibilityValue(focused ? "正在操控" : "")
-            .accessibilityHint(focused ? "" : "操控这台设备")
+            .accessibilityValue(focused ? L("Controlling") : "")
+            .accessibilityHint(focused ? "" : L("Controls this device"))
             Button(action: remove) {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .bold))
@@ -1168,7 +1169,7 @@ private struct DeviceChip: View {
                     .padding(.trailing, 4)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel("关闭\(screen.name)的画面")
+            .accessibilityLabel(L("Close the screen of \(screen.name)"))
         }
         .buttonStyle(.plain)
         .foregroundStyle(focused ? MobileTheme.ink : Color.white)
@@ -1226,10 +1227,10 @@ private struct FirstFrameStatus: View {
 
     var body: some View {
         ScreenStatus(
-            title: delayed ? "暂未收到画面" : "正在接收画面",
-            detail: delayed ? "请检查 Mac 上的设备是否仍在显示画面。" : nil,
+            title: delayed ? L("No Picture Yet") : L("Receiving Picture"),
+            detail: delayed ? L("Check that the device is still showing its screen on the Mac.") : nil,
             symbol: delayed ? "display" : nil,
-            action: delayed ? ("重新打开", reopen) : nil
+            action: delayed ? (L("Reopen"), reopen) : nil
         )
         .task {
             do {
@@ -1320,8 +1321,8 @@ struct RecordingIndicator: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("正在录屏")
-        .accessibilityHint("轻点停止并存入照片")
+        .accessibilityLabel(L("Recording"))
+        .accessibilityHint(L("Double-tap to stop and save to Photos"))
     }
 }
 
@@ -1345,22 +1346,22 @@ private struct DebugStatsHUD: View {
                     .foregroundStyle(.white)
                 Text("·").foregroundStyle(.secondary)
                 if let latency = stats.latencyMs {
-                    Text(String(format: "延迟 %.1f ms", latency))
+                    Text(L("Latency \(String(format: "%.1f", latency)) ms"))
                         .foregroundStyle(latencyColor)
                 } else {
-                    Text("延迟 --")
+                    Text(L("Latency --"))
                         .foregroundStyle(.secondary)
                 }
             }
             .font(.system(size: 11, weight: .semibold, design: .monospaced))
 
             HStack(spacing: 5) {
-                Text(overUSB ? "USB" : "网络")
+                Text(overUSB ? "USB" : L("Network"))
                 if let rtt = stats.rttMs {
                     Text(String(format: "RTT %.1fms", rtt))
                 }
                 if let enc = stats.encodeMs {
-                    Text(String(format: "编码 %.1fms", enc))
+                    Text(L("Encode \(String(format: "%.1f", enc))ms"))
                 }
                 if stats.bitrateMbps > 0.05 {
                     Text(String(format: "%.1fMbps", stats.bitrateMbps))

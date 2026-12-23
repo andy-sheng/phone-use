@@ -305,9 +305,9 @@ sealed class ServerMessage {
             val element = try {
                 json.parseToJsonElement(data.toString(Charsets.UTF_8))
             } catch (e: Exception) {
-                throw RemoteError.ProtocolViolation(e.message ?: "JSON 无效")
+                throw RemoteError.ProtocolViolation(e.message ?: localized("invalid JSON", "JSON 无效"))
             }
-            val obj = element as? JsonObject ?: throw RemoteError.ProtocolViolation("消息不是对象")
+            val obj = element as? JsonObject ?: throw RemoteError.ProtocolViolation(localized("the message is not an object", "消息不是对象"))
             val type = Fields(obj, "message").string("type")
             val f = Fields(obj, type)
             return when (type) {
@@ -339,8 +339,8 @@ internal fun ByteArray.base64(): String = Base64.getEncoder().encodeToString(thi
 
 /** Reads one message's fields, naming the message in what it throws, as the Swift decoder does. */
 internal class Fields(private val obj: JsonObject, private val type: String) {
-    private fun missing(name: String) = RemoteError.ProtocolViolation("$type 缺少 $name")
-    private fun invalid(name: String) = RemoteError.ProtocolViolation("$type 的 $name 无效")
+    private fun missing(name: String) = RemoteError.ProtocolViolation(localized("$type is missing $name", "$type 缺少 $name"))
+    private fun invalid(name: String) = RemoteError.ProtocolViolation(localized("$name of $type is invalid", "$type 的 $name 无效"))
 
     private fun primitive(name: String): JsonPrimitive? = when (val value = obj[name]) {
         null, JsonNull -> null

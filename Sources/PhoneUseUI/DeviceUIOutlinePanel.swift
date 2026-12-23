@@ -51,7 +51,7 @@ final class UIOutlineModel: ObservableObject {
                 } else {
                     outline = ""
                     updatedAt = nil
-                    error = "设备连接已结束，请重新连接。"
+                    error = L("The device connection has ended. Reconnect.")
                 }
             } catch {
                 guard generation == token, !Task.isCancelled else { return }
@@ -92,23 +92,23 @@ public struct DeviceUIOutlinePanel: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("describe_ui").font(.headline.monospaced())
-                    Text(!isConnected ? "等待设备连接" : isPaused ? "已暂停" : (device?.isSimulator == true ? "实时刷新 · 间隔 1 秒" : "实时刷新 · 间隔 3 秒"))
+                    Text(!isConnected ? L("Waiting for the device") : isPaused ? L("Paused") : (device?.isSimulator == true ? L("Live · Every second") : L("Live · Every 3 seconds")))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button { isPaused.toggle() } label: {
-                    Label(isPaused ? "继续刷新" : "暂停刷新", systemImage: isPaused ? "play.fill" : "pause.fill")
+                    Label(isPaused ? L("Resume Updates") : L("Pause Updates"), systemImage: isPaused ? "play.fill" : "pause.fill")
                 }
-                .help(isPaused ? "继续刷新" : "暂停刷新")
+                .help(isPaused ? L("Resume Updates") : L("Pause Updates"))
                 .disabled(!isConnected)
-                Button { refreshGeneration += 1 } label: { Label("立即刷新", systemImage: "arrow.clockwise") }
-                    .help("立即刷新")
+                Button { refreshGeneration += 1 } label: { Label(L("Refresh Now"), systemImage: "arrow.clockwise") }
+                    .help(L("Refresh Now"))
                     .disabled(isPaused || !isConnected || model.isRefreshing)
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(model.outline, forType: .string)
-                } label: { Label("复制界面结构", systemImage: "doc.on.doc") }
-                .help("复制界面结构")
+                } label: { Label(L("Copy UI Hierarchy"), systemImage: "doc.on.doc") }
+                .help(L("Copy UI Hierarchy"))
                 .disabled(model.outline.isEmpty)
             }
             .labelStyle(.iconOnly)
@@ -119,7 +119,7 @@ public struct DeviceUIOutlinePanel: View {
             if let updatedAt = model.updatedAt {
                 Divider()
                 HStack {
-                    Text(model.error == nil ? "更新于" : "上次成功更新")
+                    Text(model.error == nil ? L("Updated") : L("Last updated"))
                     Text(updatedAt, format: .dateTime.hour().minute().second())
                     Spacer()
                 }
@@ -139,10 +139,10 @@ public struct DeviceUIOutlinePanel: View {
     @ViewBuilder
     private var content: some View {
         if device == nil {
-            ContentUnavailableView("未选择设备", systemImage: "iphone")
+            ContentUnavailableView(L("No Device Selected"), systemImage: "iphone")
         } else if !isConnected {
-            ContentUnavailableView("连接后查看界面结构", systemImage: "link",
-                                   description: Text("开始查看设备屏幕后自动刷新。"))
+            ContentUnavailableView(L("Connect to See the UI Hierarchy"), systemImage: "link",
+                                   description: Text(L("It updates automatically once you start viewing the device screen.")))
         } else {
             VStack(spacing: 0) {
                 if let error = model.error {
@@ -153,9 +153,9 @@ public struct DeviceUIOutlinePanel: View {
                 }
                 if model.outline.isEmpty {
                     if isPaused {
-                        ContentUnavailableView("刷新已暂停", systemImage: "pause.circle")
+                        ContentUnavailableView(L("Updates Paused"), systemImage: "pause.circle")
                     } else if model.error == nil {
-                        ProgressView("正在读取界面结构…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                        ProgressView(L("Reading the UI hierarchy…")).frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else { Spacer() }
                 } else {
                     ScrollView([.horizontal, .vertical]) {

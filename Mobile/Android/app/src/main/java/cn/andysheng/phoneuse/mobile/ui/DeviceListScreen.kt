@@ -76,12 +76,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import cn.andysheng.phoneuse.mobile.R
 import cn.andysheng.phoneuse.mobile.connection.LayoutChoice
 import cn.andysheng.phoneuse.mobile.connection.MacConnection
 import cn.andysheng.phoneuse.mobile.connection.ThisDevice
+import cn.andysheng.phoneuse.mobile.string
 import cn.andysheng.phoneuse.mobile.ui.theme.PhoneUseColors
 import cn.andysheng.phoneuse.remote.RemoteDevice
 import cn.andysheng.phoneuse.remote.RemotePlatform
@@ -129,27 +133,27 @@ fun DeviceListScreen(connection: MacConnection, back: () -> Unit, repair: () -> 
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text(if (selecting) "选择设备" else "设备") },
+                    title = { Text(if (selecting) stringResource(R.string.choose_devices) else stringResource(R.string.devices)) },
                     navigationIcon = {
                         if (selecting) {
-                            IconButton(onClick = { setSelecting(false) }) { Icon(Icons.Outlined.Close, contentDescription = "取消") }
+                            IconButton(onClick = { setSelecting(false) }) { Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.cancel)) }
                         } else {
-                            IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
+                            IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back)) }
                         }
                     },
                     actions = {
                         if (selecting) {
                             TextButton(onClick = {
                                 if (allSelected) selection.clear() else selection.addAll(readyIDs.filter { it !in selection })
-                            }) { Text(if (allSelected) "取消全选" else "全选") }
+                            }) { Text(if (allSelected) stringResource(R.string.deselect_all) else stringResource(R.string.select_all)) }
                         } else {
                             if (windowed && connection.showsSeveral) StageMenu(connection)
                             if (connection.state == MacConnection.State.Connected && connection.devices.any { it.isVirtual }) {
                                 IconButton(onClick = { showingSimulators = true }) {
-                                    Icon(Icons.Outlined.Slideshow, contentDescription = "模拟器")
+                                    Icon(Icons.Outlined.Slideshow, contentDescription = stringResource(R.string.simulators))
                                 }
                             }
-                            if (canSelectSeveral) TextButton(onClick = { setSelecting(true) }) { Text("选择") }
+                            if (canSelectSeveral) TextButton(onClick = { setSelecting(true) }) { Text(stringResource(R.string.select)) }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -252,7 +256,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.deviceSections(
     val startable = connection.devices.filter { !it.isReady && it.canStart }
     val others = connection.devices.filter { !it.isReady && !it.canStart }
     if (ready.isNotEmpty()) {
-        item { SectionHeader(if (selecting) "选择要同时显示的设备" else "可控制的设备（${ready.size}）") }
+        item { SectionHeader(if (selecting) stringResource(R.string.choose_devices_to_show_together) else stringResource(R.string.ready_to_control, ready.size)) }
         item {
             GroupCard {
                 ready.forEachIndexed { index, device ->
@@ -277,10 +281,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.deviceSections(
                 ) {
                     HardwareIcon(Icons.Outlined.PlayCircle)
                     Column(Modifier.weight(1f)) {
-                        Text("启动模拟器", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.start_simulator), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (connection.starting.isEmpty()) "Mac 上有 ${startable.size} 台模拟器未运行"
-                            else "正在启动 ${connection.starting.size} 台模拟器…",
+                            if (connection.starting.isEmpty()) pluralStringResource(R.plurals.simulators_not_running, startable.size, startable.size)
+                            else pluralStringResource(R.plurals.starting_simulators, connection.starting.size, connection.starting.size),
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -290,7 +294,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.deviceSections(
         }
     }
     if (others.isNotEmpty() && !selecting) {
-        item { SectionHeader("未就绪（${others.size}）") }
+        item { SectionHeader(stringResource(R.string.not_ready, others.size)) }
         item {
             GroupCard {
                 others.forEachIndexed { index, device ->
@@ -317,23 +321,23 @@ private fun ReadyDeviceRow(
         DeviceRow(
             device, shown = shown,
             modifier = Modifier.combinedClickable(
-                onClick = { open(device) }, onClickLabel = if (shown) "放大小窗中的设备画面" else "打开远程画面",
-                onLongClick = { menu = true }, onLongClickLabel = "更多操作",
+                onClick = { open(device) }, onClickLabel = if (shown) stringResource(R.string.enlarge_hint) else stringResource(R.string.open_hint),
+                onLongClick = { menu = true }, onLongClickLabel = stringResource(R.string.more_actions),
             ),
         )
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text(if (shown) "放大" else "打开") }, leadingIcon = { Icon(Icons.Outlined.OpenInFull, null) },
+            DropdownMenuItem(text = { Text(if (shown) stringResource(R.string.enlarge) else stringResource(R.string.open)) }, leadingIcon = { Icon(Icons.Outlined.OpenInFull, null) },
                              onClick = { menu = false; open(device) })
             if (!shown && connection.isShowing && connection.canShowSeveral) {
-                DropdownMenuItem(text = { Text("加入小窗") }, leadingIcon = { Icon(Icons.Outlined.AddToQueue, null) },
+                DropdownMenuItem(text = { Text(stringResource(R.string.add_to_floating_window)) }, leadingIcon = { Icon(Icons.Outlined.AddToQueue, null) },
                                  onClick = { menu = false; connection.addToWindows(device) })
             }
             if (shown) {
-                DropdownMenuItem(text = { Text("关闭画面") }, leadingIcon = { Icon(Icons.Outlined.CancelPresentation, null) },
+                DropdownMenuItem(text = { Text(stringResource(R.string.close_screen)) }, leadingIcon = { Icon(Icons.Outlined.CancelPresentation, null) },
                                  onClick = { menu = false; connection.stopShowing(device.id) })
             }
             if (canSelectSeveral) {
-                DropdownMenuItem(text = { Text("选择多台设备…") }, leadingIcon = { Icon(Icons.Outlined.Checklist, null) },
+                DropdownMenuItem(text = { Text(stringResource(R.string.select_several_devices)) }, leadingIcon = { Icon(Icons.Outlined.Checklist, null) },
                                  onClick = { menu = false; startSelecting(device) })
             }
         }
@@ -383,19 +387,19 @@ private fun DeviceRow(
         }
         when {
             selected != null -> Icon(
-                if (selected) Icons.Filled.CheckCircle else Icons.Outlined.Circle, contentDescription = if (selected) "已选择" else null,
+                if (selected) Icons.Filled.CheckCircle else Icons.Outlined.Circle, contentDescription = if (selected) stringResource(R.string.device_selected) else null,
                 tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                 modifier = Modifier.size(26.dp),
             )
-            shown -> Tag("小窗中")
-            expandable != null -> Icon(if (expandable) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = "详情",
+            shown -> Tag(stringResource(R.string.in_floating_window))
+            expandable != null -> Icon(if (expandable) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = stringResource(R.string.details),
                                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
             device.isReady -> RowChevron()
         }
     }
 }
 
-/** "iOS 18.2 · USB · 已锁定". */
+/** "iOS 18.2 · USB · Locked". */
 private val RemoteDevice.metadata: String
     get() {
         val version = osVersion.orEmpty()
@@ -403,32 +407,32 @@ private val RemoteDevice.metadata: String
         val connectionName = when (connection) {
             "usb" -> "USB"
             "network" -> "Wi-Fi"
-            "simulator", "emulator" -> "模拟器"
-            "snapshot" -> "已休眠的模拟器"
+            "simulator", "emulator" -> string(R.string.connection_simulator)
+            "snapshot" -> string(R.string.hibernated_simulator)
             else -> connection
         }
         val screen = when {
             !isReady -> ""
-            screenOff == true -> "屏幕已关闭"
-            locked == true -> "已锁定"
+            screenOff == true -> string(R.string.screen_off)
+            locked == true -> string(R.string.locked)
             else -> ""
         }
-        val here = if (ThisDevice.isThis(this)) "此${ThisDevice.NAME}" else ""
+        val here = if (ThisDevice.isThis(this)) string(R.string.this_device_kind, ThisDevice.name) else ""
         return listOf(system, connectionName, here, screen).filter { it.isNotEmpty() }.joinToString(" · ")
     }
 
 private val RemoteDevice.guidance: String
     get() = when {
-        state == "probing" -> if (error.isNullOrEmpty()) "正在识别设备…" else "识别设备时遇到问题，请查看详情。"
+        state == "probing" -> if (error.isNullOrEmpty()) string(R.string.device_identifying) else string(R.string.device_not_identified)
         state == "untrusted" || state == "unauthorized" ->
-            if (platform == RemotePlatform.ANDROID) "解锁设备并允许 USB 调试。" else "解锁设备，在“信任此电脑”提示中轻点“信任”。"
-        state == "developerModeOff" -> "在设备的“设置 › 隐私与安全性”中开启开发者模式。"
-        state == "developerImageMissing" -> "请在 Mac 上检查开发者磁盘映像的安装进度。"
-        state == "wirelessPairingExpired" -> "无线配对已过期，用 USB 数据线连接一次即可恢复。"
-        state == "offline" && platform == RemotePlatform.ANDROID -> "设备离线，请重新连接并检查 USB 调试。"
-        state == "disconnected" && (connection == "simulator" || connection == "emulator") -> "请在 Mac 上启动模拟器。"
-        state == "offline" || state == "disconnected" -> "设备已断开，请重新连接到 Mac。"
-        else -> "请在 Mac 上检查设备状态。"
+            if (platform == RemotePlatform.ANDROID) string(R.string.device_needs_usb_debugging) else string(R.string.device_needs_trust)
+        state == "developerModeOff" -> string(R.string.device_needs_developer_mode)
+        state == "developerImageMissing" -> string(R.string.device_needs_developer_image)
+        state == "wirelessPairingExpired" -> string(R.string.device_wifi_pairing_expired)
+        state == "offline" && platform == RemotePlatform.ANDROID -> string(R.string.device_offline)
+        state == "disconnected" && (connection == "simulator" || connection == "emulator") -> string(R.string.device_simulator_stopped)
+        state == "offline" || state == "disconnected" -> string(R.string.device_disconnected)
+        else -> string(R.string.device_check_on_mac)
     }
 
 @Composable
@@ -443,15 +447,15 @@ private fun HostSummary(connection: MacConnection) {
                     when (connection.state) {
                         MacConnection.State.Connecting -> {
                             CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
-                            Text("正在连接…", color = tint, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(stringResource(R.string.connecting), color = tint, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         }
                         MacConnection.State.Connected -> {
                             Icon(Icons.Outlined.Lan, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
-                            Text("已通过网络连接", color = tint, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(stringResource(R.string.connected_over_network), color = tint, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         }
                         is MacConnection.State.Failed -> {
                             Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
-                            Text("连接失败", color = tint, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(stringResource(R.string.connection_failed), color = tint, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
@@ -465,7 +469,7 @@ private fun HostSummary(connection: MacConnection) {
 private fun ContinueCard(device: RemoteDevice, open: () -> Unit) {
     GroupCard(Modifier.padding(top = 16.dp)) {
         Row(
-            Modifier.fillMaxWidth().combinedClickable(onClick = open, onClickLabel = "继续操控 ${device.name}")
+            Modifier.fillMaxWidth().combinedClickable(onClick = open, onClickLabel = stringResource(R.string.continue_controlling_device, device.name))
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -474,7 +478,7 @@ private fun ContinueCard(device: RemoteDevice, open: () -> Unit) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = PhoneUseColors.ink)
             }
             Column {
-                Text("继续操控", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.continue_controlling), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(device.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -491,10 +495,10 @@ private fun EmptyDevices() {
             Icon(Icons.Outlined.PhoneAndroid, null, tint = tint, modifier = Modifier.size(40.dp))
         }
         Spacer(Modifier.height(20.dp))
-        Text("还没有设备", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.no_devices_yet), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
         Text(
-            "将手机或平板连接到 Mac，或在 Mac 上启动模拟器。设备会自动出现在这里。",
+            stringResource(R.string.no_devices_hint),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 330.dp),
         )
@@ -509,17 +513,17 @@ private fun ConnectionFailure(message: String, reconnect: () -> Unit, repair: ()
         TextButton(onClick = reconnect, modifier = Modifier.padding(horizontal = 4.dp)) {
             Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("重新连接")
+            Text(stringResource(R.string.reconnect))
         }
         HorizontalDivider()
         TextButton(onClick = repair, modifier = Modifier.padding(horizontal = 4.dp)) {
             Icon(Icons.Outlined.Link, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("重新配对")
+            Text(stringResource(R.string.pair_again))
         }
     }
     Text(
-        "请确认 Mac 已开启远程访问。如果 Mac 移除了这台设备，请重新配对。",
+        stringResource(R.string.connection_failed_hint),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )
@@ -537,12 +541,12 @@ private fun PendingDeviceList(retry: () -> Unit) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text("正在读取设备…")
+                Text(stringResource(R.string.reading_devices))
             }
             if (delayed) {
-                Text("Mac 还没有返回设备列表。请检查 Mac 上的 PhoneUse 是否能看到设备。",
+                Text(stringResource(R.string.reading_devices_hint),
                      style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedButton(onClick = retry) { Text("重新连接") }
+                OutlinedButton(onClick = retry) { Text(stringResource(R.string.reconnect)) }
             }
         }
     }
@@ -552,10 +556,10 @@ private fun PendingDeviceList(retry: () -> Unit) {
 private fun SelectionBar(connection: MacConnection, chosen: List<String>, done: () -> Unit) {
     val added = chosen.count { id -> connection.screens.none { it.deviceID == id } }
     val title = when {
-        chosen.isEmpty() -> "选择要显示的设备"
-        !connection.isShowing -> "打开 ${chosen.size} 台设备"
-        added > 0 -> "加入舞台（新增 $added 台）"
-        else -> "显示舞台"
+        chosen.isEmpty() -> stringResource(R.string.choose_devices_to_show)
+        !connection.isShowing -> pluralStringResource(R.plurals.open_devices, chosen.size, chosen.size)
+        added > 0 -> stringResource(R.string.add_to_stage, added)
+        else -> stringResource(R.string.show_stage)
     }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Box(Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
@@ -580,16 +584,16 @@ private fun StageMenu(connection: MacConnection) {
     Box {
         IconButton(onClick = { open = true }) {
             val style = if (connection.stageStyle == MacConnection.StageStyle.PRIMARY) LayoutChoice.PRIMARY else LayoutChoice.GRID
-            Icon(style.icon, contentDescription = "舞台")
+            Icon(style.icon, contentDescription = stringResource(R.string.stage))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             Text(
-                "在舞台中一起显示", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                stringResource(R.string.show_together_on_stage), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             )
             for (choice in listOf(LayoutChoice.PRIMARY, LayoutChoice.GRID)) {
                 DropdownMenuItem(
-                    text = { Text(choice.title) }, leadingIcon = { Icon(choice.icon, null) },
+                    text = { Text(stringResource(choice.title)) }, leadingIcon = { Icon(choice.icon, null) },
                     onClick = { open = false; connection.setLayout(choice) },
                 )
             }

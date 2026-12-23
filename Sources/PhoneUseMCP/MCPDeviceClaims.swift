@@ -77,7 +77,7 @@ public struct MCPClient: Sendable, Equatable {
 
     /// A readable agent name. Clients identify themselves by package-style names.
     public var displayName: String {
-        knownAgent?.name ?? title ?? name ?? "AI 助手"
+        knownAgent?.name ?? title ?? name ?? DeviceOccupant.unknownAgentName
     }
 
     /// The agent's brand colors; unknown agents get a neutral label.

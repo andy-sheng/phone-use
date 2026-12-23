@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -94,6 +95,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -106,26 +108,28 @@ import androidx.core.content.edit
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import cn.andysheng.phoneuse.mobile.R
 import cn.andysheng.phoneuse.mobile.connection.LayoutChoice
 import cn.andysheng.phoneuse.mobile.connection.MacConnection
 import cn.andysheng.phoneuse.mobile.connection.StreamStats
+import cn.andysheng.phoneuse.mobile.string
 import cn.andysheng.phoneuse.mobile.ui.theme.PhoneUseColors
 import cn.andysheng.phoneuse.remote.ClientMessage
 import cn.andysheng.phoneuse.remote.RemoteRotation
 import kotlinx.coroutines.delay
 
-private class Button(val name: String, val title: String, val icon: ImageVector)
+private class Button(val name: String, @StringRes val title: Int, val icon: ImageVector)
 
 private val navigationButtons = listOf(
-    Button("back", "返回", Icons.AutoMirrored.Filled.ArrowBack),
-    Button("home", "主屏幕", Icons.Outlined.Circle),
-    Button("app_switch", "最近使用", Icons.Outlined.FilterNone),
+    Button("back", R.string.back, Icons.AutoMirrored.Filled.ArrowBack),
+    Button("home", R.string.home, Icons.Outlined.Circle),
+    Button("app_switch", R.string.recents, Icons.Outlined.FilterNone),
 )
 
 private val hardwareButtons = listOf(
-    Button("volume_up", "提高音量", Icons.AutoMirrored.Outlined.VolumeUp),
-    Button("volume_down", "降低音量", Icons.AutoMirrored.Outlined.VolumeDown),
-    Button("lock", "锁定", Icons.Outlined.Lock),
+    Button("volume_up", R.string.volume_up, Icons.AutoMirrored.Outlined.VolumeUp),
+    Button("volume_down", R.string.volume_down, Icons.AutoMirrored.Outlined.VolumeDown),
+    Button("lock", R.string.lock, Icons.Outlined.Lock),
 )
 
 private const val FULL_SCREEN_KEY = "remoteScreenFullScreen"
@@ -157,7 +161,7 @@ private class ScreenActions(
         when {
             keyboard -> setKeyboard(false)
             capabilities?.keyboard == true -> setKeyboard(true)
-            capabilities != null -> connection.notify(capabilities.keyboardUnavailableReason ?: "这台设备不支持键盘输入")
+            capabilities != null -> connection.notify(capabilities.keyboardUnavailableReason ?: string(R.string.keyboard_unsupported))
         }
     }
 
@@ -281,7 +285,7 @@ fun RemoteScreen(connection: MacConnection, showList: () -> Unit) {
         }
         if (fullScreen && showsBall) {
             FloatingBall(
-                title = if (keyboard) "收起键盘" else "设备操作",
+                title = if (keyboard) stringResource(R.string.hide_keyboard) else stringResource(R.string.device_controls),
                 keyboard = keyboard,
                 hidden = menuOpen,
                 modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
@@ -414,32 +418,32 @@ private fun ScreenState(connection: MacConnection, screen: MacConnection.Screen,
     var action: Pair<String, () -> Unit>? = null
     when {
         state is MacConnection.State.Failed -> {
-            title = "远程控制已暂停"
+            title = stringResource(R.string.remote_control_paused)
             detail = state.message
             icon = Icons.Outlined.SignalWifiStatusbarConnectedNoInternet4
-            action = "重新连接" to connection::connect
+            action = stringResource(R.string.reconnect) to connection::connect
         }
         state == MacConnection.State.Connecting -> {
-            title = "正在连接 Mac"
+            title = stringResource(R.string.connecting_to_mac)
             detail = connection.hostName
         }
         reason != null -> {
-            title = "设备画面已关闭"
-            detail = reason.takeIf { it != "设备画面已关闭" }
+            title = stringResource(R.string.device_screen_closed)
+            detail = reason.ifEmpty { null }
             icon = Icons.Outlined.DesktopAccessDisabled
-            action = "重新打开" to { connection.reopen(screen.deviceID) }
+            action = stringResource(R.string.reopen) to { connection.reopen(screen.deviceID) }
         }
         screen.isOpening -> {
-            title = "正在打开设备画面"
+            title = stringResource(R.string.opening_device_screen)
             detail = screen.name
         }
         connection.isDisplayOff(screen.deviceID) -> {
             // Covers the last picture, which is out of date while the display is off.
             val locked = connection.isLocked(screen.deviceID)
-            title = "屏幕已关闭"
-            detail = if (locked) "设备已锁定" else "设备屏幕亮起后显示画面"
+            title = stringResource(R.string.screen_off)
+            detail = if (locked) stringResource(R.string.device_locked) else stringResource(R.string.device_locked_hint)
             icon = if (locked) Icons.Outlined.Lock else Icons.Outlined.NightsStay
-            if (screen.capabilities?.wake == true) action = "唤醒屏幕" to { connection.wake(screen.deviceID) }
+            if (screen.capabilities?.wake == true) action = stringResource(R.string.wake_screen) to { connection.wake(screen.deviceID) }
         }
         video != null && !video.hasPicture -> return FirstFrameStatus(connection, screen)
         else -> return
@@ -464,10 +468,10 @@ private fun FirstFrameStatus(connection: MacConnection, screen: MacConnection.Sc
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         ScreenStatus(
-            if (delayed) "暂未收到画面" else "正在接收画面",
-            detail = if (delayed) "请检查 Mac 上的设备是否仍在显示画面。" else null,
+            if (delayed) stringResource(R.string.no_picture_yet) else stringResource(R.string.receiving_picture),
+            detail = if (delayed) stringResource(R.string.receiving_picture_hint) else null,
             icon = if (delayed) Icons.Outlined.DesktopAccessDisabled else null,
-            action = if (delayed) "重新打开" to { connection.reopen(screen.deviceID) } else null,
+            action = if (delayed) stringResource(R.string.reopen) to { connection.reopen(screen.deviceID) } else null,
         )
     }
 }
@@ -505,8 +509,8 @@ fun RecordingIndicator(startedAt: Long, stop: () -> Unit) {
     }
     val seconds = ((now - startedAt) / 1000).coerceAtLeast(0)
     Row(
-        Modifier.heightIn(min = 44.dp).clip(CircleShape).clickable(onClickLabel = "停止录屏并存入相册", onClick = stop)
-            .semantics { contentDescription = "正在录屏" },
+        Modifier.heightIn(min = 44.dp).clip(CircleShape).clickable(onClickLabel = stringResource(R.string.stop_recording_and_save), onClick = stop)
+            .semantics { contentDescription = string(R.string.recording) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -537,13 +541,13 @@ private fun StatsHud(stats: StreamStats, overUSB: Boolean, modifier: Modifier = 
             Text("%.0f fps".format(stats.fps), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                  fontFamily = FontFamily.Monospace)
             Text("·", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
-            Text(if (latency != null) "延迟 %.1f ms".format(latency) else "延迟 --", color = latencyColor, fontSize = 11.sp,
+            Text(if (latency != null) stringResource(R.string.latency_ms, latency) else stringResource(R.string.latency_unknown), color = latencyColor, fontSize = 11.sp,
                  fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
         }
         val details = buildList {
-            add(if (overUSB) "USB" else "网络")
+            add(if (overUSB) "USB" else stringResource(R.string.network))
             stats.rttMs?.let { add("RTT %.1fms".format(it)) }
-            stats.encodeMs?.let { add("编码 %.1fms".format(it)) }
+            stats.encodeMs?.let { add(stringResource(R.string.encode_ms, it)) }
             if (stats.bitrateMbps > 0.05) add("%.1fMbps".format(stats.bitrateMbps))
         }
         Text(details.joinToString("  "), color = Color.White.copy(alpha = 0.75f), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace)
@@ -559,18 +563,18 @@ private fun Header(connection: MacConnection, actions: ScreenActions, tablet: Bo
         LeadingButton(actions, onPicture = false)
         if (tablet) connection.device(screen?.deviceID)?.let { DeviceIcon(it, size = 32.dp, modifier = Modifier.padding(start = 4.dp)) }
         Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
-            Text(screen?.name ?: "设备画面", color = Color.White, style = MaterialTheme.typography.titleMedium,
+            Text(screen?.name ?: stringResource(R.string.device_screen), color = Color.White, style = MaterialTheme.typography.titleMedium,
                  fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(connection.hostName, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall,
                  maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (actions.canAdd) HeaderButton(Icons.Outlined.Add, "添加设备", onClick = actions.addDevices)
+        if (actions.canAdd) HeaderButton(Icons.Outlined.Add, stringResource(R.string.add_devices), onClick = actions.addDevices)
         if (actions.showsSeveral) LayoutButton(connection, actions)
         if (actions.isOpen) {
             // A narrow header leaves the screenshot to the More menu when it has the layout and add buttons.
-            if (tablet || !actions.showsSeveral) HeaderButton(Icons.Outlined.CameraAlt, "保存设备截图", onClick = actions::screenshot)
-            if (actions.showsPictureInPicture) HeaderButton(Icons.Outlined.PictureInPictureAlt, "画中画", onClick = actions.pictureInPicture::enter)
-            HeaderButton(Icons.Outlined.Fullscreen, "全屏") { actions.setFullScreen(true) }
+            if (tablet || !actions.showsSeveral) HeaderButton(Icons.Outlined.CameraAlt, stringResource(R.string.save_device_screenshot), onClick = actions::screenshot)
+            if (actions.showsPictureInPicture) HeaderButton(Icons.Outlined.PictureInPictureAlt, stringResource(R.string.picture_in_picture), onClick = actions.pictureInPicture::enter)
+            HeaderButton(Icons.Outlined.Fullscreen, stringResource(R.string.full_screen)) { actions.setFullScreen(true) }
         }
     }
 }
@@ -579,15 +583,15 @@ private fun Header(connection: MacConnection, actions: ScreenActions, tablet: Bo
 @Composable
 private fun LeadingButton(actions: ScreenActions, onPicture: Boolean) {
     if (onPicture) {
-        Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = "缩小为小窗", onClick = actions::minimize),
+        Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = stringResource(R.string.minimize_to_floating_window), onClick = actions::minimize),
             contentAlignment = Alignment.Center) {
             Box(Modifier.size(40.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape).border(0.5.dp, Color.White.copy(alpha = 0.12f), CircleShape),
                 contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.KeyboardArrowDown, "缩小为小窗", tint = Color.White)
+                Icon(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.minimize_to_floating_window), tint = Color.White)
             }
         }
     } else {
-        HeaderButton(Icons.Outlined.KeyboardArrowDown, "缩小为小窗", onClick = actions::minimize)
+        HeaderButton(Icons.Outlined.KeyboardArrowDown, stringResource(R.string.minimize_to_floating_window), onClick = actions::minimize)
     }
 }
 
@@ -596,7 +600,7 @@ private fun LeadingButton(actions: ScreenActions, onPicture: Boolean) {
 private fun LayoutButton(connection: MacConnection, actions: ScreenActions) {
     var open by remember { mutableStateOf(false) }
     Box {
-        HeaderButton(connection.layoutChoice.icon, "布局：${connection.layoutChoice.title}") { open = true }
+        HeaderButton(connection.layoutChoice.icon, stringResource(R.string.layout_named, stringResource(connection.layoutChoice.title))) { open = true }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             LayoutChoiceItems(connection.layoutChoice) {
                 open = false
@@ -640,11 +644,11 @@ private fun DeviceChips(connection: MacConnection) {
         val content = if (focused) PhoneUseColors.ink else Color.White
         Row(
             Modifier.height(34.dp).clip(CircleShape).background(if (focused) PhoneUseColors.mint else Color.White.copy(alpha = 0.12f))
-                .semantics { stateDescription = if (focused) "正在操控" else "" },
+                .semantics { stateDescription = if (focused) string(R.string.controlling) else "" },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                Modifier.fillMaxHeight().clickable(onClickLabel = "操控这台设备") { connection.focus(item.deviceID) }.padding(start = 12.dp, end = 4.dp),
+                Modifier.fillMaxHeight().clickable(onClickLabel = stringResource(R.string.controls_this_device)) { connection.focus(item.deviceID) }.padding(start = 12.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
@@ -652,10 +656,10 @@ private fun DeviceChips(connection: MacConnection) {
                 Text(item.name, color = content, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
             Box(
-                Modifier.fillMaxHeight().width(30.dp).clickable(onClickLabel = "关闭${item.name}的画面") { connection.stopShowing(item.deviceID) },
+                Modifier.fillMaxHeight().width(30.dp).clickable(onClickLabel = stringResource(R.string.close_screen_of, item.name)) { connection.stopShowing(item.deviceID) },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Outlined.Close, "关闭${item.name}的画面", tint = content, modifier = Modifier.size(12.dp))
+                Icon(Icons.Outlined.Close, stringResource(R.string.close_screen_of, item.name), tint = content, modifier = Modifier.size(12.dp))
             }
         }
     }
@@ -671,11 +675,11 @@ private fun SideBar(connection: MacConnection, actions: ScreenActions) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         LeadingButton(actions, onPicture = false)
-        if (actions.canAdd) HeaderButton(Icons.Outlined.Add, "添加设备", onClick = actions.addDevices)
+        if (actions.canAdd) HeaderButton(Icons.Outlined.Add, stringResource(R.string.add_devices), onClick = actions.addDevices)
         if (actions.showsSeveral) LayoutButton(connection, actions)
         if (actions.isOpen) {
-            if (actions.showsPictureInPicture) HeaderButton(Icons.Outlined.PictureInPictureAlt, "画中画", onClick = actions.pictureInPicture::enter)
-            HeaderButton(Icons.Outlined.Fullscreen, "全屏") { actions.setFullScreen(true) }
+            if (actions.showsPictureInPicture) HeaderButton(Icons.Outlined.PictureInPictureAlt, stringResource(R.string.picture_in_picture), onClick = actions.pictureInPicture::enter)
+            HeaderButton(Icons.Outlined.Fullscreen, stringResource(R.string.full_screen)) { actions.setFullScreen(true) }
             Controls(connection, actions, compact = true)
         }
     }
@@ -700,38 +704,38 @@ private fun ControlRow(connection: MacConnection, actions: ScreenActions) {
 private fun Controls(connection: MacConnection, actions: ScreenActions, compact: Boolean) {
     val buttons = actions.buttons
     for (button in navigationButtons) {
-        if (button.name in buttons) ControlButton(button.icon, button.title, compact) { actions.press(button.name) }
+        if (button.name in buttons) ControlButton(button.icon, stringResource(button.title), compact) { actions.press(button.name) }
     }
     if (!compact) {
         ControlButton(if (actions.keyboard) Icons.Outlined.KeyboardHide else Icons.Outlined.Keyboard,
-                      if (actions.keyboard) "收起" else "键盘", compact, selected = actions.keyboard, onClick = actions::toggleKeyboard)
+                      if (actions.keyboard) stringResource(R.string.hide) else stringResource(R.string.keyboard), compact, selected = actions.keyboard, onClick = actions::toggleKeyboard)
         var clipboard by remember { mutableStateOf(false) }
         Box {
-            ControlButton(Icons.Outlined.ContentPaste, "剪贴板", compact) { clipboard = true }
+            ControlButton(Icons.Outlined.ContentPaste, stringResource(R.string.clipboard), compact) { clipboard = true }
             DropdownMenu(expanded = clipboard, onDismissRequest = { clipboard = false }) {
                 ClipboardItems(connection, actions) { clipboard = false }
             }
         }
         if (actions.canPlaySound) {
             ControlButton(if (actions.soundPlaying) Icons.AutoMirrored.Outlined.VolumeUp else Icons.AutoMirrored.Outlined.VolumeOff,
-                          if (actions.soundPlaying) "静音" else "声音", compact, selected = actions.soundPlaying, onClick = connection::toggleAudio)
+                          if (actions.soundPlaying) stringResource(R.string.mute) else stringResource(R.string.sound), compact, selected = actions.soundPlaying, onClick = connection::toggleAudio)
         }
     } else {
         // Always reachable when the landscape keyboard shortens the rail.
         ControlButton(if (actions.keyboard) Icons.Outlined.KeyboardHide else Icons.Outlined.Keyboard,
-                      if (actions.keyboard) "收起键盘" else "显示键盘", compact, selected = actions.keyboard, onClick = actions::toggleKeyboard)
+                      if (actions.keyboard) stringResource(R.string.hide_keyboard) else stringResource(R.string.show_keyboard), compact, selected = actions.keyboard, onClick = actions::toggleKeyboard)
     }
     var more by remember { mutableStateOf(false) }
     Box {
-        ControlButton(Icons.Outlined.MoreHoriz, "更多", compact) { more = true }
+        ControlButton(Icons.Outlined.MoreHoriz, stringResource(R.string.more), compact) { more = true }
         DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
             val done = { more = false }
             if (compact || actions.showsSeveral) {
-                MenuItem("保存设备截图", Icons.Outlined.CameraAlt) { done(); actions.screenshot() }
+                MenuItem(stringResource(R.string.save_device_screenshot), Icons.Outlined.CameraAlt) { done(); actions.screenshot() }
             }
             RecordingItem(connection, actions, done)
             if (compact && actions.canPlaySound) {
-                MenuItem(if (actions.soundPlaying) "关闭声音" else "播放设备声音",
+                MenuItem(if (actions.soundPlaying) stringResource(R.string.turn_off_sound) else stringResource(R.string.play_device_sound),
                          if (actions.soundPlaying) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp) {
                     done(); connection.toggleAudio()
                 }
@@ -744,7 +748,7 @@ private fun Controls(connection: MacConnection, actions: ScreenActions, compact:
             MoreItems(connection, actions, done)
             if (!actions.showsSeveral) {
                 HorizontalDivider()
-                MenuItem("关闭设备画面", Icons.Outlined.Close) { done(); actions.close() }
+                MenuItem(stringResource(R.string.close_device_screen), Icons.Outlined.Close) { done(); actions.close() }
             }
         }
     }
@@ -753,9 +757,9 @@ private fun Controls(connection: MacConnection, actions: ScreenActions, compact:
 @Composable
 private fun RecordingItem(connection: MacConnection, actions: ScreenActions, done: () -> Unit) {
     if (connection.isRecording) {
-        MenuItem("停止录屏", Icons.Outlined.Stop) { done(); connection.stopRecording() }
+        MenuItem(stringResource(R.string.stop_recording), Icons.Outlined.Stop) { done(); connection.stopRecording() }
     } else {
-        MenuItem(if (actions.showsSeveral) "录制全部设备（同框）" else "录制屏幕", Icons.Outlined.FiberManualRecord) {
+        MenuItem(if (actions.showsSeveral) stringResource(R.string.record_all_devices) else stringResource(R.string.record_screen), Icons.Outlined.FiberManualRecord) {
             done(); connection.startRecording()
         }
     }
@@ -764,18 +768,18 @@ private fun RecordingItem(connection: MacConnection, actions: ScreenActions, don
 /** Text between this phone and the device: paste into its focused field, or copy what it copied. */
 @Composable
 private fun ClipboardItems(connection: MacConnection, actions: ScreenActions, done: () -> Unit) {
-    MenuItem("粘贴到设备", Icons.Outlined.ContentPaste) {
+    MenuItem(stringResource(R.string.paste_to_device), Icons.Outlined.ContentPaste) {
         done()
         actions.setKeyboard(false)
         connection.pasteToDevice()
     }
-    MenuItem("从设备复制", Icons.Outlined.ContentCopy) { done(); connection.copyFromDevice() }
+    MenuItem(stringResource(R.string.copy_from_device), Icons.Outlined.ContentCopy) { done(); connection.copyFromDevice() }
 }
 
 @Composable
 private fun RotateItems(connection: MacConnection, done: () -> Unit) {
-    MenuItem("向左旋转", Icons.AutoMirrored.Outlined.RotateLeft) { done(); connection.send(ClientMessage.Rotate(RemoteRotation.LEFT)) }
-    MenuItem("向右旋转", Icons.AutoMirrored.Outlined.RotateRight) { done(); connection.send(ClientMessage.Rotate(RemoteRotation.RIGHT)) }
+    MenuItem(stringResource(R.string.rotate_left), Icons.AutoMirrored.Outlined.RotateLeft) { done(); connection.send(ClientMessage.Rotate(RemoteRotation.LEFT)) }
+    MenuItem(stringResource(R.string.rotate_right), Icons.AutoMirrored.Outlined.RotateRight) { done(); connection.send(ClientMessage.Rotate(RemoteRotation.RIGHT)) }
 }
 
 /** Volume, lock, the devices shown at once and the streaming figures, which the button row has no room for. */
@@ -784,33 +788,34 @@ private fun MoreItems(connection: MacConnection, actions: ScreenActions, done: (
     val screen = actions.screen
     if (actions.canAdd || actions.showsSeveral) {
         HorizontalDivider()
-        if (actions.canAdd) MenuItem("添加设备…", Icons.Outlined.LibraryAdd) { done(); actions.addDevices() }
+        if (actions.canAdd) MenuItem(stringResource(R.string.add_devices_menu), Icons.Outlined.LibraryAdd) { done(); actions.addDevices() }
         if (actions.showsSeveral && screen != null) {
-            MenuItem("关闭“${screen.name}”的画面", Icons.Outlined.Close) { done(); connection.stopShowing(screen.deviceID) }
-            MenuItem("关闭全部设备画面", Icons.Outlined.ViewAgenda) { done(); actions.closeAll() }
+            MenuItem(stringResource(R.string.close_named, screen.name), Icons.Outlined.Close) { done(); connection.stopShowing(screen.deviceID) }
+            MenuItem(stringResource(R.string.close_all_device_screens), Icons.Outlined.ViewAgenda) { done(); actions.closeAll() }
         }
     }
     val hardware = hardwareButtons.filter { it.name in actions.buttons }
     if (hardware.isNotEmpty()) {
         HorizontalDivider()
-        for (button in hardware) MenuItem(button.title, button.icon) { done(); actions.press(button.name) }
+        for (button in hardware) MenuItem(stringResource(button.title), button.icon) { done(); actions.press(button.name) }
     }
     HorizontalDivider()
     DropdownMenuItem(
-        text = { Text("显示传输统计") },
+        text = { Text(stringResource(R.string.show_streaming_statistics)) },
         leadingIcon = { Icon(Icons.Outlined.BarChart, null) },
         trailingIcon = { if (connection.showsStatistics) Icon(Icons.Outlined.Check, null) },
         onClick = { done(); connection.showsStatistics = !connection.showsStatistics },
     )
 }
 
+/** Narrow enough for the seven of an Android device's row on a 360 dp phone, English titles included. */
 @Composable
 private fun ControlButton(icon: ImageVector, title: String, compact: Boolean, selected: Boolean = false, onClick: () -> Unit) {
     val tint = if (selected) PhoneUseColors.ink else Color.White
     Column(
-        Modifier.widthIn(min = if (compact) 44.dp else 52.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(18.dp))
+        Modifier.widthIn(min = 44.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(18.dp))
             .background(if (selected) PhoneUseColors.mint else Color.Transparent)
-            .clickable(onClickLabel = title, onClick = onClick).padding(horizontal = 6.dp, vertical = 4.dp)
+            .clickable(onClickLabel = title, onClick = onClick).padding(horizontal = 2.dp, vertical = 4.dp)
             .semantics { contentDescription = title },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -857,7 +862,7 @@ private fun MenuPanel(connection: MacConnection, actions: ScreenActions, columns
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Column {
-            Text(actions.screen?.name ?: "设备画面", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1,
+            Text(actions.screen?.name ?: stringResource(R.string.device_screen), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1,
                  overflow = TextOverflow.Ellipsis)
             Text(connection.hostName, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1)
         }
@@ -875,11 +880,11 @@ private fun MenuPanel(connection: MacConnection, actions: ScreenActions, columns
 @Composable
 private fun WorkspaceActions(connection: MacConnection, actions: ScreenActions) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        BallAction("小窗", Icons.Outlined.KeyboardArrowDown, "缩小为小窗", Modifier.weight(1f), onClick = actions::minimize)
+        BallAction(stringResource(R.string.minimize), Icons.Outlined.KeyboardArrowDown, stringResource(R.string.minimize_to_floating_window), Modifier.weight(1f), onClick = actions::minimize)
         if (actions.showsSeveral) {
             var open by remember { mutableStateOf(false) }
             Box(Modifier.weight(1f)) {
-                BallAction("布局", connection.layoutChoice.icon, "布局：${connection.layoutChoice.title}", Modifier.fillMaxWidth()) { open = true }
+                BallAction(stringResource(R.string.layout), connection.layoutChoice.icon, stringResource(R.string.layout_named, stringResource(connection.layoutChoice.title)), Modifier.fillMaxWidth()) { open = true }
                 DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                     LayoutChoiceItems(connection.layoutChoice) {
                         open = false
@@ -888,7 +893,7 @@ private fun WorkspaceActions(connection: MacConnection, actions: ScreenActions) 
                 }
             }
         }
-        if (actions.canAdd) BallAction("添加", Icons.Outlined.Add, "添加设备", Modifier.weight(1f), onClick = actions.addDevices)
+        if (actions.canAdd) BallAction(stringResource(R.string.add), Icons.Outlined.Add, stringResource(R.string.add_devices), Modifier.weight(1f), onClick = actions.addDevices)
     }
 }
 
@@ -915,35 +920,35 @@ private fun BallAction(title: String, icon: ImageVector, label: String, modifier
 private fun MenuTiles(connection: MacConnection, actions: ScreenActions) {
     val closing = { action: () -> Unit -> { actions.closeMenu(); action() } }
     for (button in navigationButtons) {
-        if (button.name in actions.buttons) MenuTile(button.title, button.icon, onClick = closing { actions.press(button.name) })
+        if (button.name in actions.buttons) MenuTile(stringResource(button.title), button.icon, onClick = closing { actions.press(button.name) })
     }
-    MenuTile("键盘", Icons.Outlined.Keyboard, label = "显示键盘", onClick = closing {
+    MenuTile(stringResource(R.string.keyboard), Icons.Outlined.Keyboard, label = stringResource(R.string.show_keyboard), onClick = closing {
         val capabilities = actions.capabilities
-        if (capabilities != null && !capabilities.keyboard) connection.notify(capabilities.keyboardUnavailableReason ?: "这台设备不支持键盘输入")
+        if (capabilities != null && !capabilities.keyboard) connection.notify(capabilities.keyboardUnavailableReason ?: string(R.string.keyboard_unsupported))
         else actions.setKeyboard(true)
     })
     var clipboard by remember { mutableStateOf(false) }
     Box {
-        MenuTile("剪贴板", Icons.Outlined.ContentPaste) { clipboard = true }
+        MenuTile(stringResource(R.string.clipboard), Icons.Outlined.ContentPaste) { clipboard = true }
         DropdownMenu(expanded = clipboard, onDismissRequest = { clipboard = false }) {
             ClipboardItems(connection, actions) { clipboard = false; actions.closeMenu() }
         }
     }
     if (actions.canPlaySound) {
-        MenuTile(if (actions.soundPlaying) "静音" else "声音",
+        MenuTile(if (actions.soundPlaying) stringResource(R.string.mute) else stringResource(R.string.sound),
                  if (actions.soundPlaying) Icons.AutoMirrored.Outlined.VolumeUp else Icons.AutoMirrored.Outlined.VolumeOff,
-                 label = if (actions.soundPlaying) "关闭设备声音" else "播放设备声音", selected = actions.soundPlaying,
+                 label = if (actions.soundPlaying) stringResource(R.string.turn_off_device_sound) else stringResource(R.string.play_device_sound), selected = actions.soundPlaying,
                  onClick = closing(connection::toggleAudio))
     }
-    MenuTile("截图", Icons.Outlined.CameraAlt, label = "保存设备截图", onClick = closing(actions::screenshot))
+    MenuTile(stringResource(R.string.screenshot), Icons.Outlined.CameraAlt, label = stringResource(R.string.save_device_screenshot), onClick = closing(actions::screenshot))
     if (connection.isRecording) {
-        MenuTile("停止录屏", Icons.Outlined.Stop, tint = Color(0xFFE5484D), onClick = closing(connection::stopRecording))
+        MenuTile(stringResource(R.string.stop_recording_tile), Icons.Outlined.Stop, label = stringResource(R.string.stop_recording), tint = Color(0xFFE5484D), onClick = closing(connection::stopRecording))
     } else {
-        MenuTile(if (actions.showsSeveral) "同框录制" else "录屏", Icons.Outlined.FiberManualRecord,
-                 label = if (actions.showsSeveral) "录制全部设备（同框）" else "录制屏幕", onClick = closing(connection::startRecording))
+        MenuTile(if (actions.showsSeveral) stringResource(R.string.record_all) else stringResource(R.string.record), Icons.Outlined.FiberManualRecord,
+                 label = if (actions.showsSeveral) stringResource(R.string.record_all_devices) else stringResource(R.string.record_screen), onClick = closing(connection::startRecording))
     }
     if (actions.showsPictureInPicture) {
-        MenuTile("画中画", Icons.Outlined.PictureInPictureAlt, label = "在其他 App 上方显示设备画面", onClick = closing {
+        MenuTile(stringResource(R.string.picture_in_picture_tile), Icons.Outlined.PictureInPictureAlt, label = stringResource(R.string.picture_in_picture_hint), onClick = closing {
             actions.setKeyboard(false)
             actions.pictureInPicture.enter()
         })
@@ -951,7 +956,7 @@ private fun MenuTiles(connection: MacConnection, actions: ScreenActions) {
     if (actions.capabilities?.canRotate == true) {
         var rotate by remember { mutableStateOf(false) }
         Box {
-            MenuTile("旋转", Icons.Outlined.ScreenRotation) { rotate = true }
+            MenuTile(stringResource(R.string.rotate), Icons.Outlined.ScreenRotation) { rotate = true }
             DropdownMenu(expanded = rotate, onDismissRequest = { rotate = false }) {
                 RotateItems(connection) { rotate = false; actions.closeMenu() }
             }
@@ -959,16 +964,16 @@ private fun MenuTiles(connection: MacConnection, actions: ScreenActions) {
     }
     var more by remember { mutableStateOf(false) }
     Box {
-        MenuTile("更多", Icons.Outlined.MoreHoriz, label = "更多设备操作") { more = true }
+        MenuTile(stringResource(R.string.more), Icons.Outlined.MoreHoriz, label = stringResource(R.string.more_device_actions)) { more = true }
         DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
             val done = { more = false; actions.closeMenu() }
             MoreItems(connection, actions, done)
             HorizontalDivider()
             // Closing loses nothing and the device can be reopened, so it is not destructive.
-            MenuItem("关闭设备画面", Icons.Outlined.Close) { done(); actions.close() }
+            MenuItem(stringResource(R.string.close_device_screen), Icons.Outlined.Close) { done(); actions.close() }
         }
     }
-    MenuTile("退出全屏", Icons.Outlined.FullscreenExit, label = "回到顶部和底部都有按钮的布局") { actions.setFullScreen(false) }
+    MenuTile(stringResource(R.string.exit_full_screen_tile), Icons.Outlined.FullscreenExit, label = stringResource(R.string.exit_full_screen_hint)) { actions.setFullScreen(false) }
 }
 
 @Composable

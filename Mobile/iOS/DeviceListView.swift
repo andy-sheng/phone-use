@@ -49,38 +49,38 @@ struct DeviceListView: View {
             }
         }
         .mobileListStyle()
-        .navigationTitle("设备")
+        .navigationTitle(L("Devices"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(selecting)
         .toolbar {
             if selecting {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(allSelected ? "取消全选" : "全选") {
+                    Button(allSelected ? L("Deselect All") : L("Select All")) {
                         selection = allSelected ? [] : selection + readyIDs.filter { !selection.contains($0) }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("取消") { setSelecting(false) }
+                    Button(L("Cancel")) { setSelecting(false) }
                 }
             } else if canSelectSeveral {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("选择") { setSelecting(true) }
-                        .accessibilityHint("选择多台设备同时显示")
+                    Button(L("Select")) { setSelecting(true) }
+                        .accessibilityHint(L("Choose several devices to show together"))
                 }
             }
             if !selecting, connection.layout == .windows, connection.showsSeveral {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Section("在舞台中一起显示") {
+                        Section(L("Show Together on Stage")) {
                             ForEach([RemoteLayoutChoice.primary, .grid]) { choice in
                                 Button(choice.title, systemImage: choice.symbol) { connection.setLayout(choice) }
                             }
                         }
                     } label: {
-                        Label("舞台", systemImage: connection.stageStyle == .primary ? RemoteLayoutChoice.primary.symbol
+                        Label(L("Stage"), systemImage: connection.stageStyle == .primary ? RemoteLayoutChoice.primary.symbol
                                                                                       : RemoteLayoutChoice.grid.symbol)
                     }
-                    .accessibilityHint("把小窗中的设备放在一起显示")
+                    .accessibilityHint(L("Shows the devices in the floating window together"))
                 }
             }
             if !selecting, connection.state == .connected, connection.devices.contains(where: \.isVirtual) {
@@ -88,9 +88,9 @@ struct DeviceListView: View {
                     Button {
                         showingSimulators = true
                     } label: {
-                        Label("模拟器", systemImage: "play.rectangle.on.rectangle")
+                        Label(L("Simulators"), systemImage: "play.rectangle.on.rectangle")
                     }
-                    .accessibilityHint("启动或打开 Mac 上的模拟器")
+                    .accessibilityHint(L("Starts or opens simulators on the Mac"))
                 }
             }
         }
@@ -196,9 +196,9 @@ struct DeviceListView: View {
     private var selectionBar: some View {
         let chosen = chosen
         let added = chosen.filter { id in !connection.screens.contains { $0.deviceID == id } }.count
-        let title = chosen.isEmpty ? "选择要显示的设备"
-            : !connection.isShowing ? "打开 \(chosen.count) 台设备"
-            : added > 0 ? "加入舞台（新增 \(added) 台）" : "显示舞台"
+        let title = chosen.isEmpty ? L("Choose Devices to Show")
+            : !connection.isShowing ? L("Open \(chosen.count) Devices")
+            : added > 0 ? L("Add to Stage (\(added) New)") : L("Show Stage")
         return HStack(spacing: 10) {
             Button {
                 if chosen.count == 1 && !connection.isShowing, let device = connection.devices.first(where: { $0.id == chosen[0] }) {
@@ -220,7 +220,7 @@ struct DeviceListView: View {
                     openInWindow(chosen)
                     setSelecting(false)
                 } label: {
-                    Label("在新窗口中打开", systemImage: "macwindow.badge.plus")
+                    Label(L("Open in New Window"), systemImage: "macwindow.badge.plus")
                         .labelStyle(.iconOnly)
                         .frame(minWidth: 30, minHeight: 30)
                 }
@@ -261,14 +261,14 @@ struct DeviceListView: View {
                     switch connection.state {
                     case .connecting:
                         ProgressView().controlSize(.small).tint(.white).accessibilityHidden(true)
-                        Text("正在连接…")
+                        Text(L("Connecting…"))
                     case .connected:
                         Image(systemName: connection.overUSB ? "cable.connector" : "network")
                             .accessibilityHidden(true)
-                        Text(connection.overUSB ? "已通过 USB 连接" : "已通过网络连接")
+                        Text(connection.overUSB ? L("Connected over USB") : L("Connected over the network"))
                     case .failed:
                         Image(systemName: "exclamationmark.circle").accessibilityHidden(true)
-                        Text("连接失败")
+                        Text(L("Connection failed"))
                     }
                 }
                 .font(.subheadline.weight(.medium))
@@ -312,7 +312,7 @@ struct DeviceListView: View {
                         .background(MobileTheme.mint, in: Circle())
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("继续操控")
+                        Text(L("Continue Controlling"))
                             .font(.subheadline)
                             .foregroundStyle(Color(.secondaryLabel))
                         Text(device.name)
@@ -325,7 +325,7 @@ struct DeviceListView: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("继续操控 \(device.name)")
+            .accessibilityLabel(L("Continue controlling \(device.name)"))
         }
     }
 
@@ -339,8 +339,8 @@ struct DeviceListView: View {
             .foregroundStyle(MobileTheme.accent)
             .padding(.bottom, 8)
             .accessibilityHidden(true)
-            Text("还没有设备").font(.title3.bold())
-            Text("将手机或平板连接到 Mac，或在 Mac 上启动模拟器。设备会自动出现在这里。")
+            Text(L("No Devices Yet")).font(.title3.bold())
+            Text(L("Connect a phone or tablet to the Mac, or start a simulator on it. Devices appear here automatically."))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: 330)
@@ -357,13 +357,13 @@ struct DeviceListView: View {
                 .textSelection(.enabled)
                 .padding(.vertical, 4)
             Button(action: connection.connect) {
-                Label("重新连接", systemImage: "arrow.clockwise")
+                Label(L("Reconnect"), systemImage: "arrow.clockwise")
             }
             Button(action: repair) {
-                Label("重新配对", systemImage: "link")
+                Label(L("Pair Again"), systemImage: "link")
             }
         } footer: {
-            Text("请确认 Mac 已开启远程访问。如果 Mac 移除了这台设备，请重新配对。")
+            Text(L("Check that the Mac has remote access turned on. If the Mac removed this device, pair again."))
         }
     }
 
@@ -385,22 +385,22 @@ struct DeviceListView: View {
                         let shown = connection.screens.contains { $0.deviceID == device.id }
                         Button { open(device) } label: { DeviceRow(device: device, shown: shown) }
                             .buttonStyle(.plain)
-                            .accessibilityHint(shown ? "放大小窗中的设备画面" : "打开远程画面")
+                            .accessibilityHint(shown ? L("Enlarges the screen in the floating window") : L("Opens the remote screen"))
                             .contextMenu {
-                                Button(shown ? "放大" : "打开", systemImage: "play.rectangle") { open(device) }
+                                Button(shown ? L("Enlarge") : L("Open"), systemImage: "play.rectangle") { open(device) }
                                 if !shown && connection.isShowing && connection.canShowSeveral {
-                                    Button("加入小窗", systemImage: "rectangle.stack.badge.plus") {
+                                    Button(L("Add to Floating Window"), systemImage: "rectangle.stack.badge.plus") {
                                         connection.addToWindows(device)
                                     }
                                 }
                                 if shown {
-                                    Button("关闭画面", systemImage: "xmark.rectangle") { connection.stopShowing(device.id) }
+                                    Button(L("Close Screen"), systemImage: "xmark.rectangle") { connection.stopShowing(device.id) }
                                 }
                                 if supportsMultipleWindows {
-                                    Button("在新窗口中打开", systemImage: "macwindow.badge.plus") { openInWindow([device.id]) }
+                                    Button(L("Open in New Window"), systemImage: "macwindow.badge.plus") { openInWindow([device.id]) }
                                 }
                                 if canSelectSeveral {
-                                    Button("选择多台设备…", systemImage: "checkmark.circle") {
+                                    Button(L("Select Several Devices…"), systemImage: "checkmark.circle") {
                                         setSelecting(true)
                                         selection = [device.id]
                                     }
@@ -409,7 +409,7 @@ struct DeviceListView: View {
                     }
                 }
             } header: {
-                Text(selecting ? "选择要同时显示的设备" : "可控制的设备（\(ready.count)）")
+                Text(selecting ? L("Choose devices to show together") : L("Ready to Control (\(ready.count))"))
             }
         }
         if !startable.isEmpty && !selecting {
@@ -418,9 +418,9 @@ struct DeviceListView: View {
                     HStack(spacing: 12) {
                         HardwareIcon(symbol: "play.rectangle.on.rectangle")
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("启动模拟器").font(.headline).foregroundStyle(Color(.label))
-                            Text(connection.starting.isEmpty ? "Mac 上有 \(startable.count) 台模拟器未运行"
-                                                             : "正在启动 \(connection.starting.count) 台模拟器…")
+                            Text(L("Start a Simulator")).font(.headline).foregroundStyle(Color(.label))
+                            Text(connection.starting.isEmpty ? L("\(startable.count) simulators on the Mac are not running")
+                                                             : L("Starting \(connection.starting.count) simulators…"))
                                 .font(.subheadline)
                                 .foregroundStyle(Color(.secondaryLabel))
                         }
@@ -434,7 +434,7 @@ struct DeviceListView: View {
             }
         }
         if !others.isEmpty && !selecting {
-            Section("未就绪（\(others.count)）") {
+            Section(L("Not Ready (\(others.count))")) {
                 ForEach(others) { device in
                     if let error = device.error, !error.isEmpty {
                         DisclosureGroup {
@@ -463,13 +463,13 @@ private struct PendingDeviceList: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 ProgressView().accessibilityHidden(true)
-                Text("正在读取设备…")
+                Text(L("Reading devices…"))
             }
             if delayed {
-                Text("Mac 还没有返回设备列表。请检查 Mac 上的 PhoneUse 是否能看到设备。")
+                Text(L("The Mac has not sent its device list yet. Check that PhoneUse on the Mac can see the devices."))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Button("重新连接", action: retry)
+                Button(L("Reconnect"), action: retry)
                     .buttonStyle(.bordered)
                     .controlSize(.large)
             }
@@ -529,7 +529,7 @@ private struct DeviceRow: View {
                     .frame(width: 30, height: 30)
                     .accessibilityHidden(true)
             } else if shown {
-                Text("小窗中")
+                Text(L("In Floating Window"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(MobileTheme.accent)
                     .padding(.horizontal, 9)
@@ -550,23 +550,23 @@ private struct DeviceRow: View {
         let system = device.platform == .android ? "Android" : (isIPad ? "iPadOS" : "iOS")
         let version = device.osVersion ?? ""
         let systemVersion = version.isEmpty ? system : "\(system) \(version)"
-        let parts = [systemVersion, connectionName, ThisDevice.isThis(device) ? "此 \(ThisDevice.name)" : "", screenSummary]
+        let parts = [systemVersion, connectionName, ThisDevice.isThis(device) ? L("This \(ThisDevice.name)") : "", screenSummary]
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// The device's own screen, as the Mac reads it while this client is connected.
     private var screenSummary: String {
         guard device.isReady else { return "" }
-        if device.screenOff == true { return "屏幕已关闭" }
-        return device.locked == true ? "已锁定" : ""
+        if device.screenOff == true { return L("Screen off") }
+        return device.locked == true ? L("Locked") : ""
     }
 
     private var connectionName: String {
         switch device.connection {
         case "usb": "USB"
         case "network": "Wi-Fi"
-        case "simulator", "emulator": "模拟器"
-        case "snapshot": "已休眠的模拟器"
+        case "simulator", "emulator": L("Simulator")
+        case "snapshot": L("Hibernated simulator")
         default: device.connection
         }
     }
@@ -574,23 +574,23 @@ private struct DeviceRow: View {
     private var guidance: String {
         switch device.state {
         case "probing":
-            (device.error ?? "").isEmpty ? "正在识别设备…" : "识别设备时遇到问题，请查看详情。"
+            (device.error ?? "").isEmpty ? L("Identifying the device…") : L("The device could not be identified. See the details.")
         case "untrusted", "unauthorized":
-            device.platform == .android ? "解锁设备并允许 USB 调试。" : "解锁设备，在“信任此电脑”提示中轻点“信任”。"
+            device.platform == .android ? L("Unlock the device and allow USB debugging.") : L("Unlock the device and tap Trust when it asks whether to trust this computer.")
         case "developerModeOff":
-            "在设备的“设置 › 隐私与安全性”中开启开发者模式。"
+            L("On the device, turn on Developer Mode in Settings › Privacy & Security.")
         case "developerImageMissing":
-            "请在 Mac 上检查开发者磁盘映像的安装进度。"
+            L("Check on the Mac how installing the developer disk image is going.")
         case "wirelessPairingExpired":
-            "无线配对已过期，用 USB 数据线连接一次即可恢复。"
+            L("Wi-Fi pairing has expired. Connect once with a USB cable to renew it.")
         case "offline" where device.platform == .android:
-            "设备离线，请重新连接并检查 USB 调试。"
+            L("The device is offline. Reconnect it and check USB debugging.")
         case "disconnected" where device.connection == "simulator" || device.connection == "emulator":
-            "请在 Mac 上启动模拟器。"
+            L("Start the simulator on the Mac.")
         case "offline", "disconnected":
-            "设备已断开，请重新连接到 Mac。"
+            L("The device is disconnected. Reconnect it to the Mac.")
         default:
-            "请在 Mac 上检查设备状态。"
+            L("Check the device's status on the Mac.")
         }
     }
 }

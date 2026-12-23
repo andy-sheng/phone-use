@@ -241,7 +241,7 @@ final class RemoteGatewayTests: XCTestCase {
             XCTFail("expected pong")
         }
         XCTAssertEqual(screen.presses, [.home])
-        XCTAssertTrue(received.messages.contains(.notice("不支持的按键：siri")))
+        XCTAssertTrue(received.messages.contains(.notice("Unsupported button: siri")))
         XCTAssertEqual(screen.keystrokes, [DeviceKeystroke(character: "h"), DeviceKeystroke(character: "i"),
                                            DeviceKeystroke(.enter)].compactMap { $0 })
         XCTAssertEqual(screen.typed, ["你好"])
@@ -312,7 +312,7 @@ final class RemoteGatewayTests: XCTestCase {
         backend.started = ([android, shutDown, unplugged], "simulator:A")
         try await session.send(.start(deviceID: "simulator:A"))
         try await waitUntil("timeout") {
-            received.messages.contains { if case .startFailed("simulator:A", let reason) = $0 { reason.contains("尚未识别") } else { false } }
+            received.messages.contains { if case .startFailed("simulator:A", let reason) = $0 { reason.contains("has not recognized it yet") } else { false } }
         }
         XCTAssertEqual(backend.starts, ["simulator:A", "snapshot:S", "simulator:A", "simulator:A"])
     }
@@ -573,7 +573,7 @@ final class RemoteGatewayTests: XCTestCase {
 
         try await session.send(.focus(deviceID: "b"))
         try await session.send(.wake)
-        try await waitUntil("refused") { received.messages.contains(.notice("这台设备不能远程唤醒屏幕")) }
+        try await waitUntil("refused") { received.messages.contains(.notice("This device's screen cannot be woken remotely")) }
         XCTAssertEqual(backend.screens.first { $0.device.id == "b" }?.wakes, 0)
     }
 
@@ -652,7 +652,7 @@ final class RemoteGatewayTests: XCTestCase {
         try await waitUntil("listening again") { screen.soundListeners == 2 }
         screen.sound?.finish(throwing: DeviceHubError.daemon(code: "androidAudioUnsupported", message: "Android 10"))
         try await waitUntil("failure") {
-            received.messages.contains(.audio(deviceID: "a", playing: false, reason: "转发声音需要 Android 11 或更高版本"))
+            received.messages.contains(.audio(deviceID: "a", playing: false, reason: "Forwarding sound requires Android 11 or later"))
         }
 
         // Closing the device stops its sound.

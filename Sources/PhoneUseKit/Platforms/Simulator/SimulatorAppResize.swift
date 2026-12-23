@@ -37,8 +37,7 @@ final class SimulatorAppResize: @unchecked Sendable {
     /// The device ends a session it cannot keep: the app does not support resizing, or quit.
     /// After SpringBoard restarts, iOS 27.0 simulators end every session until they reboot.
     static let endedByDevice = DeviceHubError.serviceFailed(
-        "The simulator ended app resizing. Bring an app that supports resizing to the front; "
-        + "if the simulator's home screen restarted, reboot the simulator first")
+        L("The simulator ended app resizing. Bring an app that supports resizing to the front; if the simulator's home screen restarted, reboot the simulator first"))
 
     /// Starts a session and returns once the device reports it. `ended` runs if the session
     /// later ends without `stop`.
@@ -102,18 +101,18 @@ final class SimulatorAppResize: @unchecked Sendable {
                 }
                 // The session started, but the device ended it before it could be used.
                 if (document?["info"] as? [String: Any])?["outcome"] as? String == "success" { throw Self.endedByDevice }
-                throw DeviceHubError.serviceFailed("Xcode could not start resizing the app")
+                throw DeviceHubError.serviceFailed(L("Xcode could not start resizing the app"))
             }
             if (try? await DeviceCtl.run(["device", "info", "appResize", "--device", identifier], timeout: 5)) != nil {
                 return
             }
             try await Task.sleep(for: .milliseconds(200))
         }
-        throw DeviceHubError.timeout("waiting for the app to move to the resizable display")
+        throw DeviceHubError.timeout(L("waiting for the app to move to the resizable display"))
     }
 
     func resize(to size: DeviceScreenSize) async throws {
-        guard !hasExited else { throw DeviceHubError.deviceNotReady("The resizable app session has ended") }
+        guard !hasExited else { throw DeviceHubError.deviceNotReady(L("The resizable app session has ended")) }
         _ = try await DeviceCtl.run(Self.arguments("set", device: identifier, size: size), timeout: 10)
     }
 

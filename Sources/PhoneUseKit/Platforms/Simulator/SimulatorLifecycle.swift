@@ -50,13 +50,13 @@ public enum SimulatorLifecycle {
         let developer = try developerDirectory()
         let options = try await creationOptions(developer: developer)
         guard let model = options.first(where: { $0.id == runtime })?.supportedDeviceTypes.first(where: { $0.id == deviceType }) else {
-            throw DeviceHubError.serviceFailed("The selected simulator model and runtime are unavailable or incompatible.")
+            throw DeviceHubError.serviceFailed(L("The selected simulator model and runtime are unavailable or incompatible."))
         }
         let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let output = try await SimulatorTools.simctl(["create", trimmed.isEmpty ? model.name : trimmed, deviceType, runtime],
                                                     developerDirectory: developer)
         guard let uuid = UUID(uuidString: output) else {
-            throw DeviceHubError.serviceFailed("Xcode did not return the created simulator’s identifier. Check the device list.")
+            throw DeviceHubError.serviceFailed(L("Xcode did not return the created simulator’s identifier. Check the device list."))
         }
         return "simulator:\(uuid.uuidString)"
     }
@@ -87,7 +87,7 @@ public enum SimulatorLifecycle {
     public static func rename(_ device: DeviceSummary, to name: String) async throws {
         let (id, developer) = try target(device)
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { throw DeviceHubError.serviceFailed("Enter a simulator name.") }
+        guard !name.isEmpty else { throw DeviceHubError.serviceFailed(L("Enter a simulator name.")) }
         try await SimulatorTools.simctl(["rename", id, name], developerDirectory: developer)
     }
 
@@ -108,7 +108,7 @@ public enum SimulatorLifecycle {
     public static func directory(for device: DeviceSummary) async throws -> URL {
         let (id, developer) = try target(device)
         let entry = try await inventoryEntry(id: id, developer: developer)
-        guard entry.dataPath.hasPrefix("/") else { throw DeviceHubError.serviceFailed("Simulator data path is unavailable.") }
+        guard entry.dataPath.hasPrefix("/") else { throw DeviceHubError.serviceFailed(L("Simulator data path is unavailable.")) }
         return URL(fileURLWithPath: entry.dataPath, isDirectory: true).deletingLastPathComponent()
     }
 
@@ -119,14 +119,14 @@ public enum SimulatorLifecycle {
 
     static func target(_ device: DeviceSummary) throws -> (String, String) {
         guard device.isSimulator, UUID(uuidString: device.deviceIdentifier) != nil else {
-            throw DeviceHubError.capabilityUnavailable("Managing this device as an iOS simulator")
+            throw DeviceHubError.capabilityUnavailable(L("Managing this device as an iOS simulator"))
         }
         return (device.deviceIdentifier, try developerDirectory())
     }
 
     public static func developerDirectory() throws -> String {
         guard let developer = SimulatorTools.developerDirectory() else {
-            throw DeviceHubError.serviceFailed("Xcode is required to manage a simulator")
+            throw DeviceHubError.serviceFailed(L("Xcode is required to manage a simulator"))
         }
         return developer
     }

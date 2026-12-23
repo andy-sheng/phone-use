@@ -121,7 +121,7 @@ struct PhoneUseMacApp: App {
             DiagnosticCommands()
             MCPSetupCommands()
             CommandGroup(after: .appInfo) {
-                Button("检查更新…", action: updater.checkForUpdates)
+                Button(L("Check for Updates…"), action: updater.checkForUpdates)
                     .disabled(!updater.canCheckForUpdates)
             }
         }
@@ -146,13 +146,13 @@ struct PhoneUseSettings: View {
     var body: some View {
         TabView(selection: $tab) {
             MCPSettingsView()
-                .tabItem { Label("AI 助手", systemImage: "sparkles") }
+                .tabItem { Label(L("AI Assistants"), systemImage: "sparkles") }
                 .tag(Tab.assistant)
             SimulatorSnapshotSettingsView()
-                .tabItem { Label("模拟器快照", systemImage: "moon.zzz") }
+                .tabItem { Label(L("Simulator Snapshots"), systemImage: "moon.zzz") }
                 .tag(Tab.snapshots)
             RemoteAccessSettingsView(host: remote)
-                .tabItem { Label("iPhone 与 iPad", systemImage: "iphone.radiowaves.left.and.right") }
+                .tabItem { Label(L("iPhone and iPad"), systemImage: "iphone.radiowaves.left.and.right") }
                 .tag(Tab.remote)
         }
     }

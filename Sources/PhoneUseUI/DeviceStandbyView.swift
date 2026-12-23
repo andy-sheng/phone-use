@@ -58,11 +58,11 @@ struct DeviceStandbyView: View {
             if isConnecting {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text(status ?? (isStarting ? "Starting…" : "Connecting…"))
+                    Text(status ?? (isStarting ? L("Starting…") : L("Connecting…")))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
-                Button("Cancel", action: cancel)
+                Button(L("Cancel"), action: cancel)
                     .glassButton()
                     .accessibilityIdentifier(isStarting ? "simulator.start.cancel" : "device.connection.cancel")
             } else {
@@ -76,9 +76,9 @@ struct DeviceStandbyView: View {
                 }
                 Button(action: connect) {
                     if isStarting {
-                        Text(error == nil ? "Start" : "Retry")
+                        Text(error == nil ? L("Start") : L("Retry"))
                     } else {
-                        Label(error == nil ? "View Screen" : "Retry", systemImage: "rectangle.inset.filled")
+                        Label(error == nil ? L("View Screen") : L("Retry"), systemImage: "rectangle.inset.filled")
                     }
                 }
                 .glassButton(prominent: !isStarting)

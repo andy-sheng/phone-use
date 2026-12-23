@@ -129,7 +129,7 @@ final class RemoteUSBRelay {
                 link.outbox.post(json: message(to: deviceID))
                 while true {
                     guard case .json(let data) = try await link.connection.receive() else {
-                        throw RemoteError.protocolViolation("USB 连接收到二进制数据")
+                        throw RemoteError.protocolViolation(L("binary data on the USB connection"))
                     }
                     if try RemoteCoding.decode(RemoteUSBMessage.self, from: data) == .use { break }
                 }
@@ -144,7 +144,7 @@ final class RemoteUSBRelay {
             try await RemoteSocket.start(local, timeout: .seconds(3))
             guard let localEndpoint = local.currentPath?.localEndpoint, let localPort = RemoteSocket.loopbackPort(localEndpoint) else {
                 local.cancel()
-                throw RemoteError.connectionFailed("无法连接本机监听")
+                throw RemoteError.connectionFailed(L("the local listener could not be reached"))
             }
             tunnelPorts.insert(localPort)
             do {

@@ -129,9 +129,9 @@ struct DeviceSettingsPanel: View {
     var body: some View {
         Group {
             if let device, !device.isReady {
-                ContentUnavailableView("设备尚未就绪", systemImage: device.deviceIcon)
+                ContentUnavailableView(L("Device Not Ready"), systemImage: device.deviceIcon)
             } else if device == nil {
-                ContentUnavailableView("未选择设备", systemImage: "iphone")
+                ContentUnavailableView(L("No Device Selected"), systemImage: "iphone")
             } else {
                 form
             }
@@ -169,12 +169,12 @@ struct DeviceSettingsPanel: View {
                     .id(device.id)
             }
             if model.isLoading && model.appearance == nil {
-                ProgressView("正在读取设备设置…").controlSize(.small)
+                ProgressView(L("Reading device settings…")).controlSize(.small)
             } else if let failure = model.loadError {
-                Section("无法读取设备设置") {
+                Section(L("Cannot Read Device Settings")) {
                     Label(failure, systemImage: "exclamationmark.triangle")
                         .font(.callout).foregroundStyle(.orange)
-                    Button("重试") { reload() }.glassButton()
+                    Button(L("Retry")) { reload() }.glassButton()
                 }
             }
             if let appearance = model.appearance {
@@ -222,30 +222,30 @@ struct DeviceSettingsPanel: View {
     @ViewBuilder
     private func appearanceRows(_ appearance: DeviceSettings.Appearance) -> some View {
         if let style = appearance.style {
-            SettingRow("Appearance", "circle.lefthalf.filled") {
-                Picker("Appearance", selection: Binding(get: { style }, set: { style in
+            SettingRow(L("Appearance"), "circle.lefthalf.filled") {
+                Picker(L("Appearance"), selection: Binding(get: { style }, set: { style in
                     model.apply(.style(style)) { $0.style = style }
                 })) {
-                    Text("Light").tag(DeviceSettings.InterfaceStyle.light)
-                    Text("Dark").tag(DeviceSettings.InterfaceStyle.dark)
+                    Text(L("Light")).tag(DeviceSettings.InterfaceStyle.light)
+                    Text(L("Dark")).tag(DeviceSettings.InterfaceStyle.dark)
                 }
             }
         }
         if appearance.supportedLooksAndFeels.count > 1 {
             let tinted = appearance.lookAndFeel?.localizedCaseInsensitiveContains("tinted") == true
-            SettingRow("Liquid Glass", "rectangle.on.rectangle") {
-                Picker("Liquid Glass", selection: Binding(get: { tinted }, set: { tinted in
+            SettingRow(L("Liquid Glass"), "rectangle.on.rectangle") {
+                Picker(L("Liquid Glass"), selection: Binding(get: { tinted }, set: { tinted in
                     let name = appearance.supportedLooksAndFeels.first {
                         $0.localizedCaseInsensitiveContains(tinted ? "tinted" : "clear")
                     }
                     model.apply(.tintedLiquidGlass(tinted)) { $0.lookAndFeel = name }
                 })) {
-                    Text("Clear").tag(false)
-                    Text("Tinted").tag(true)
+                    Text(L("Clear")).tag(false)
+                    Text(L("Tinted")).tag(true)
                 }
             }
         } else if appearance.liquidGlassOpacity != nil {
-            SettingRow("Liquid Glass", "rectangle.on.rectangle") {
+            SettingRow(L("Liquid Glass"), "rectangle.on.rectangle") {
                 Slider(value: $glassOpacity, in: 0...1) { editing in
                     guard !editing else { return }
                     let value = glassOpacity
@@ -255,15 +255,15 @@ struct DeviceSettingsPanel: View {
             }
         }
         if appearance.supportedColorFilters == [.grayscale] {
-            toggle("Grayscale", "camera.filters", appearance.colorFilter == .grayscale) { on in
+            toggle(L("Grayscale"), "camera.filters", appearance.colorFilter == .grayscale) { on in
                 model.apply(.colorFilter(on ? .grayscale : nil)) { $0.colorFilter = on ? .grayscale : nil }
             }
         } else if !appearance.supportedColorFilters.isEmpty {
-            SettingRow("Color Filter", "camera.filters") {
-                Picker("Color Filter", selection: Binding(get: { appearance.colorFilter }, set: { filter in
+            SettingRow(L("Color Filter"), "camera.filters") {
+                Picker(L("Color Filter"), selection: Binding(get: { appearance.colorFilter }, set: { filter in
                     model.apply(.colorFilter(filter)) { $0.colorFilter = filter }
                 })) {
-                    Text("None").tag(DeviceSettings.ColorFilter?.none)
+                    Text(L("None")).tag(DeviceSettings.ColorFilter?.none)
                     Divider()
                     ForEach(appearance.supportedColorFilters, id: \.self) { filter in
                         Text(Self.title(of: filter)).tag(Optional(filter))
@@ -272,7 +272,7 @@ struct DeviceSettingsPanel: View {
             }
         }
         if appearance.textSize != nil {
-            SettingRow("Text Size", "textformat.size") {
+            SettingRow(L("Text Size"), "textformat.size") {
                 Slider(value: $textSizeIndex, in: 0...Double(DeviceSettings.TextSize.standard.count - 1), step: 1) { editing in
                     guard !editing else { return }
                     let size = DeviceSettings.TextSize.standard[Int(textSizeIndex.rounded())]
@@ -282,22 +282,22 @@ struct DeviceSettingsPanel: View {
             }
         }
         if let on = appearance.reduceMotion {
-            toggle("Reduce Motion", "circle.dotted.circle", on) { on in
+            toggle(L("Reduce Motion"), "circle.dotted.circle", on) { on in
                 model.apply(.reduceMotion(on)) { $0.reduceMotion = on }
             }
         }
         if let on = appearance.increaseContrast {
-            toggle("Increase Contrast", "circle.righthalf.filled", on) { on in
+            toggle(L("Increase Contrast"), "circle.righthalf.filled", on) { on in
                 model.apply(.increaseContrast(on)) { $0.increaseContrast = on }
             }
         }
         if let on = appearance.showBorders {
-            toggle("Show Borders", "square.dashed", on) { on in
+            toggle(L("Show Borders"), "square.dashed", on) { on in
                 model.apply(.showBorders(on)) { $0.showBorders = on }
             }
         }
         if let on = appearance.reduceTransparency {
-            toggle("Reduce Transparency", "square.on.square.intersection.dashed", on) { on in
+            toggle(L("Reduce Transparency"), "square.on.square.intersection.dashed", on) { on in
                 model.apply(.reduceTransparency(on)) { $0.reduceTransparency = on }
             }
         }
@@ -308,19 +308,19 @@ struct DeviceSettingsPanel: View {
 
     private static func title(of filter: DeviceSettings.ColorFilter) -> String {
         switch filter {
-        case .grayscale: "Grayscale"
-        case .protanopia: "Red/Green"
-        case .deuteranopia: "Green/Red"
-        case .tritanopia: "Blue/Yellow"
+        case .grayscale: L("Grayscale")
+        case .protanopia: L("Red/Green")
+        case .deuteranopia: L("Green/Red")
+        case .tritanopia: L("Blue/Yellow")
         }
     }
 
     private func sourceDescription(_ source: DeviceSettings.Source) -> String {
         switch source {
-        case .xcode: "通过 Xcode（devicectl）读写设置"
-        case .deviceServices: "通过设备服务调整，仅在 PhoneUse 连接此设备期间生效，断开后恢复。安装 Xcode 27 或更高版本后会直接修改设备设置，并可调整外观、VoiceOver、声音和录屏。"
-        case .simctl: "通过 simctl 读写设置。Xcode 27 或更高版本提供更多选项。"
-        case .adb: "通过 ADB 修改设备上的系统设置，断开后仍然保留。Reduce Motion 对应“移除动画”，Increase Contrast 对应“高对比度文字”，Show Borders 对应开发者选项中的“显示布局边界”。"
+        case .xcode: L("Settings are read and changed through Xcode (devicectl)")
+        case .deviceServices: L("Settings are changed through device services. They apply only while PhoneUse is connected to this device and are restored afterwards. With Xcode 27 or later installed, device settings are changed directly, and appearance, VoiceOver, sound and screen recording are available too.")
+        case .simctl: L("Settings are read and changed through simctl. Xcode 27 or later offers more options.")
+        case .adb: L("Changes system settings on the device over ADB; they stay after disconnecting. Reduce Motion is “Remove animations” on Android, Increase Contrast is “High contrast text”, and Show Borders is “Show layout bounds” in Developer options.")
         }
     }
 
@@ -331,7 +331,7 @@ struct DeviceSettingsPanel: View {
     @ViewBuilder
     private func audioRows(_ audio: DeviceSettings.Audio) -> some View {
         if audio.volume != nil {
-            SettingRow("Sound", "speaker.wave.2") {
+            SettingRow(L("Sound"), "speaker.wave.2") {
                 Slider(value: $volume, in: 0...100) { editing in
                     guard !editing else { return }
                     model.setAudio(volume: Int(volume.rounded()))
@@ -339,11 +339,11 @@ struct DeviceSettingsPanel: View {
                 .frame(width: 130)
             }
         }
-        SettingRow("Output", "headphones") {
-            routePicker("Output", selection: audio.output, devices: hostAudio?.outputs ?? []) { model.setAudio(output: $0) }
+        SettingRow(L("Output"), "headphones") {
+            routePicker(L("Output"), selection: audio.output, devices: hostAudio?.outputs ?? []) { model.setAudio(output: $0) }
         }
-        SettingRow("Input", "mic") {
-            routePicker("Input", selection: audio.input, devices: hostAudio?.inputs ?? []) { model.setAudio(input: $0) }
+        SettingRow(L("Input"), "mic") {
+            routePicker(L("Input"), selection: audio.input, devices: hostAudio?.inputs ?? []) { model.setAudio(input: $0) }
         }
     }
 
@@ -351,7 +351,7 @@ struct DeviceSettingsPanel: View {
                              devices: [HostAudioDevices.Device],
                              set: @escaping (DeviceSettings.AudioRoute) -> Void) -> some View {
         Picker(title, selection: Binding(get: { selection }, set: set)) {
-            Text("System").tag(DeviceSettings.AudioRoute.systemDefault)
+            Text(L("System")).tag(DeviceSettings.AudioRoute.systemDefault)
             if !devices.isEmpty { Divider() }
             ForEach(devices) { Text($0.name).tag(DeviceSettings.AudioRoute.device($0.id)) }
             // Keeps a device that is no longer attached selectable as the current value.
@@ -379,22 +379,22 @@ private struct LocationSettingRows: View {
 
     var body: some View {
         if player.isActive || player.state == .finished {
-            SettingRow("Route", "point.topleft.down.to.point.bottomright.curvepath") {
+            SettingRow(L("Route"), "point.topleft.down.to.point.bottomright.curvepath") {
                 HStack {
                     Text(status).monospacedDigit().foregroundStyle(.secondary)
                     if player.state == .playing {
-                        Button("暂停") { Task { try? await player.pause() } }
+                        Button(L("Pause")) { Task { try? await player.pause() } }
                     } else if player.state == .paused {
-                        Button("继续") { player.resume() }
+                        Button(L("Resume")) { player.resume() }
                     }
-                    Button("停止") { Task { try? await player.stop(clear: true) } }
+                    Button(L("Stop")) { Task { try? await player.stop(clear: true) } }
                 }
             }
         } else {
             LocationPresetRow(model: model)
         }
         if case .failed(let reason) = player.state {
-            Label("GPX 播放已中断：\(reason)", systemImage: "exclamationmark.triangle")
+            Label(L("GPX playback was interrupted: \(reason)"), systemImage: "exclamationmark.triangle")
                 .font(.callout).foregroundStyle(.orange)
         }
         LocationMapRow(action: showMap)
@@ -404,8 +404,8 @@ private struct LocationSettingRows: View {
         let percent = player.duration > 0 ? Int((player.elapsed / player.duration * 100).rounded()) : 100
         let name = player.route?.name ?? "GPX"
         switch player.state {
-        case .finished: return "\(name) 已到终点"
-        case .paused: return "\(name) 已暂停 \(percent)%"
+        case .finished: return L("\(name) reached the end")
+        case .paused: return L("\(name) paused at \(percent)%")
         default: return "\(name) \(percent)%"
         }
     }
@@ -415,16 +415,28 @@ private struct LocationPresetRow: View {
     @ObservedObject var model: DeviceSettingsModel
 
     var body: some View {
-        SettingRow("Location", "location") {
-            Picker("Location", selection: Binding(get: { model.location }, set: { model.simulate($0) })) {
-                Text("None").tag(DeviceSettings.Location?.none)
+        SettingRow(L("Location"), "location") {
+            Picker(L("Location"), selection: Binding(get: { model.location }, set: { model.simulate($0) })) {
+                Text(L("None")).tag(DeviceSettings.Location?.none)
                 Divider()
-                ForEach(model.locations) { Text($0.name).tag(Optional($0)) }
+                ForEach(model.locations) { Text(title($0)).tag(Optional($0)) }
                 if let custom = model.location, !model.locations.contains(custom) {
                     Divider()
                     Text(custom.name).tag(Optional(custom))
                 }
             }
+        }
+    }
+
+    /// Our own places are translated; the scenarios of a device keep the names it gives them.
+    private func title(_ location: DeviceSettings.Location) -> String {
+        switch location.name {
+        case "Beijing": L("Beijing")
+        case "Shanghai": L("Shanghai")
+        case "Tokyo": L("Tokyo")
+        case "London": L("London")
+        case "New York": L("New York")
+        default: location.name
         }
     }
 }
@@ -433,8 +445,8 @@ private struct LocationMapRow: View {
     let action: () -> Void
 
     var body: some View {
-        SettingRow("Map & GPX", "map") {
-            Button("地图选点与 GPX…", action: action)
+        SettingRow(L("Map & GPX"), "map") {
+            Button(L("Map and GPX…"), action: action)
         }
     }
 }

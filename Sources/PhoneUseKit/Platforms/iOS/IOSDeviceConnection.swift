@@ -115,8 +115,8 @@ final class IOSDeviceConnection: DeviceConnection, Sendable {
         guard interface == from else { return interface }
         _ = try? await setPose(from)
         throw DeviceHubError.deviceNotReady(pose.isLocked
-            ? "设备已开启屏幕方向锁定，请先在控制中心关闭后再旋转"
-            : "当前界面不支持该方向，屏幕保持不变")
+            ? L("Orientation lock is on. Turn it off in Control Center on the device, then rotate again")
+            : L("The current screen does not support that orientation, so nothing changed"))
     }
 
     init(channels: ServiceChannels, display: PhysicalDisplay, touchServices: [String: UInt64] = [:]) {
@@ -225,7 +225,7 @@ final class IOSDeviceConnection: DeviceConnection, Sendable {
                                                timeout: .seconds(3), retriesTimeout: false)
         guard reply["Command"]?.stringValue == "RelayNotificationState", reply["Name"]?.stringValue == name,
               (reply["Status"]?.intValue ?? 0) == 0, let state = reply["State"]?.intValue else {
-            throw DeviceHubError.serviceFailed("Cannot read the SpringBoard lock state")
+            throw DeviceHubError.serviceFailed(L("Cannot read the SpringBoard lock state"))
         }
         return state != 0
     }

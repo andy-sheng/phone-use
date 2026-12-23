@@ -13,12 +13,12 @@ import java.net.UnknownHostException
 
 /** The failures the iPhone app reports, with the same wording. */
 sealed class RemoteError(message: String) : Exception(message) {
-    class Closed : RemoteError("连接已断开")
-    class TimedOut : RemoteError("连接超时")
+    class Closed : RemoteError(localized("Disconnected", "连接已断开"))
+    class TimedOut : RemoteError(localized("The connection timed out", "连接超时"))
 
     /** `handshake` marks a failed TLS handshake: with pre-shared keys, the peers hold different keys. */
-    class ConnectionFailed(val detail: String, val handshake: Boolean = false) : RemoteError("无法连接：$detail")
-    class ProtocolViolation(val detail: String) : RemoteError("通信数据无效：$detail")
+    class ConnectionFailed(val detail: String, val handshake: Boolean = false) : RemoteError(localized("Cannot connect: $detail", "无法连接：$detail"))
+    class ProtocolViolation(val detail: String) : RemoteError(localized("Invalid data received: $detail", "通信数据无效：$detail"))
     class Rejected(val text: String) : RemoteError(text)
 
     /** The TLS handshake failed: a wrong pairing code, or a key the Mac no longer accepts. */
@@ -40,20 +40,20 @@ sealed class RemoteError(message: String) : Exception(message) {
     override fun toString(): String = message ?: ""
 
     companion object {
-        const val UNREACHABLE = "Mac 不在线，或 PhoneUse 的远程访问已关闭"
+        val UNREACHABLE get() = localized("the Mac is offline, or remote access is off in PhoneUse", "Mac 不在线，或 PhoneUse 的远程访问已关闭")
 
         /** What a socket or TLS failure means to the user. */
         fun from(error: Throwable): RemoteError = when (error) {
             is RemoteError -> error
             is TlsFatalAlertReceived ->
-                ConnectionFailed("TLS ${AlertDescription.getText(error.alertDescription)}（配对信息可能已失效）", handshake = true)
+                ConnectionFailed(localized("TLS ${AlertDescription.getText(error.alertDescription)} (the pairing may no longer be valid)", "TLS ${AlertDescription.getText(error.alertDescription)}（配对信息可能已失效）"), handshake = true)
             is TlsFatalAlert ->
-                ConnectionFailed("TLS ${AlertDescription.getText(error.alertDescription)}（配对信息可能已失效）", handshake = true)
+                ConnectionFailed(localized("TLS ${AlertDescription.getText(error.alertDescription)} (the pairing may no longer be valid)", "TLS ${AlertDescription.getText(error.alertDescription)}（配对信息可能已失效）"), handshake = true)
             // The peer hung up, before or during the handshake, without trying a key.
             is EOFException -> Closed()
             is SocketTimeoutException -> TimedOut()
             is ConnectException, is NoRouteToHostException, is PortUnreachableException -> ConnectionFailed(UNREACHABLE)
-            is UnknownHostException -> ConnectionFailed("找不到地址 ${error.message ?: ""}".trim())
+            is UnknownHostException -> ConnectionFailed(localized("cannot find the address ${error.message ?: ""}", "找不到地址 ${error.message ?: ""}").trim())
             is SocketException -> if (error.message?.contains("closed", ignoreCase = true) == true) Closed()
                                   else ConnectionFailed(UNREACHABLE)
             else -> ConnectionFailed(error.message ?: error.javaClass.simpleName)

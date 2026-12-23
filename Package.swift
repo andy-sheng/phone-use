@@ -19,6 +19,7 @@ let modernAppearance: [LinkerSetting] = [
 
 let package = Package(
     name: "phone-use",
+    defaultLocalization: "en",
     platforms: [.macOS(.v15), .iOS(.v18)],
     products: [
         .library(name: "PhoneUseRemote", targets: ["PhoneUseRemote"]),
@@ -36,9 +37,9 @@ let package = Package(
     targets: [
         // Framework. PhoneUseRemote is the network protocol shared with the iPhone client and
         // builds for iOS; everything else is macOS only.
-        .target(name: "PhoneUseRemote"),
-        .target(name: "PhoneUseKit", dependencies: ["PhoneUseRemote"]),
-        .target(name: "PhoneUseUI", dependencies: ["PhoneUseKit"], resources: [.process("Resources")]),
+        .target(name: "PhoneUseRemote", resources: [.process("Resources")]),
+        .target(name: "PhoneUseKit", dependencies: ["PhoneUseRemote"], resources: [.process("Resources")]),
+        .target(name: "PhoneUseUI", dependencies: ["PhoneUseKit", "PhoneUseRemote"], resources: [.process("Resources")]),
 
         // Shared application update support, outside the device framework.
         .target(name: "AppUpdates", dependencies: [.product(name: "Sparkle", package: "Sparkle")]),

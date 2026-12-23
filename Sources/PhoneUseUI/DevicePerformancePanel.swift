@@ -100,26 +100,26 @@ public struct DevicePerformancePanel: View {
 
     private var source: String {
         guard let device else { return "" }
-        if device.isSimulator { return "统计模拟器在这台 Mac 上的进程" }
-        return device.isAndroid ? "通过 ADB 采样" : "通过 Instruments 采样"
+        if device.isSimulator { return L("Measures the simulator's processes on this Mac") }
+        return device.isAndroid ? L("Sampled over ADB") : L("Sampled with Instruments")
     }
 
     public var body: some View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("性能").font(.headline)
-                    Text(!canSample ? "设备就绪后开始采样" : isPaused ? "已暂停" : "\(source) · 每秒刷新")
+                    Text(L("Performance")).font(.headline)
+                    Text(!canSample ? L("Sampling starts when the device is ready") : isPaused ? L("Paused") : L("\(source) · Updates every second"))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button { isPaused.toggle() } label: {
-                    Label(isPaused ? "继续采样" : "暂停采样", systemImage: isPaused ? "play.fill" : "pause.fill")
+                    Label(isPaused ? L("Resume Sampling") : L("Pause Sampling"), systemImage: isPaused ? "play.fill" : "pause.fill")
                 }
-                .help(isPaused ? "继续采样" : "暂停采样")
+                .help(isPaused ? L("Resume Sampling") : L("Pause Sampling"))
                 .disabled(!canSample)
-                Button(action: copySample) { Label("复制性能数据", systemImage: "doc.on.doc") }
-                    .help("以 JSON 复制最近一次采样")
+                Button(action: copySample) { Label(L("Copy Performance Data"), systemImage: "doc.on.doc") }
+                    .help(L("Copy the latest sample as JSON"))
                     .disabled(model.latest == nil)
             }
             .labelStyle(.iconOnly)
@@ -130,7 +130,7 @@ public struct DevicePerformancePanel: View {
             if let latest = model.latest {
                 Divider()
                 HStack {
-                    Text(model.error == nil ? "更新于" : "上次成功更新")
+                    Text(model.error == nil ? L("Updated") : L("Last updated"))
                     Text(latest.date, format: .dateTime.hour().minute().second())
                     Spacer()
                 }
@@ -151,11 +151,11 @@ public struct DevicePerformancePanel: View {
     private var content: some View {
         if let device {
             if device.isHibernated {
-                ContentUnavailableView("模拟器已休眠", systemImage: "moon.zzz",
-                                       description: Text("恢复模拟器后可查看性能。"))
+                ContentUnavailableView(L("Simulator Hibernated"), systemImage: "moon.zzz",
+                                       description: Text(L("Resume the simulator to see its performance.")))
             } else if !canSample {
-                ContentUnavailableView("设备未就绪", systemImage: "gauge.with.dots.needle.0percent",
-                                       description: Text("完成连接与设置后，这里会显示 CPU、内存、帧率和电池状态。"))
+                ContentUnavailableView(L("Device Not Ready"), systemImage: "gauge.with.dots.needle.0percent",
+                                       description: Text(L("CPU, memory, frame rate and battery status appear here once the device is connected and set up.")))
             } else if let latest = model.latest {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
@@ -169,20 +169,20 @@ public struct DevicePerformancePanel: View {
                 }
             } else if let error = model.error {
                 ContentUnavailableView {
-                    Label("无法读取性能数据", systemImage: "exclamationmark.triangle")
+                    Label(L("Cannot Read Performance Data"), systemImage: "exclamationmark.triangle")
                 } description: {
                     Text(error).textSelection(.enabled)
                 } actions: {
-                    Text("5 秒后自动重试").font(.caption).foregroundStyle(.secondary)
+                    Text(L("Retrying automatically in 5 seconds")).font(.caption).foregroundStyle(.secondary)
                 }
             } else if isPaused {
-                ContentUnavailableView("采样已暂停", systemImage: "pause.circle")
+                ContentUnavailableView(L("Sampling Paused"), systemImage: "pause.circle")
             } else {
-                ProgressView(device.isAndroid || device.isSimulator ? "正在采样…" : "正在连接 Instruments…")
+                ProgressView(device.isAndroid || device.isSimulator ? L("Sampling…") : L("Connecting to Instruments…"))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         } else {
-            ContentUnavailableView("未选择设备", systemImage: "iphone")
+            ContentUnavailableView(L("No Device Selected"), systemImage: "iphone")
         }
     }
 
@@ -212,20 +212,20 @@ private struct PerformanceTiles: View {
         }
         if let memory = sample.memory {
             if let total = memory.total, let fraction = memory.fraction {
-                MetricTile("内存", systemImage: "memorychip", value: Format.bytes(memory.used),
-                           detail: "共 \(Format.bytes(total)) · 已用 \(Format.percent(fraction * 100))",
+                MetricTile(L("Memory"), systemImage: "memorychip", value: Format.bytes(memory.used),
+                           detail: L("\(Format.bytes(total)) total · \(Format.percent(fraction * 100)) used"),
                            trend: history.map(\.memoryPercent), domain: 0...100, format: Format.percent)
             } else {
                 let peak = history.compactMap(\.memoryBytes).max() ?? Double(memory.used)
-                MetricTile("内存", systemImage: "memorychip", value: Format.bytes(memory.used),
-                           detail: "模拟器进程的物理内存合计",
+                MetricTile(L("Memory"), systemImage: "memorychip", value: Format.bytes(memory.used),
+                           detail: L("Physical memory of all simulator processes"),
                            trend: history.map(\.memoryBytes), domain: 0...max(peak * 1.25, 1),
                            format: { Format.bytes(Int64($0)) })
             }
         }
         if let frameRate = sample.frameRate {
             let peak = history.compactMap(\.frameRate).max() ?? 0
-            MetricTile("帧率", systemImage: "film.stack", value: Format.fps(frameRate.value),
+            MetricTile(L("Frame rate"), systemImage: "film.stack", value: Format.fps(frameRate.value),
                        detail: frameRateDetail(frameRate),
                        trend: history.map(\.frameRate), domain: 0...max(60, (peak / 30).rounded(.up) * 30),
                        format: Format.fps)
@@ -237,36 +237,36 @@ private struct PerformanceTiles: View {
             ThermalTile(thermal: thermal)
         }
         if let foreground = sample.foreground {
-            Tile("前台应用", systemImage: "app") {
+            Tile(L("Foreground app"), systemImage: "app") {
                 Text(foreground.name).font(.title3.weight(.semibold)).lineLimit(1).truncationMode(.middle)
                     .textSelection(.enabled)
                 Text([foreground.pid.map { "PID \($0)" },
                       foreground.cpu.map { "CPU \(Format.percent($0))" },
-                      foreground.memory.map { "内存 \(Format.bytes($0))" }].compactMap { $0 }.joined(separator: " · "))
+                      foreground.memory.map { L("Memory \(Format.bytes($0))") }].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
         if !sample.processes.isEmpty {
             ProcessTable(processes: sample.processes, foreground: sample.foreground?.pid,
-                         note: device.isSimulator ? "CPU 以单个 Mac 核心为 100%" : "CPU 以单个核心为 100%")
+                         note: device.isSimulator ? L("CPU: 100% is one Mac core") : L("CPU: 100% is one core"))
         }
     }
 
     private func cpuDetail(_ cpu: DevicePerformance.CPU) -> String {
         if device.isSimulator {
-            return "占这台 Mac 全部 \(ProcessInfo.processInfo.activeProcessorCount) 核的比例"
+            return L("Share of all \(ProcessInfo.processInfo.activeProcessorCount) cores of this Mac")
         }
-        return cpu.cores.isEmpty ? "全部核心平均" : "\(cpu.cores.count) 核平均"
+        return cpu.cores.isEmpty ? L("Average of all cores") : L("Average of \(cpu.cores.count) cores")
     }
 
     private func frameRateDetail(_ frameRate: DevicePerformance.FrameRate) -> String {
         switch frameRate.scope {
         case .display:
             let gpu = sample.gpuUsage.map { " · GPU \(Format.percent($0))" } ?? ""
-            return "整屏 Core Animation 帧率，画面静止时为 0\(gpu)"
+            return L("Whole-screen Core Animation frame rate; 0 while the picture is still\(gpu)")
         case .app:
-            let jank = frameRate.jank.map { " · 卡顿 \(Format.percent($0))" } ?? ""
-            return "前台应用界面渲染，画面静止时为 0\(jank)"
+            let jank = frameRate.jank.map { L(" · \(Format.percent($0)) jank") } ?? ""
+            return L("UI rendering of the foreground app; 0 while the picture is still\(jank)")
         }
     }
 }
@@ -347,20 +347,20 @@ private struct Sparkline: View {
         Chart {
             ForEach(Array(values.enumerated()), id: \.offset) { index, value in
                 if let value {
-                    AreaMark(x: .value("采样", offset + index), y: .value("数值", min(value, domain.upperBound)))
+                    AreaMark(x: .value(L("Sample"), offset + index), y: .value(L("Value"), min(value, domain.upperBound)))
                         .foregroundStyle(Color.accentColor.opacity(0.12))
-                    LineMark(x: .value("采样", offset + index), y: .value("数值", min(value, domain.upperBound)))
+                    LineMark(x: .value(L("Sample"), offset + index), y: .value(L("Value"), min(value, domain.upperBound)))
                         .foregroundStyle(Color.accentColor)
                         .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 }
             }
             if let selection, let selected = value(at: selection) {
-                RuleMark(x: .value("采样", selection))
+                RuleMark(x: .value(L("Sample"), selection))
                     .foregroundStyle(Color.secondary.opacity(0.6))
                     .lineStyle(StrokeStyle(lineWidth: 1))
                     .annotation(position: .top, spacing: 2,
                                 overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                        Text("\(format(selected)) · \(DevicePerformanceModel.historyLimit - 1 - selection) 秒前")
+                        Text(L("\(format(selected)) · \(DevicePerformanceModel.historyLimit - 1 - selection) sec ago"))
                             .font(.caption2).monospacedDigit()
                             .padding(.horizontal, 4).padding(.vertical, 1)
                             .background(.background, in: RoundedRectangle(cornerRadius: 4))
@@ -374,7 +374,7 @@ private struct Sparkline: View {
         .chartXSelection(value: $selection)
         .frame(height: 40)
         .padding(.top, 14)
-        .accessibilityLabel("最近一分钟趋势")
+        .accessibilityLabel(L("Trend over the last minute"))
     }
 }
 
@@ -392,8 +392,8 @@ private struct CoreMeters: View {
                             .frame(height: max(proxy.size.height * min(usage, 100) / 100, usage > 0 ? 2 : 0))
                     }
                 }
-                .help("核心 \(index)：\(Format.percent(usage))")
-                .accessibilityLabel("核心 \(index)")
+                .help(L("Core \(index): \(Format.percent(usage))"))
+                .accessibilityLabel(L("Core \(index)"))
                 .accessibilityValue(Format.percent(usage))
             }
         }
@@ -406,10 +406,10 @@ private struct BatteryTile: View {
     let battery: DevicePerformance.Battery
 
     private var state: String {
-        if battery.full == true { return "已充满" }
-        if battery.charging == true { return "充电中" }
-        if battery.externalPower == true { return "已接电源，未充电" }
-        return "使用电池"
+        if battery.full == true { return L("Fully charged") }
+        if battery.charging == true { return L("Charging") }
+        if battery.externalPower == true { return L("Plugged in, not charging") }
+        return L("On battery")
     }
 
     private var symbol: String {
@@ -424,17 +424,17 @@ private struct BatteryTile: View {
     }
 
     var body: some View {
-        Tile("电池", systemImage: symbol) {
+        Tile(L("Battery"), systemImage: symbol) {
             HStack(alignment: .firstTextBaseline) {
                 Text("\(battery.level)%").font(.title2.weight(.semibold))
                 if battery.level <= 20 && battery.charging != true {
-                    Label("电量低", systemImage: "exclamationmark.triangle.fill")
+                    Label(L("Low battery"), systemImage: "exclamationmark.triangle.fill")
                         .font(.caption).foregroundStyle(.orange)
                 }
             }
             ProgressView(value: Double(battery.level), total: 100)
                 .tint(battery.level <= 20 && battery.charging != true ? .orange : .accentColor)
-                .accessibilityLabel("电量")
+                .accessibilityLabel(L("Charge"))
             Text([state,
                   battery.temperature.map { String(format: "%.1f °C", $0) },
                   battery.voltage.map { String(format: "%.2f V", $0) },
@@ -447,22 +447,22 @@ private struct BatteryTile: View {
 private struct ThermalTile: View {
     let thermal: DevicePerformance.Thermal
 
-    private static let names = ["CPU": "CPU", "GPU": "GPU", "SKIN": "机身", "BATTERY": "电池"]
+    private static let names = ["CPU": "CPU", "GPU": "GPU", "SKIN": L("Body"), "BATTERY": L("Battery")]
 
     private var status: (title: String, color: Color, symbol: String) {
         switch thermal.state {
-        case "none": ("正常", .green, "checkmark.circle.fill")
-        case "light": ("轻度发热", .yellow, "thermometer.low")
-        case "moderate": ("中度发热", .orange, "thermometer.medium")
-        case "severe": ("严重发热，可能降频", .red, "thermometer.high")
-        case "critical", "emergency": ("过热，系统正在限制性能", .red, "flame.fill")
-        case "shutdown": ("过热，即将关机", .red, "flame.fill")
-        default: ("未知", .secondary, "questionmark.circle")
+        case "none": (L("Normal"), .green, "checkmark.circle.fill")
+        case "light": (L("Slightly warm"), .yellow, "thermometer.low")
+        case "moderate": (L("Warm"), .orange, "thermometer.medium")
+        case "severe": (L("Hot; may be throttled"), .red, "thermometer.high")
+        case "critical", "emergency": (L("Overheating; the system is limiting performance"), .red, "flame.fill")
+        case "shutdown": (L("Overheating; about to shut down"), .red, "flame.fill")
+        default: (L("Unknown"), .secondary, "questionmark.circle")
         }
     }
 
     var body: some View {
-        Tile("温度", systemImage: "thermometer.medium") {
+        Tile(L("Temperature"), systemImage: "thermometer.medium") {
             if thermal.state != nil {
                 Label {
                     Text(status.title).font(.title3.weight(.semibold))
@@ -486,12 +486,12 @@ private struct ProcessTable: View {
     let note: String
 
     var body: some View {
-        Tile("CPU 占用最高的进程", systemImage: "list.number") {
+        Tile(L("Top processes by CPU"), systemImage: "list.number") {
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                 GridRow {
-                    Text("进程")
+                    Text(L("Process"))
                     Text("CPU").gridColumnAlignment(.trailing)
-                    Text("内存").gridColumnAlignment(.trailing)
+                    Text(L("Memory")).gridColumnAlignment(.trailing)
                 }
                 .font(.caption).foregroundStyle(.secondary)
                 Divider().gridCellUnsizedAxes(.horizontal)
@@ -501,7 +501,7 @@ private struct ProcessTable: View {
                             HStack(spacing: 4) {
                                 Text(verbatim: process.name).lineLimit(1).truncationMode(.middle)
                                 if let foreground, process.pid == foreground {
-                                    Text("前台").font(.caption2).foregroundStyle(.secondary)
+                                    Text(L("Foreground")).font(.caption2).foregroundStyle(.secondary)
                                         .padding(.horizontal, 4)
                                         .overlay(RoundedRectangle(cornerRadius: 3).stroke(.secondary.opacity(0.5)))
                                 }

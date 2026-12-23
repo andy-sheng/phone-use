@@ -7,6 +7,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.RequiresApi
+import cn.andysheng.phoneuse.mobile.R
+import cn.andysheng.phoneuse.mobile.string
 import cn.andysheng.phoneuse.remote.RemoteEndpoint
 import cn.andysheng.phoneuse.remote.RemoteTransport.unescapeServiceName as unescape
 import cn.andysheng.phoneuse.remote.RemoteMacKind
@@ -64,7 +66,7 @@ class NearbyBrowser(
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = main.post {
                 if (discovery !== this) return@post
                 discovery = null
-                onError("无法搜索局域网中的 Mac（错误 $errorCode）。请检查 Wi-Fi 连接，也可以输入 IP 地址配对。")
+                onError(string(R.string.discovery_failed_with_code, errorCode))
             }.let {}
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
             override fun onServiceFound(info: NsdServiceInfo) = main.post { if (discovery === this) found(info) }.let {}
@@ -75,7 +77,7 @@ class NearbyBrowser(
             nsd.discoverServices(RemoteTransport.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
         } catch (e: Exception) {
             discovery = null
-            onError("无法搜索局域网中的 Mac：${e.message ?: e.javaClass.simpleName}")
+            onError(string(R.string.discovery_failed, e.message ?: e.javaClass.simpleName))
         }
     }
 

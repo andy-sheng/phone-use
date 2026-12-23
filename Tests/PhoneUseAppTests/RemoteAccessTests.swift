@@ -108,7 +108,7 @@ final class RemoteAccessTests: XCTestCase {
         host.setEnabled(true)
         defer { host.setEnabled(false) }
         for _ in 0..<50 where host.startError == nil { try await Task.sleep(for: .milliseconds(100)) }
-        XCTAssertEqual(host.startError, "端口 \(busy) 已被其他程序占用，请换一个端口")
+        XCTAssertEqual(host.startError, "Port \(busy) is used by another program. Choose a different port")
         let server = try XCTUnwrap(host.server)
         XCTAssertFalse(server.isRunning)
 
@@ -153,9 +153,9 @@ final class RemoteAccessTests: XCTestCase {
             RemoteConnection(id: "usb", name: "Andy's iPhone", overUSB: true, deviceNames: ["Pixel 8", "gone"]),
             RemoteConnection(id: "wifi", name: "iPhone", overUSB: false, deviceNames: []),
         ])
-        XCTAssertEqual(connections.map(\.detail), ["正在查看 Pixel 8、gone · USB", "已连接 · 网络"])
+        XCTAssertEqual(connections.map(\.detail), ["Viewing Pixel 8, gone · USB", "Connected · Network"])
         let many = RemoteConnection(id: "usb", name: "iPhone", overUSB: false, deviceNames: (1...12).map { "Pixel \($0)" })
-        XCTAssertEqual(many.detail, "正在查看 Pixel 1、Pixel 2 等 12 台设备 · 网络", "Any number of shown devices keeps one short line")
+        XCTAssertEqual(many.detail, "Viewing Pixel 1, Pixel 2 and more, 12 devices in all · Network", "Any number of shown devices keeps one short line")
     }
 
     private func freePort() async throws -> UInt16 {

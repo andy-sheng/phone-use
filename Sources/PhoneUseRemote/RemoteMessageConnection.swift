@@ -10,10 +10,10 @@ public enum RemoteError: Error, CustomStringConvertible, Equatable, Sendable {
 
     public var description: String {
         switch self {
-        case .closed: "连接已断开"
-        case .timedOut: "连接超时"
-        case .connectionFailed(let message): "无法连接：\(message)"
-        case .protocolViolation(let message): "通信数据无效：\(message)"
+        case .closed: L("Disconnected")
+        case .timedOut: L("The connection timed out")
+        case .connectionFailed(let message): L("Cannot connect: \(message)")
+        case .protocolViolation(let message): L("Invalid data received: \(message)")
         case .rejected(let message): message
         }
     }
@@ -106,7 +106,7 @@ public final class RemoteMessageConnection: @unchecked Sendable {
         case .json(let data): (0, data)
         case .binary(let data): (1, data)
         }
-        guard payload.count <= Self.maximumPayload else { throw RemoteError.protocolViolation("消息过大") }
+        guard payload.count <= Self.maximumPayload else { throw RemoteError.protocolViolation(L("message too large")) }
         let length = UInt32(payload.count)
         let header = Data([
             kind,
@@ -141,12 +141,12 @@ public final class RemoteMessageConnection: @unchecked Sendable {
     public func receive() async throws -> Message {
         let header = try await read(exactly: 5)
         let length = header[header.startIndex + 1..<header.startIndex + 5].reduce(0) { ($0 << 8) | Int($1) }
-        guard length <= Self.maximumPayload else { throw RemoteError.protocolViolation("消息过大") }
+        guard length <= Self.maximumPayload else { throw RemoteError.protocolViolation(L("message too large")) }
         let payload = length == 0 ? Data() : try await read(exactly: length)
         switch header[header.startIndex] {
         case 0: return .json(payload)
         case 1: return .binary(payload)
-        default: throw RemoteError.protocolViolation("未知消息类型")
+        default: throw RemoteError.protocolViolation(L("unknown message kind"))
         }
     }
 
@@ -233,8 +233,8 @@ public final class RemoteMessageConnection: @unchecked Sendable {
 
     static func describe(_ error: NWError) -> String {
         switch error {
-        case .tls(let status): "\(tlsPrefix) \(status)（配对信息可能已失效）"
-        case .posix(let code) where unreachableCodes.contains(code): "Mac 不在线，或 PhoneUse 的远程访问已关闭"
+        case .tls(let status): L("\(tlsPrefix) \(String(status)) (the pairing may no longer be valid)")
+        case .posix(let code) where unreachableCodes.contains(code): L("the Mac is offline, or remote access is off in PhoneUse")
         default: error.localizedDescription
         }
     }

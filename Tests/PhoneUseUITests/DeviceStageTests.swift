@@ -41,7 +41,7 @@ final class DeviceStageTests: XCTestCase {
         XCTAssertEqual(model.shownGroupID, group, "A new group shows at once")
         XCTAssertEqual(model.stage, ["a", "b"])
         XCTAssertEqual(model.selection, "b", "The device in control stays in control")
-        XCTAssertEqual(model.groups.map(\.name), ["同屏 1"])
+        XCTAssertEqual(model.groups.map(\.name), ["Group 1"])
 
         model.showDevice("b")
         XCTAssertNil(model.shownGroupID)
@@ -119,7 +119,7 @@ final class DeviceStageTests: XCTestCase {
         model.createGroup(deviceIDs: ["a", "b"])
         model.deleteGroup(first)
         model.createGroup(deviceIDs: ["a", "b"])
-        XCTAssertEqual(model.groups.map(\.name), ["同屏 2", "同屏 1"])
+        XCTAssertEqual(model.groups.map(\.name), ["Group 2", "Group 1"])
     }
 
     func testCycleControlWrapsAroundTheGroupsListedDevices() throws {

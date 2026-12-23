@@ -85,7 +85,7 @@ struct SnapshotObjectPool: Sendable {
         defer { try? FileManager.default.removeItem(at: temporary) }
         let digest = try Self.decompress(objectURL(file.sha256), to: temporary)
         guard digest == file.sha256 else {
-            throw DeviceHubError.serviceFailed("The shared snapshot object for \(file.path) is damaged; its checksum does not match.")
+            throw DeviceHubError.serviceFailed(L("The shared snapshot object for \(file.path) is damaged; its checksum does not match."))
         }
         for (name, value) in file.xattrs ?? [:] {
             _ = value.withUnsafeBytes { setxattr(temporary.path, name, $0.baseAddress, value.count, 0, XATTR_NOFOLLOW) }

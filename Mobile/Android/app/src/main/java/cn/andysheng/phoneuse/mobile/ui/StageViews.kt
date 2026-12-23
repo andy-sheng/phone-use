@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -68,8 +69,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.andysheng.phoneuse.mobile.R
 import cn.andysheng.phoneuse.mobile.connection.LayoutChoice
 import cn.andysheng.phoneuse.mobile.connection.MacConnection
+import cn.andysheng.phoneuse.mobile.string
 import cn.andysheng.phoneuse.mobile.ui.theme.PhoneUseColors
 import cn.andysheng.phoneuse.remote.RemoteGrid
 import kotlin.math.max
@@ -88,7 +91,7 @@ val LayoutChoice.icon: ImageVector
 fun LayoutChoiceItems(current: LayoutChoice, choices: List<LayoutChoice> = LayoutChoice.entries, choose: (LayoutChoice) -> Unit) {
     for (choice in choices) {
         DropdownMenuItem(
-            text = { Text(choice.title) },
+            text = { Text(stringResource(choice.title)) },
             leadingIcon = { Icon(choice.icon, null) },
             trailingIcon = { if (choice == current) Icon(Icons.Outlined.Check, null) },
             onClick = { choose(choice) },
@@ -168,12 +171,12 @@ private fun PageBar(page: Int, count: Int, modifier: Modifier = Modifier, turn: 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        PageButton(Icons.Outlined.ChevronLeft, "上一页", enabled = page > 0) { turn(page - 1) }
+        PageButton(Icons.Outlined.ChevronLeft, stringResource(R.string.previous_page), enabled = page > 0) { turn(page - 1) }
         Text(
             "${page + 1} / $count", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.semantics { contentDescription = "第 ${page + 1} 页，共 $count 页" },
+            modifier = Modifier.semantics { contentDescription = string(R.string.page_of, page + 1, count) },
         )
-        PageButton(Icons.Outlined.ChevronRight, "下一页", enabled = page < count - 1) { turn(page + 1) }
+        PageButton(Icons.Outlined.ChevronRight, stringResource(R.string.next_page), enabled = page < count - 1) { turn(page + 1) }
     }
 }
 
@@ -234,7 +237,7 @@ fun DevicePane(connection: MacConnection, screen: MacConnection.Screen, focused:
             .border(if (focused) 2.dp else 1.dp, if (focused) PhoneUseColors.mint else Color.White.copy(alpha = 0.12f), shape)
             .semantics {
                 contentDescription = screen.name
-                stateDescription = if (focused) "正在操控" else ""
+                stateDescription = if (focused) string(R.string.controlling) else ""
             },
     ) {
         if (screen.isOpen) {
@@ -288,18 +291,18 @@ fun PaneStatus(connection: MacConnection, screen: MacConnection.Screen, received
             reason != null -> {
                 Icon(Icons.Outlined.DesktopAccessDisabled, null, tint = accent, modifier = Modifier.size(if (compact) 18.dp else 24.dp))
                 if (!compact) {
-                    Text(if (reason == "设备画面已关闭") "已关闭" else reason, color = Color.White.copy(alpha = 0.6f),
+                    Text(reason.ifEmpty { stringResource(R.string.closed) }, color = Color.White.copy(alpha = 0.6f),
                          fontSize = 12.sp, maxLines = 3, textAlign = TextAlign.Center)
-                    OutlinedButton(onClick = { connection.reopen(screen.deviceID) }) { Text("重新打开", color = accent, fontSize = 12.sp) }
+                    OutlinedButton(onClick = { connection.reopen(screen.deviceID) }) { Text(stringResource(R.string.reopen), color = accent, fontSize = 12.sp) }
                 }
             }
             screen.isOpen && connection.isDisplayOff(screen.deviceID) -> {
                 Icon(if (connection.isLocked(screen.deviceID)) Icons.Outlined.Lock else Icons.Outlined.NightsStay, null,
                      tint = accent, modifier = Modifier.size(if (compact) 18.dp else 24.dp))
                 if (!compact) {
-                    Text("屏幕已关闭", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1)
+                    Text(stringResource(R.string.screen_off), color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1)
                     if (screen.capabilities?.wake == true) {
-                        OutlinedButton(onClick = { connection.wake(screen.deviceID) }) { Text("唤醒屏幕", color = accent, fontSize = 12.sp) }
+                        OutlinedButton(onClick = { connection.wake(screen.deviceID) }) { Text(stringResource(R.string.wake_screen), color = accent, fontSize = 12.sp) }
                     }
                 }
             }
@@ -326,19 +329,19 @@ private fun WaitForKeyFrame(connection: MacConnection, screen: MacConnection.Scr
 fun LockedBadge(modifier: Modifier = Modifier, compact: Boolean = false) {
     if (compact) {
         Box(modifier.size(24.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape)
-                .semantics { contentDescription = "设备已锁定" },
+                .semantics { contentDescription = string(R.string.device_locked) },
             contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.Lock, null, tint = Color.White, modifier = Modifier.size(13.dp))
         }
     } else {
         Row(
             modifier.background(Color.Black.copy(alpha = 0.78f), CircleShape).border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                .padding(horizontal = 12.dp, vertical = 6.dp).semantics { contentDescription = "设备已锁定" },
+                .padding(horizontal = 12.dp, vertical = 6.dp).semantics { contentDescription = string(R.string.device_locked) },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(Icons.Outlined.Lock, null, tint = Color.White, modifier = Modifier.size(14.dp))
-            Text("设备已锁定", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.device_locked), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -416,8 +419,8 @@ private fun StagePreview(connection: MacConnection, screen: MacConnection.Screen
     val shape = RoundedCornerShape(10.dp)
     Box(
         modifier.clip(shape).background(Color.Black).border(1.dp, Color.White.copy(alpha = 0.14f), shape)
-            .combinedClickable(onClickLabel = "设为主画面", onLongClick = { menu = true }) { connection.focus(screen.deviceID) }
-            .semantics { contentDescription = "${screen.name}，预览" },
+            .combinedClickable(onClickLabel = stringResource(R.string.make_main_screen), onLongClick = { menu = true }) { connection.focus(screen.deviceID) }
+            .semantics { contentDescription = string(R.string.name_preview, screen.name) },
     ) {
         if (screen.isOpen) DeviceVideoView(connection, video, Modifier.fillMaxSize(), interactive = false, embedded = true)
         if (!hasPicture) {
@@ -427,16 +430,16 @@ private fun StagePreview(connection: MacConnection, screen: MacConnection.Screen
         }
         DeviceNameLabel(connection, screen, Modifier.align(Alignment.BottomCenter))
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("设为主画面") }, leadingIcon = { Icon(LayoutChoice.PRIMARY.icon, null) },
+            DropdownMenuItem(text = { Text(stringResource(R.string.make_main_screen)) }, leadingIcon = { Icon(LayoutChoice.PRIMARY.icon, null) },
                              onClick = { menu = false; connection.focus(screen.deviceID) })
-            DropdownMenuItem(text = { Text("单独放大") }, leadingIcon = { Icon(LayoutChoice.FOCUSED.icon, null) },
+            DropdownMenuItem(text = { Text(stringResource(R.string.layout_single)) }, leadingIcon = { Icon(LayoutChoice.FOCUSED.icon, null) },
                              onClick = { menu = false; connection.expand(screen.deviceID) })
             if (screen.closedReason != null) {
-                DropdownMenuItem(text = { Text("重新打开") }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
+                DropdownMenuItem(text = { Text(stringResource(R.string.reopen)) }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
                                  onClick = { menu = false; connection.reopen(screen.deviceID) })
             }
             HorizontalDivider()
-            DropdownMenuItem(text = { Text("关闭“${screen.name}”的画面") }, leadingIcon = { Icon(Icons.Outlined.Close, null) },
+            DropdownMenuItem(text = { Text(stringResource(R.string.close_named, screen.name)) }, leadingIcon = { Icon(Icons.Outlined.Close, null) },
                              onClick = { menu = false; connection.stopShowing(screen.deviceID) })
         }
     }

@@ -23,8 +23,8 @@ class RemotePairingResult(val host: RemoteHost, val key: ByteArray)
 object RemoteClient {
     private const val HANDSHAKE_TIMEOUT_MILLIS = 8_000
     const val CONNECT_TIMEOUT_MILLIS = 6_000L
-    const val FORGOTTEN_MESSAGE = "这台 Mac 已不再接受本机，请移除后重新配对"
-    const val WRONG_CODE_MESSAGE = "配对码不正确，或 Mac 上的配对已结束"
+    val FORGOTTEN_MESSAGE get() = localized("This Mac no longer accepts this device. Remove it, then pair again", "这台 Mac 已不再接受本机，请移除后重新配对")
+    val WRONG_CODE_MESSAGE get() = localized("The pairing code is wrong, or pairing on the Mac has ended", "配对码不正确，或 Mac 上的配对已结束")
 
     /**
      * Endpoints for a host: any Bonjour endpoint first, then the address the user entered, then
@@ -51,7 +51,7 @@ object RemoteClient {
      */
     suspend fun pair(code: String, hostID: String?, identity: RemoteClientIdentity,
                      endpoints: List<RemoteEndpoint>): RemotePairingResult {
-        if (!RemotePairing.isValidCode(code)) throw RemoteError.Rejected("请输入 Mac 上显示的 4 位数字")
+        if (!RemotePairing.isValidCode(code)) throw RemoteError.Rejected(localized("Enter the 4 digits shown on the Mac", "请输入 Mac 上显示的 4 位数字"))
         val pairingKey = RemotePairing.key(code, hostID)
         val pairingIdentity = if (hostID == null) RemotePairing.DIRECT_IDENTITY else RemotePairing.IDENTITY
         val connection = try {
@@ -72,7 +72,7 @@ object RemoteClient {
                 is ServerMessage.Paired -> {
                     if (message.hostID != challenge.hostID || !RemotePairing.isIdentifier(message.hostID) || message.port !in 1..65535 ||
                         message.addresses.size > 16 || !message.addresses.all(RemotePairing::isAddress)) {
-                        throw RemoteError.ProtocolViolation("配对结果无效")
+                        throw RemoteError.ProtocolViolation(localized("invalid pairing result", "配对结果无效"))
                     }
                     val key = exchange.clientKey(message.publicKey, challenge.nonce, identity.clientID)
                     val host = RemoteHost(message.hostID, message.hostName, RemoteMacKind.cleanModel(message.hostModel),
@@ -80,7 +80,7 @@ object RemoteClient {
                     return RemotePairingResult(host, key)
                 }
                 is ServerMessage.Error -> throw RemoteError.Rejected(message.message)
-                else -> throw RemoteError.ProtocolViolation("配对时收到意外消息")
+                else -> throw RemoteError.ProtocolViolation(localized("unexpected message while pairing", "配对时收到意外消息"))
             }
         } finally {
             connection.close()
@@ -109,7 +109,7 @@ object RemoteClient {
                     return RemoteSession(connection, updated, message.features.toSet()).also { it.start() }
                 }
                 is ServerMessage.Error -> throw RemoteError.Rejected(message.message)
-                else -> throw RemoteError.ProtocolViolation("连接时收到意外消息")
+                else -> throw RemoteError.ProtocolViolation(localized("unexpected message while connecting", "连接时收到意外消息"))
             }
         } catch (e: Throwable) {
             connection.close()
@@ -120,21 +120,21 @@ object RemoteClient {
     /** The Mac's nonce, name and ID. A Mac other than `hostID` is refused; null accepts any. */
     private suspend fun challenge(connection: RemoteMessageConnection, hostID: String?): ServerMessage.Challenge {
         val challenge = serverMessage(connection) as? ServerMessage.Challenge
-            ?: throw RemoteError.ProtocolViolation("缺少握手信息")
-        if (hostID != null && challenge.hostID != hostID) throw RemoteError.Rejected("连接到了另一台 Mac，请重新配对")
+            ?: throw RemoteError.ProtocolViolation(localized("missing handshake data", "缺少握手信息"))
+        if (hostID != null && challenge.hostID != hostID) throw RemoteError.Rejected(localized("Connected to a different Mac. Pair again", "连接到了另一台 Mac，请重新配对"))
         if (challenge.protocolVersion != REMOTE_PROTOCOL_VERSION) {
-            throw RemoteError.Rejected(if (challenge.protocolVersion > REMOTE_PROTOCOL_VERSION) "Mac 上的 PhoneUse 较新，请更新本机的 PhoneUse"
-                                       else "请更新 Mac 上的 PhoneUse")
+            throw RemoteError.Rejected(if (challenge.protocolVersion > REMOTE_PROTOCOL_VERSION) localized("PhoneUse on the Mac is newer. Update PhoneUse on this device", "Mac 上的 PhoneUse 较新，请更新本机的 PhoneUse")
+                                       else localized("Update PhoneUse on the Mac", "请更新 Mac 上的 PhoneUse"))
         }
-        if (challenge.nonce.size < 16) throw RemoteError.ProtocolViolation("握手信息无效")
+        if (challenge.nonce.size < 16) throw RemoteError.ProtocolViolation(localized("invalid handshake data", "握手信息无效"))
         return challenge
     }
 
     private suspend fun serverMessage(connection: RemoteMessageConnection): ServerMessage {
         val message = blocking(connection::close) { connection.receive(HANDSHAKE_TIMEOUT_MILLIS) }
         val data = (message as? RemoteMessageConnection.Message.Json)?.data
-            ?: throw RemoteError.ProtocolViolation("握手时收到二进制数据")
-        return ServerMessage.decode(data) ?: throw RemoteError.ProtocolViolation("握手时收到未知消息")
+            ?: throw RemoteError.ProtocolViolation(localized("binary data during the handshake", "握手时收到二进制数据"))
+        return ServerMessage.decode(data) ?: throw RemoteError.ProtocolViolation(localized("unknown message during the handshake", "握手时收到未知消息"))
     }
 
     /**
@@ -144,7 +144,7 @@ object RemoteClient {
     suspend fun connectFirst(endpoints: List<RemoteEndpoint>, key: RemotePreSharedKey,
                              timeoutMillis: Long = CONNECT_TIMEOUT_MILLIS): RemoteMessageConnection = coroutineScope {
         val targets = endpoints.distinct()
-        if (targets.isEmpty()) throw RemoteError.ConnectionFailed("没有可用的地址")
+        if (targets.isEmpty()) throw RemoteError.ConnectionFailed(localized("no address is available", "没有可用的地址"))
         val results = Channel<Result<RemoteMessageConnection>>(Channel.UNLIMITED)
         // Undispatched, so every attempt reports a result even when cancelled straight away.
         val attempts = targets.map { endpoint ->

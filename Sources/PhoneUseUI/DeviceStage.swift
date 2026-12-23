@@ -671,8 +671,8 @@ struct StageTile: View {
                         .opacity(isHovered ? 0 : 1)
                 }
                 HStack(spacing: 4) {
-                    TileButton(title: "单独显示", systemImage: "arrow.up.left.and.arrow.down.right", action: actions.enlarge)
-                    TileButton(title: "从同屏移除", systemImage: "xmark", action: actions.remove)
+                    TileButton(title: L("Show Alone"), systemImage: "arrow.up.left.and.arrow.down.right", action: actions.enlarge)
+                    TileButton(title: L("Remove from Group"), systemImage: "xmark", action: actions.remove)
                 }
                 .opacity(isHovered ? 1 : 0)
             }
@@ -682,7 +682,7 @@ struct StageTile: View {
         .onTapGesture(perform: actions.activate)
         .simultaneousGesture(TapGesture(count: 2).onEnded(actions.enlarge))
         .simultaneousGesture(moveGesture)
-        .help("拖动可移动，双击单独显示")
+        .help(L("Drag to move; double-click to show alone"))
     }
 
     /// Drags the card by its title bar or its status line, like a window.
@@ -705,7 +705,7 @@ struct StageTile: View {
             if let occupant {
                 AgentBadge(occupant: occupant)
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text(occupant.expires == nil ? "正在操作" : DeviceOccupant.ago(occupant.lastActive, now: context.date) + "操作")
+                    Text(occupant.expires == nil ? L("In use") : DeviceOccupant.operated(occupant.lastActive, now: context.date))
                 }
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
@@ -726,18 +726,18 @@ struct StageTile: View {
     @ViewBuilder
     private var statusLine: some View {
         if liveStream != nil, screen.lockState == .locked {
-            Label("已锁定", systemImage: "lock.fill")
+            Label(L("Locked"), systemImage: "lock.fill")
                 .foregroundStyle(.secondary)
         } else if screen.isConnecting {
             ProgressView().controlSize(.mini)
-            Text(screen.status ?? "正在连接…")
+            Text(screen.status ?? L("Connecting…"))
                 .foregroundStyle(.secondary)
         } else if let error = screen.connectionError {
-            Label("连接失败", systemImage: "exclamationmark.triangle.fill")
+            Label(L("Connection failed"), systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
                 .help(error)
         } else if liveStream == nil, status == nil {
-            Text(device.canStartSimulator ? "未启动" : "未连接")
+            Text(device.canStartSimulator ? L("Not running") : L("Not connected"))
                 .foregroundStyle(.secondary)
         }
     }
@@ -812,13 +812,13 @@ struct StageTile: View {
             .overlay {
                 if isHovered {
                     VStack(spacing: 6) {
-                        Text(style == .bare ? device.name : "点按以控制")
+                        Text(style == .bare ? device.name : L("Click to control"))
                             .font(.callout.weight(.semibold))
                             .lineLimit(1)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
                             .glassCapsule()
-                        Text(style == .bare ? "点按以控制" : "首次点按不会传给设备")
+                        Text(style == .bare ? L("Click to control") : L("The first click is not sent to the device"))
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.85))
                     }
@@ -828,7 +828,7 @@ struct StageTile: View {
                 }
             }
             .onTapGesture(perform: actions.activate)
-            .accessibilityLabel("控制\(device.name)")
+            .accessibilityLabel(L("Control \(device.name)"))
             .accessibilityAddTraits(.isButton)
     }
 
@@ -884,7 +884,7 @@ private struct StageCardResizer: View {
                             .onChanged { drag.resize(edge, $0.translation) }
                             .onEnded { _ in drag.end() }
                     )
-                    .help("拖动边缘缩放设备")
+                    .help(L("Drag an edge to resize the device"))
                     .frame(width: rect.width, height: rect.height)
                     .position(x: rect.midX, y: rect.midY)
             }
@@ -911,7 +911,7 @@ private struct StageCardResizer: View {
 /// Marks the device in control on a multi-device stage.
 struct ControlTag: View {
     var body: some View {
-        Text("控制中")
+        Text(L("Controlling"))
             .font(.system(size: 10.5, weight: .semibold))
             .foregroundStyle(Color.accentColor)
             .padding(.horizontal, 6)

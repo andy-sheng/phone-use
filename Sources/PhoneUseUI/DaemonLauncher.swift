@@ -21,8 +21,8 @@ public final class DaemonLauncher {
             switch self {
             case .runtimeMissing:
                 let name = PhoneUseConfiguration.current.displayName
-                return "The \(name) daemon runtime is missing. Run scripts/setup-dev.sh or reinstall \(name)."
-            case .didNotStart: return "The \(PhoneUseConfiguration.current.displayName) daemon did not start."
+                return L("The \(name) daemon runtime is missing. Run scripts/setup-dev.sh or reinstall \(name).")
+            case .didNotStart: return L("The \(PhoneUseConfiguration.current.displayName) daemon did not start.")
             }
         }
     }

@@ -20,24 +20,24 @@ extension RemoteOccupant {
         return .adaptive(light: brand.foreground, dark: brand.darkForeground)
     }
 
-    /// "Claude Code 正在使用" while an operation runs, "Claude Code 最近使用" after it.
-    var title: String { isOperating ? "\(name) 正在使用" : "\(name) 最近使用" }
+    /// "In use by Claude Code" while an operation runs, "Recently used by Claude Code" after it.
+    var title: String { isOperating ? L("In use by \(name)") : L("Recently used by \(name)") }
 
-    /// "phone-use · 8 秒前操作", or "phone-use · 正在执行操作" while an operation runs.
+    /// "phone-use · Active 8 sec ago", or "phone-use · Operation in progress" while one runs.
     func status(now: Date) -> String {
-        [detail, isOperating ? "正在执行操作" : Self.ago(lastActive, now: now) + "操作"]
+        [detail, isOperating ? L("Operation in progress") : L("Active \(Self.ago(lastActive, now: now))")]
             .compactMap { $0 }
             .joined(separator: " · ")
     }
 
-    /// "刚刚", "8 秒前", "3 分钟前". The Mac's clock may run slightly ahead, so the future reads as now.
+    /// "just now", "8 sec ago", "3 min ago". The Mac's clock may run slightly ahead, so the future reads as now.
     static func ago(_ date: Date, now: Date) -> String {
         let seconds = max(0, Int(now.timeIntervalSince(date)))
         switch seconds {
-        case ..<3: return "刚刚"
-        case ..<60: return "\(seconds) 秒前"
-        case ..<3600: return "\(seconds / 60) 分钟前"
-        default: return "\(seconds / 3600) 小时前"
+        case ..<3: return L("just now")
+        case ..<60: return L("\(seconds) sec ago")
+        case ..<3600: return L("\(seconds / 60) min ago")
+        default: return L("\(seconds / 3600) hr ago")
         }
     }
 }
@@ -103,7 +103,7 @@ struct AgentTag: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             HStack(spacing: 6) {
                 AgentBadge(occupant: occupant)
-                Text(occupant.isOperating ? "正在操作" : RemoteOccupant.ago(occupant.lastActive, now: context.date))
+                Text(occupant.isOperating ? L("In use") : RemoteOccupant.ago(occupant.lastActive, now: context.date))
                     .monospacedDigit()
                     .foregroundStyle(occupant.isOperating ? Color(.label) : Color(.secondaryLabel))
                 if let detail = occupant.detail {
@@ -115,7 +115,7 @@ struct AgentTag: View {
             .font(.footnote)
             .lineLimit(1)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(occupant.title)，\(occupant.status(now: context.date))")
+            .accessibilityLabel(L("\(occupant.title), \(occupant.status(now: context.date))"))
         }
     }
 }
@@ -155,7 +155,7 @@ struct AgentBanner: View {
                 }
                 .lineLimit(1)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(occupant.title)，\(occupant.status(now: context.date))")
+                .accessibilityLabel(L("\(occupant.title), \(occupant.status(now: context.date))"))
             }
         }
         .foregroundStyle(.white)

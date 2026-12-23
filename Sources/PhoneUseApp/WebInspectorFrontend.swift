@@ -77,7 +77,7 @@ struct WebInspectorFrontend: NSViewRepresentable {
                         struct ChromeEndpoint: Decodable { let url: URL }
                         let entry = try JSONDecoder().decode(ChromeEndpoint.self, from: data).url
                         guard entry.scheme == "https", entry.host == "chrome-devtools-frontend.appspot.com",
-                              entry.path.hasPrefix("/serve_rev/@") else { throw InspectorError("Chrome DevTools 入口无效。") }
+                              entry.path.hasPrefix("/serve_rev/@") else { throw InspectorError(L("Invalid Chrome DevTools entry point.")) }
                         let host = ChromeInspectorHost(entry: entry, send: { continuation.yield($0) }) { [weak self] message in
                             self?.report?(message)
                             self?.stop()
@@ -115,27 +115,27 @@ struct WebInspectorFrontend: NSViewRepresentable {
                   ["initWithConfiguration:", "loadForDebuggable:backendCommandsURL:", "setDelegate:",
                    "window", "webView", "sendMessageToFrontend:", "close"].allSatisfy({
                       class_getInstanceMethod(type, NSSelectorFromString($0)) != nil
-                  }) else { throw InspectorError("当前 macOS 的 WebKit 无法提供远程网页检查器。") }
+                  }) else { throw InspectorError(L("WebKit in this version of macOS has no remote web inspector.")) }
 
             let target = info.init()
             let kinds = ["itml", "javascript", "service-worker", "page", "web-page"]
             guard let kind = kinds.firstIndex(of: endpoint.kind),
                   let url = URL(string: "inspector-resource:///" + endpoint.commands) else {
-                throw InspectorError("当前 WebKit 无法识别此页面的调试协议。")
+                throw InspectorError(L("This version of WebKit does not recognize the page's debugging protocol."))
             }
             let properties: [String: Any] = ["debuggableType": kind, "targetPlatformName": "iOS",
                                              "targetProductVersion": device.productVersion ?? "",
                                              "targetBuildVersion": device.buildVersion ?? "", "targetIsSimulator": false]
             for (key, value) in properties {
                 guard target.responds(to: NSSelectorFromString("set" + key.prefix(1).uppercased() + key.dropFirst() + ":"))
-                else { throw InspectorError("当前 macOS 的 WebKit 缺少目标属性 " + key) }
+                else { throw InspectorError(L("WebKit in this version of macOS is missing the target property \(key)")) }
                 target.setValue(value, forKey: key)
             }
             let inspector = unsafeBitCast(type, to: RemoteInspectorSPI.Type.self).init(configuration: configuration.init())
             controller = inspector
             inspector.delegate = self
             inspector.load(target, commands: url as NSURL)
-            guard let webView = inspector.webView else { throw InspectorError("WebKit 未能创建网页检查器视图。") }
+            guard let webView = inspector.webView else { throw InspectorError(L("WebKit could not create the web inspector view.")) }
             // WebKit creates a standalone window for Safari. Keep its frontend in the workspace.
             inspector.window?.alphaValue = 0
             inspector.window?.ignoresMouseEvents = true
@@ -160,7 +160,7 @@ struct WebInspectorFrontend: NSViewRepresentable {
 
         @objc(inspectorViewControllerInspectorDidClose:)
         func inspectorClosed(_ inspector: NSObject) {
-            report?("网页检查器已关闭。")
+            report?(L("The web inspector is closed."))
             stop()
         }
 

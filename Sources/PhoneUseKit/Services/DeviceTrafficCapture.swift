@@ -54,7 +54,7 @@ extension DeviceSummary {
     /// Live capture requires a USB connection; a Wi-Fi link would capture its own stream.
     public func trafficCapture(_ action: DeviceTrafficAction, after cursor: Int = 0) async throws -> DeviceTrafficSnapshot {
         guard platform == .ios, !isSimulator, isReady else {
-            throw DeviceHubError.capabilityUnavailable("Traffic capture requires a ready physical iPhone or iPad")
+            throw DeviceHubError.capabilityUnavailable(L("Traffic capture requires a ready physical iPhone or iPad"))
         }
         return try await DaemonClient.withClient {
             try await $0.trafficCapture(udid: udid, action: action.rawValue, after: cursor)

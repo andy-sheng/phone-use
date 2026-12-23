@@ -66,7 +66,7 @@ final class FeedRemoteBackend: RemoteDeviceBackend {
         if let avd = device.stoppedAVDName {
             let adb = try await DeviceHub.shared.androidADBPath()
             guard let emulator = AndroidEmulators.emulatorPath(adb: adb) else {
-                throw DeviceHubError.capabilityUnavailable("Android SDK 的 emulator 工具（Mac 上未找到）")
+                throw DeviceHubError.capabilityUnavailable(L("The Android SDK emulator tool (not found on the Mac)"))
             }
             return try await AndroidEmulators.start(avd, emulator: emulator, adb: adb,
                                                     logDirectory: PhoneUseConfiguration.current.logDirectory)
@@ -164,7 +164,7 @@ final class FeedRemoteScreen: RemoteScreen {
     func audio() -> AsyncThrowingStream<DeviceAudioPacket, Error> {
         let feed = feed
         return audioFeeds.listen(to: device.id) {
-            guard let session = feed.session else { throw DeviceHubError.deviceNotReady("设备画面正在重新连接") }
+            guard let session = feed.session else { throw DeviceHubError.deviceNotReady(L("The device screen is reconnecting")) }
             return try await session.androidAudio()
         }
     }
@@ -176,7 +176,7 @@ final class FeedRemoteScreen: RemoteScreen {
     }
 
     private func liveSession() throws -> DeviceSession {
-        guard let session = feed.session else { throw DeviceHubError.deviceNotReady("设备画面正在重新连接") }
+        guard let session = feed.session else { throw DeviceHubError.deviceNotReady(L("The device screen is reconnecting")) }
         return session
     }
 
@@ -190,9 +190,9 @@ final class FeedRemoteScreen: RemoteScreen {
         case .geometry:
             videoSource.update(stream: feed.stream, rotation: feed.frameRotation)
         case .streamError(let message), .touchError(let message): onEvent?(.notice(message))
-        case .phase(.preparing): onEvent?(.notice("正在重新连接画面…"))
+        case .phase(.preparing): onEvent?(.notice(L("Reconnecting to the screen…")))
         case .phase(.failed(let message)): onEvent?(.ended(message))
-        case .ended: onEvent?(.ended("设备会话已在 Mac 上关闭"))
+        case .ended: onEvent?(.ended(L("The device session was closed on the Mac")))
         default: break
         }
     }

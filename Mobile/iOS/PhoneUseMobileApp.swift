@@ -147,7 +147,7 @@ struct PhoneUseMobileApp: App {
             if phase == .active, previous == .background { store.restartBrowsing() }
         }
 
-        WindowGroup("设备", for: DeviceWindowValue.self) { $value in
+        WindowGroup(L("Device"), for: DeviceWindowValue.self) { $value in
             DeviceWindow(value: $value)
                 .environmentObject(store)
                 .tint(MobileTheme.accent)

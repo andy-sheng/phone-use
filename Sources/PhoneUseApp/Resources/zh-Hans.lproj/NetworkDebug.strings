@@ -1,0 +1,4 @@
+/* Simplified Chinese for the English messages of phoneuse_network_debug.py. */
+"Launching the app timed out. Start the app again from the simulator" = "启动应用超时，请从模拟器重新启动目标应用";
+"Resuming timed out. Start the app again from the simulator" = "恢复超时，请从模拟器重新启动目标应用";
+"Start the app again from the simulator: %@" = "请从模拟器重新启动目标应用：%@";

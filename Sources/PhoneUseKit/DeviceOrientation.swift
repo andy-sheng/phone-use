@@ -85,7 +85,7 @@ public enum DeviceOrientation: String, CaseIterable, Sendable {
     private static func query(_ command: [String], deviceID: String) async throws -> DevicePose {
         let result = try await DeviceCtl.run(["device", "orientation"] + command + ["--device", deviceID], timeout: 5)
         guard let orientation = parse(result) else {
-            throw DeviceHubError.serviceFailed("The device did not report its screen orientation")
+            throw DeviceHubError.serviceFailed(L("The device did not report its screen orientation"))
         }
         return DevicePose(orientation: orientation, isLocked: result["deviceIsOrientationLocked"] as? Bool == true)
     }
@@ -125,7 +125,7 @@ extension DeviceOrientation {
         guard self != .portrait else { return image }
         let rotated = CIImage(cgImage: image).oriented(imageOrientation)
         guard let result = Self.context.createCGImage(rotated, from: rotated.extent) else {
-            throw DeviceHubError.serviceFailed("Could not rotate the screenshot")
+            throw DeviceHubError.serviceFailed(L("Could not rotate the screenshot"))
         }
         return result
     }

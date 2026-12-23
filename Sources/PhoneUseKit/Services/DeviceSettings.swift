@@ -207,13 +207,13 @@ protocol DeviceSettingsBackend: Sendable {
 
 extension DeviceSettingsBackend {
     var canRecord: Bool { false }
-    func voiceOver() async throws -> Bool { throw Self.unsupported("VoiceOver") }
-    func setVoiceOver(_ enabled: Bool) async throws { throw Self.unsupported("VoiceOver") }
-    func audio() async throws -> DeviceSettings.Audio { throw Self.unsupported("Audio") }
+    func voiceOver() async throws -> Bool { throw Self.unsupported(L("VoiceOver")) }
+    func setVoiceOver(_ enabled: Bool) async throws { throw Self.unsupported(L("VoiceOver")) }
+    func audio() async throws -> DeviceSettings.Audio { throw Self.unsupported(L("Audio")) }
     func setAudio(volume: Int?, output: DeviceSettings.AudioRoute?, input: DeviceSettings.AudioRoute?) async throws {
-        throw Self.unsupported("Audio")
+        throw Self.unsupported(L("Audio"))
     }
-    func startRecording(to destination: URL) throws -> ScreenRecording { throw Self.unsupported("Screen recording") }
+    func startRecording(to destination: URL) throws -> ScreenRecording { throw Self.unsupported(L("Screen recording")) }
 
     static func unsupported(_ name: String) -> DeviceHubError {
         .capabilityUnavailable(name)
@@ -252,7 +252,7 @@ public final class ScreenRecording: ScreenRecordingSession, @unchecked Sendable 
         guard FileManager.default.fileExists(atPath: destination.path) else {
             let detail = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            throw DeviceHubError.serviceFailed(detail.isEmpty ? "The screen recording was not saved." : detail)
+            throw DeviceHubError.serviceFailed(detail.isEmpty ? L("The screen recording was not saved.") : detail)
         }
         return destination
     }

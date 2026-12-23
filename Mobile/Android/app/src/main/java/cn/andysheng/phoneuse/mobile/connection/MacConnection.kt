@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntSize
 import androidx.core.content.edit
+import cn.andysheng.phoneuse.mobile.R
 import cn.andysheng.phoneuse.mobile.data.HostStore
 import cn.andysheng.phoneuse.mobile.media.CompositeRecorder
 import cn.andysheng.phoneuse.mobile.media.MediaRouter
@@ -18,6 +19,7 @@ import cn.andysheng.phoneuse.mobile.media.ScreenRecorder
 import cn.andysheng.phoneuse.mobile.media.ScreenshotSaver
 import cn.andysheng.phoneuse.mobile.media.VideoSaver
 import cn.andysheng.phoneuse.mobile.media.VideoSink
+import cn.andysheng.phoneuse.mobile.string
 import cn.andysheng.phoneuse.remote.ClientMessage
 import cn.andysheng.phoneuse.remote.REMOTE_CLIPBOARD_LIMIT
 import cn.andysheng.phoneuse.remote.REMOTE_MAXIMUM_SHOWN_DEVICES
@@ -322,20 +324,20 @@ class MacConnection(val host: RemoteHost, private val store: HostStore, context:
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                lost(RemoteError.from(e).message ?: "无法连接")
+                lost(RemoteError.from(e).message ?: string(R.string.cannot_connect))
                 return@launch
             }
             attach(session)
             try {
                 for (event in session.events) handle(event)
-                lost("与 ${session.hostName} 的连接已断开")
+                lost(string(R.string.connection_lost, session.hostName))
             } catch (e: CancellationException) {
                 session.close()
                 throw e
             } catch (e: Throwable) {
                 val error = RemoteError.from(e)
-                lost(if (error is RemoteError.Closed || error is RemoteError.TimedOut) "与 ${session.hostName} 的连接已断开"
-                     else error.message ?: "连接已断开")
+                lost(if (error is RemoteError.Closed || error is RemoteError.TimedOut) string(R.string.connection_lost, session.hostName)
+                     else error.message ?: string(R.string.disconnected))
             }
         }
     }
@@ -503,7 +505,7 @@ class MacConnection(val host: RemoteHost, private val store: HostStore, context:
         // On the stage with previews, the first preview comes up when the large device goes.
         val successors = if (isPrimaryStage) previewSlots.filter { it != previousFocus } else previousIDs
         holdsThumbnails = true
-        if (isRecording && ids.toSet() != previousIDs.toSet()) stopRecording("显示的设备已变化，录屏已结束")
+        if (isRecording && ids.toSet() != previousIDs.toSet()) stopRecording(string(R.string.recording_ended_devices_changed))
         for (shown in previous) {
             if (shown.deviceID in ids) continue
             router.stop(shown.deviceID)
@@ -661,7 +663,7 @@ class MacConnection(val host: RemoteHost, private val store: HostStore, context:
         val now = SystemClock.elapsedRealtime()
         if (now - refusedControlAt < 3000 && refusedControlAt != 0L) return
         refusedControlAt = now
-        notify("这就是正在使用的这台${ThisDevice.NAME}，可以查看画面，但不能在这里操控它自己")
+        notify(string(R.string.cannot_control_this_device, ThisDevice.name))
     }
 
     /** Typed text, in messages the Mac takes. */
@@ -696,9 +698,9 @@ class MacConnection(val host: RemoteHost, private val store: HostStore, context:
     fun startAudio(deviceID: String) {
         val shown = screens.firstOrNull { it.deviceID == deviceID }?.takeIf { it.isOpen } ?: return
         val stream = shown.stream
-        if (!canPlayAudio || stream == null) return notify("请将 Mac 上的 PhoneUse 更新到最新版本，以播放设备声音")
+        if (!canPlayAudio || stream == null) return notify(string(R.string.update_mac_to_play_sound))
         if (shown.capabilities?.audio != true) {
-            return notify(if (shown.platform == RemotePlatform.ANDROID) "转发声音需要 Android 11 或更高版本" else "暂不支持播放这台设备的声音")
+            return notify(if (shown.platform == RemotePlatform.ANDROID) string(R.string.sound_requires_android_11) else string(R.string.sound_unsupported))
         }
         audioDeviceID = deviceID
         audioPlaying = false
@@ -723,7 +725,7 @@ class MacConnection(val host: RemoteHost, private val store: HostStore, context:
     /** Asks for the focused device's clipboard; the reply goes onto this phone's clipboard. */
     fun copyFromDevice() {
         if (screen?.capabilities == null) return
-        if (!canCopyFromDevice) return notify("请将 Mac 上的 PhoneUse 更新到最新版本，以复制设备上的文字")
+        if (!canCopyFromDevice) return notify(string(R.string.update_mac_to_copy_text))
         session?.post(ClientMessage.ReadClipboard)
     }
 
@@ -732,7 +734,7 @@ class MacConnection(val host: RemoteHost, private val store: HostStore, context:
         if (screen?.capabilities == null) return
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-        if (text.isNullOrEmpty()) return notify("${ThisDevice.NAME}剪贴板中没有文字")
+        if (text.isNullOrEmpty()) return notify(string(R.string.clipboard_empty, ThisDevice.name))
         paste(text)
     }
 
@@ -745,17 +747,17 @@ class MacConnection(val host: RemoteHost, private val store: HostStore, context:
         if (isThisDevice(focused.deviceID)) return refuseControllingThisDevice()
         // Older Macs take only short text, typed rather than pasted.
         val limit = if (capabilities.clipboard) REMOTE_CLIPBOARD_LIMIT else REMOTE_TEXT_LIMIT
-        if (text.length > limit) return notify("文字超过 $limit 字，无法粘贴")
+        if (text.length > limit) return notify(string(R.string.text_too_long_to_paste, limit))
         session?.post(if (capabilities.clipboard) ClientMessage.Paste(text) else ClientMessage.Text(text))
-        notify("已粘贴到 ${focused.name}")
+        notify(string(R.string.pasted_to, focused.name))
     }
 
     private fun receivedClipboard(text: String, deviceID: String) {
         val shown = screens.firstOrNull { it.deviceID == deviceID } ?: return
-        if (text.isEmpty()) return notify("${shown.name} 的剪贴板中没有文字")
+        if (text.isEmpty()) return notify(string(R.string.device_clipboard_empty, shown.name))
         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(shown.name, text))
         val line = text.lineSequence().firstOrNull() ?: text
-        notify("已复制到${ThisDevice.NAME}：${if (line.length > 24) line.take(24) + "…" else line}")
+        notify(string(R.string.copied_to, ThisDevice.name, if (line.length > 24) line.take(24) + "…" else line))
     }
 
     // MARK: Recording
@@ -778,10 +780,10 @@ class MacConnection(val host: RemoteHost, private val store: HostStore, context:
         }
         recorder.onNeedsKeyFrame = { scope.launch { requestKeyFrame() } }
         recorder.onInterrupted = { message -> scope.launch { stopRecording(message) } }
-        if (!recorder.start()) return notify("无法开始录屏")
+        if (!recorder.start()) return notify(string(R.string.recording_could_not_start))
         this.recorder = recorder
         // The file is named for what it shows: one device, or the first of those side by side.
-        recordingName = if (screens.size > 1) "${screens[0].name} 等 ${screens.size} 台" else screens[0].name
+        recordingName = if (screens.size > 1) string(R.string.name_and_more_devices, screens[0].name, screens.size) else screens[0].name
         router.setRecorder(recorder)
         recordingStartedAt = SystemClock.elapsedRealtime()
     }
@@ -792,16 +794,16 @@ class MacConnection(val host: RemoteHost, private val store: HostStore, context:
         this.recorder = null
         router.setRecorder(null)
         recordingStartedAt = null
-        val name = recordingName ?: "设备"
+        val name = recordingName ?: string(R.string.device)
         recordingName = null
         // Finishing outlives the connection's scope, which a closing page cancels.
         CoroutineScope(Dispatchers.Main.immediate).launch {
             when (val result = recorder.finish()) {
                 is RecordingResult.Saved -> VideoSaver.save(context, result.file, name)
-                    .onSuccess { notify(reason?.let { "$it，已存入相册" } ?: "录屏已存入相册") }
-                    .onFailure { notify("保存录屏失败：${it.message ?: it.javaClass.simpleName}") }
-                RecordingResult.Empty -> notify(reason ?: "没有录到画面")
-                is RecordingResult.Failed -> notify("保存录屏失败：${result.message}")
+                    .onSuccess { notify(reason?.let { string(R.string.message_saved_to_gallery, it) } ?: string(R.string.recording_saved_to_gallery)) }
+                    .onFailure { notify(string(R.string.recording_save_failed, it.message ?: it.javaClass.simpleName)) }
+                RecordingResult.Empty -> notify(reason ?: string(R.string.nothing_was_recorded))
+                is RecordingResult.Failed -> notify(string(R.string.recording_save_failed, result.message))
             }
         }
     }
@@ -851,11 +853,11 @@ class MacConnection(val host: RemoteHost, private val store: HostStore, context:
             is RemoteSession.Event.Video -> router.deliver(event.packet)
             is RemoteSession.Event.Audio -> router.deliver(event.packet)
             is RemoteSession.Event.Screenshot -> {
-                val name = screen?.name ?: "设备"
+                val name = screen?.name ?: string(R.string.device)
                 scope.launch {
                     ScreenshotSaver.save(context, event.screenshot.png, name)
-                        .onSuccess { notify("截图已存入相册") }
-                        .onFailure { notify("保存截图失败：${it.message ?: it.javaClass.simpleName}") }
+                        .onSuccess { notify(string(R.string.screenshot_saved_to_gallery)) }
+                        .onFailure { notify(string(R.string.screenshot_save_failed, it.message ?: it.javaClass.simpleName)) }
                 }
             }
         }
@@ -890,7 +892,7 @@ class MacConnection(val host: RemoteHost, private val store: HostStore, context:
                 if (index < 0) return
                 router.stop(message.deviceID)
                 screens = screens.toMutableList().also {
-                    it[index] = it[index].copy(closedReason = message.reason ?: "设备画面已关闭")
+                    it[index] = it[index].copy(closedReason = message.reason.orEmpty())
                 }
                 // Side by side, the other devices go on being recorded.
                 if (screens.size == 1) stopRecording()
@@ -912,7 +914,7 @@ class MacConnection(val host: RemoteHost, private val store: HostStore, context:
             }
             is ServerMessage.StartFailed -> {
                 starting = starting - message.deviceID
-                notify("无法启动 ${device(message.deviceID)?.name ?: "模拟器"}：${message.reason}")
+                notify(string(R.string.start_failed, device(message.deviceID)?.name ?: string(R.string.simulator), message.reason))
             }
             is ServerMessage.Clipboard -> receivedClipboard(message.text, message.deviceID)
             is ServerMessage.Notice -> notify(message.message)
@@ -949,12 +951,12 @@ class MacConnection(val host: RemoteHost, private val store: HostStore, context:
             opens && screens.isEmpty() -> readyToOpen = device
             opens && canShowSeveral && screens.none { it.deviceID == device.id } -> {
                 // Adding it would end the recording.
-                if (isRecording) return notify("${device.name} 已就绪，录屏结束后可添加")
+                if (isRecording) return notify(string(R.string.ready_after_recording, device.name))
                 // Joins the devices shown where they are: the stack of small windows, or the stage.
                 add(listOf(device.id))
-                notify("${device.name} 已启动")
+                notify(string(R.string.device_started, device.name))
             }
-            else -> notify("${device.name} 已启动")
+            else -> notify(string(R.string.device_started, device.name))
         }
     }
 

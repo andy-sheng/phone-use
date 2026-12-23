@@ -10,10 +10,10 @@ struct DeviceGroup: Codable, Equatable, Identifiable {
     /// Where the user put each device; empty while the group keeps itself tidy.
     var placements: [DeviceSummary.ID: StagePlacement] = [:]
 
-    /// The first "同屏 N" no other group has.
+    /// The first "Group N" no other group has.
     static func defaultName(among groups: [DeviceGroup]) -> String {
         let names = Set(groups.map(\.name))
-        return (1...).lazy.map { "同屏 \($0)" }.first { !names.contains($0) }!
+        return (1...).lazy.map { L("Group \($0)") }.first { !names.contains($0) }!
     }
 }
 
@@ -89,7 +89,7 @@ struct DeviceGroupRow: View {
                         .fontWeight(.semibold)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    Text("\(group.deviceIDs.count) 台")
+                    Text(L("\(group.deviceIDs.count)"))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .fixedSize()
@@ -103,14 +103,14 @@ struct DeviceGroupRow: View {
         .padding(.vertical, 3)
         .help(subtitle)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("同屏 \(group.name)，\(subtitle)")
+        .accessibilityLabel(L("Group \(group.name), \(subtitle)"))
         .tag(SidebarItem.group(group.id))
     }
 
     private var subtitle: String {
-        guard !group.deviceIDs.isEmpty else { return "还没有设备" }
+        guard !group.deviceIDs.isEmpty else { return L("No devices yet") }
         let missing = group.deviceIDs.count - devices.count
-        return (devices.map(\.name) + (missing > 0 ? ["\(missing) 台未找到"] : [])).joined(separator: "、")
+        return (devices.map(\.name) + (missing > 0 ? [L("\(missing) not found")] : [])).joined(separator: L(", "))
     }
 }
 
@@ -149,12 +149,12 @@ struct DeviceGroupEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(group == nil ? "新建同屏" : "编辑同屏").font(.headline)
-            TextField("名称", text: $name, prompt: Text(defaultName))
+            Text(group == nil ? L("New Group") : L("Edit Group")).font(.headline)
+            TextField(L("Name"), text: $name, prompt: Text(defaultName))
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("group.name")
             VStack(alignment: .leading, spacing: 6) {
-                Text("选择要一起显示的设备").font(.callout).foregroundStyle(.secondary)
+                Text(L("Choose devices to show together")).font(.callout).foregroundStyle(.secondary)
                 List {
                     ForEach(model.availableDevices + model.hibernatedDevices + model.unavailableDevices) { device in
                         row(device.id) {
@@ -162,7 +162,7 @@ struct DeviceGroupEditor: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(device.name)
                                 Text([device.osDescription ?? device.platformName,
-                                      device.isAttached || device.isSimulator ? device.connectionDescription : "未连接"]
+                                      device.isAttached || device.isSimulator ? device.connectionDescription : L("Not connected")]
                                     .joined(separator: " · "))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -177,7 +177,7 @@ struct DeviceGroupEditor: View {
                                 .foregroundStyle(.secondary)
                                 .frame(width: 32, height: 32)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text("未找到的设备")
+                                Text(L("Device not found"))
                                 Text(id).font(.caption).foregroundStyle(.secondary)
                             }
                             .lineLimit(1)
@@ -188,12 +188,12 @@ struct DeviceGroupEditor: View {
                 .frame(height: 300)
             }
             HStack {
-                Text(deviceIDs.count < Self.minimumDevices ? "至少选择 \(Self.minimumDevices) 台设备" : "已选 \(deviceIDs.count) 台")
+                Text(deviceIDs.count < Self.minimumDevices ? L("Choose at least \(Self.minimumDevices) devices") : L("\(deviceIDs.count) selected"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(group == nil ? "创建" : "存储", action: save)
+                Button(L("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(group == nil ? L("Create") : L("Save"), action: save)
                     .keyboardShortcut(.defaultAction)
                     .disabled(deviceIDs.count < Self.minimumDevices)
             }

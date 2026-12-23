@@ -9,6 +9,17 @@ public enum ScreenStreamKind: String, Sendable {
     case scrcpy = "Android video"
     case simulator = "Simulator display"
     case screenshots = "Screenshots"
+
+    /// The name in the app's language.
+    public var title: String {
+        switch self {
+        case .mirror: L("Mirror")
+        case .usb: L("USB video")
+        case .scrcpy: L("Android video")
+        case .simulator: L("Simulator display")
+        case .screenshots: L("Screenshots")
+        }
+    }
 }
 
 public enum ScreenStreamRecoveryPolicy: Equatable, Sendable {
@@ -65,7 +76,7 @@ public extension ScreenStream {
     nonisolated func addNewFrameObserver(_ handler: @escaping @Sendable () -> Void) -> UUID? { nil }
     nonisolated func removeNewFrameObserver(_ token: UUID) {}
     func startRecording(to destination: URL) throws -> any ScreenRecordingSession {
-        throw DeviceHubError.capabilityUnavailable("Recording this screen stream")
+        throw DeviceHubError.capabilityUnavailable(L("Recording this screen stream"))
     }
 }
 

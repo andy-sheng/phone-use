@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.os.Environment
 import android.provider.MediaStore
+import cn.andysheng.phoneuse.mobile.R
+import cn.andysheng.phoneuse.mobile.string
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -24,9 +26,9 @@ object ScreenshotSaver {
             }
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
-                ?: error("无法创建图片")
+                ?: error(string(R.string.image_not_created))
             try {
-                resolver.openOutputStream(uri)?.use { it.write(png) } ?: error("无法写入图片")
+                resolver.openOutputStream(uri)?.use { it.write(png) } ?: error(string(R.string.image_not_written))
                 resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
             } catch (e: Exception) {
                 resolver.delete(uri, null, null)

@@ -33,7 +33,7 @@ class RemoteVideoPacket(
             val stream = when (reader.byte()) {
                 KIND -> null
                 TAGGED_KIND -> reader.byte()
-                else -> throw RemoteError.ProtocolViolation("不是视频帧")
+                else -> throw RemoteError.ProtocolViolation(localized("not a video frame", "不是视频帧"))
             }
             val flags = reader.byte()
             val width = reader.uint32()
@@ -42,14 +42,14 @@ class RemoteVideoPacket(
             val sets = ArrayList<ByteArray>(2)
             if (flags and 2 != 0) {
                 val count = reader.byte()
-                if (count == 0) throw RemoteError.ProtocolViolation("参数集为空")
+                if (count == 0) throw RemoteError.ProtocolViolation(localized("the parameter set is empty", "参数集为空"))
                 repeat(count) {
                     val length = (reader.byte() shl 8) or reader.byte()
                     sets.add(reader.bytes(length))
                 }
             }
-            if (width !in 1L..16384L || height !in 1L..16384L) throw RemoteError.ProtocolViolation("画面尺寸无效")
-            if (reader.remaining == 0) throw RemoteError.ProtocolViolation("视频帧为空")
+            if (width !in 1L..16384L || height !in 1L..16384L) throw RemoteError.ProtocolViolation(localized("invalid picture size", "画面尺寸无效"))
+            if (reader.remaining == 0) throw RemoteError.ProtocolViolation(localized("the video frame is empty", "视频帧为空"))
             return RemoteVideoPacket(stream, flags and 1 != 0, width.toInt(), height.toInt(), timestamp, sets, data, reader.offset)
         }
     }
@@ -71,11 +71,11 @@ class RemoteAudioPacket(
 
         fun decode(data: ByteArray): RemoteAudioPacket {
             val reader = ByteReader(data)
-            if (reader.byte() != KIND) throw RemoteError.ProtocolViolation("不是音频帧")
+            if (reader.byte() != KIND) throw RemoteError.ProtocolViolation(localized("not an audio frame", "不是音频帧"))
             val stream = reader.byte()
             val flags = reader.byte()
             val timestamp = (reader.uint32() shl 32) or reader.uint32()
-            if (reader.remaining == 0) throw RemoteError.ProtocolViolation("音频帧为空")
+            if (reader.remaining == 0) throw RemoteError.ProtocolViolation(localized("the audio frame is empty", "音频帧为空"))
             return RemoteAudioPacket(stream, flags and 1 != 0, timestamp, reader.bytes(reader.remaining))
         }
     }
@@ -87,7 +87,7 @@ class RemoteScreenshot(val png: ByteArray) {
         const val KIND: Int = 2
 
         fun decode(data: ByteArray): RemoteScreenshot {
-            if (data.size < 2 || data[0].toInt() != KIND) throw RemoteError.ProtocolViolation("不是截图")
+            if (data.size < 2 || data[0].toInt() != KIND) throw RemoteError.ProtocolViolation(localized("not a screenshot", "不是截图"))
             return RemoteScreenshot(data.copyOfRange(1, data.size))
         }
     }
@@ -100,7 +100,7 @@ internal class ByteReader(private val data: ByteArray) {
     val remaining: Int get() = data.size - offset
 
     fun byte(): Int {
-        if (offset >= data.size) throw RemoteError.ProtocolViolation("数据不完整")
+        if (offset >= data.size) throw RemoteError.ProtocolViolation(localized("incomplete data", "数据不完整"))
         return data[offset++].toInt() and 0xFF
     }
 
@@ -111,7 +111,7 @@ internal class ByteReader(private val data: ByteArray) {
     }
 
     fun bytes(count: Int): ByteArray {
-        if (count < 0 || remaining < count) throw RemoteError.ProtocolViolation("数据不完整")
+        if (count < 0 || remaining < count) throw RemoteError.ProtocolViolation(localized("incomplete data", "数据不完整"))
         val result = data.copyOfRange(offset, offset + count)
         offset += count
         return result

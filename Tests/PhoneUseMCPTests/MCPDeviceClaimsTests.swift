@@ -231,7 +231,7 @@ final class MCPDeviceClaimsTests: XCTestCase {
         XCTAssertEqual(MCPClient(name: "codex-mcp-client").displayName, "Codex")
         XCTAssertEqual(MCPClient(name: "my-agent", title: "My Agent").displayName, "My Agent")
         XCTAssertEqual(MCPClient(name: "my-agent").displayName, "my-agent")
-        XCTAssertEqual(MCPClient().displayName, "AI 助手")
+        XCTAssertEqual(MCPClient().displayName, "AI Assistant")
         XCTAssertEqual(MCPClient(name: "claude-code").brand.background, 0xC15F3C)
         let codex = MCPClient(name: "codex-mcp-client").brand
         XCTAssertNotEqual(codex.background, codex.darkBackground, "a monochrome brand inverts in dark mode")

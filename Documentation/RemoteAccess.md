@@ -64,7 +64,7 @@ computer name and otherwise shows a generic Mac.
   received at pairing, for example a Tailscale address.
 - The port is automatic by default: the system picks one the first time, and it is reused
   while it stays free. If it is busy at launch, the system picks another. In Settings ›
-  iPhone 与 iPad › 端口 the user can fix a port between 1024 and 65535, for example to allow
+  iPhone and iPad › Port the user can fix a port between 1024 and 65535, for example to allow
   it through a firewall or router. A fixed port is never swapped silently. If it is busy,
   starting fails with an error in Settings. Changing the port starts the new listener
   before the old one closes, so a busy port changes nothing and open sessions continue.
@@ -103,7 +103,7 @@ iPhone RemoteClient ─TLS→ 127.0.0.1:ephemeral ⇄ 127.0.0.1:27183 ⇠usbmuxd
   UDID the Mac lists the device under (older Macs leave it out). The app cannot read its own
   UDID, so it keeps this one (`RemoteUSBListener.thisDeviceID`, compared without hyphens or
   case) to know itself in any Mac's device list, over the network too. That device is marked
-  "此 iPhone" and can be shown, but the app sends it no touches, keys, text or pastes: they
+  "This iPhone" and can be shown, but the app sends it no touches, keys, text or pastes: they
   would land on the picture on this very screen and go out again, and a tap meant to bring up
   another device would come back onto a different spot of the screen.
 - The Mac's relay splices into a second TLS listener of its own, bound to 127.0.0.1 with the
@@ -143,12 +143,12 @@ queued. Without it, a touch's end could overtake its start.
 
 ## Pairing
 
-1. In the Mac's Settings › iPhone 与 iPad, turn on remote access and choose
-   “配对新的 iPhone 或 iPad…”. The Mac shows a 4-digit code.
+1. In the Mac's Settings › iPhone and iPad, turn on remote access and choose
+   “Pair New iPhone or iPad…”. The Mac shows a 4-digit code.
 2. The iPhone lists Macs found over Bonjour or attached by USB. A Mac attached by USB pairs
    over the cable with the same code and key derivation as one found over Bonjour. For a Mac it does not find (another subnet,
-   a VPN, a forwarded port), the user chooses “输入 IP 地址配对…” and types one of the
-   addresses the Mac's settings list under 连接地址, as `address:port`.
+   a VPN, a forwarded port), the user chooses “Pair by IP Address…” and types one of the
+   addresses the Mac's settings list under Addresses, as `address:port`.
 3. The code is valid for 3 minutes and works for one pairing. Ten wrong attempts end the
    window. A wrong code already fails the TLS handshake. While the window is open the Mac
    accepts two pairing PSKs: identity `pair` with HKDF(code, salt: hostID), for a Mac
@@ -213,7 +213,7 @@ after the iPhone leaves. The Mac's own device list is unchanged.
 The device clipboard is read through the platform's own channel: scrcpy's `GET_CLIPBOARD` on
 Android, the CoreDevice pasteboard service over the tunnel on a physical iPhone (the same one
 `typeText` stages text on), and `devicectl device pasteboard` or `simctl pbpaste` on a
-simulator. On the iPhone, “从设备复制” puts the text on its clipboard and “粘贴到设备” sends
+simulator. On the iPhone, “Copy from Device” puts the text on its clipboard and “Paste to Device” sends
 the iPhone clipboard as `paste`, so text moves between two devices through the iPhone.
 
 Every device accepts keyboard input, including physical iPhones before iOS 27, as in the Mac preview.
@@ -228,8 +228,8 @@ passes the claims to `RemoteGateway.setOccupants`, which lists devices again to 
 subscribed client when they change, at the start and end of each call. Remote viewers
 themselves are not sent: an iPhone sees agents only.
 
-On the iPhone, a device row shows the agent's badge with “正在操作” or how long ago it acted.
-Over a single device's picture, a capsule says “Claude Code 正在使用” or “最近使用” with the
+On the iPhone, a device row shows the agent's badge with “In use” or how long ago it acted.
+Over a single device's picture, a capsule says “In use by Claude Code” or “Recently used by Claude Code” with the
 project and the last action, and its ring breathes while a call runs; the capsule hides
 with the controls and passes touches to the device. Side by side, each picture carries the
 agent's badge in its lower corner. The logos are `PhoneUseUI`'s `AgentMarks.xcassets`, bundled
@@ -273,7 +273,7 @@ in `RemoteOutbox` so dragging stays responsive.
 With `multiview`, any number of devices can be shown, like a video call's speaker view,
 gallery and minimized call (`MacConnection.Layout`):
 
-- **Small windows** (`windows`). “⌄” in the header, or “小窗” in the floating ball's menu,
+- **Small windows** (`windows`). “⌄” in the header, or “Minimize” in the floating ball's menu,
   shrinks the devices into small windows over the device list, which stays usable to open
   or start more; a device opened or started meanwhile joins the windows. The windows stack
   like windows on a desk (`FloatingWindowsLayer`): the one on top plays live, up to two
@@ -285,10 +285,10 @@ gallery and minimized call (`MacConnection.Layout`):
   it up alone; the others stay in the stack over its picture, and the device it replaced
   goes on top of the stack to tap back to.
 - **The stage** (`stage`), in two styles remembered for the next stage (`StageStyle`).
-  “主次” puts the focused device large with the others in a strip of live previews, below on
+  “Main Screen” puts the focused device large with the others in a strip of live previews, below on
   an upright iPhone, beside on a turned one, and on iPad wherever it leaves the large device
   clearly larger; tapping a preview swaps it with the large device, which takes the
-  preview's place. Only the large device takes input. “等尺寸” draws every device the same
+  preview's place. Only the large device takes input. “Equal Size” draws every device the same
   size: `RemoteGrid` picks the columns and rows that make the pictures largest, every cell
   shaped like the tallest picture, with a short last row centered. When every device at once
   would leave cells narrower than 64 points, `RemoteGrid.pageCapacity` splits them into
@@ -296,10 +296,10 @@ gallery and minimized call (`MacConnection.Layout`):
   device chips shows which one receives input; touching a device's picture focuses it, and
   its outline turns mint.
 
-The header's layout menu, the floating ball's “布局”, the list's “舞台” and the iPad
+The header's layout menu, the floating ball's “Layout”, the list's “Stage” and the iPad
 Device menu switch between them. “+” in the header, the rail or the floating ball's menu
-opens “添加设备”, which adds one ready device or all of them, or starts a simulator that
-joins the current layout once ready. The list's “选择” picks devices to open on the stage,
+opens “Add Devices”, which adds one ready device or all of them, or starts a simulator that
+joins the current layout once ready. The list's “Select” picks devices to open on the stage,
 and a row's menu adds one to the small windows. The controls, keyboard, clipboard, sound
 and screenshots act on the focused device.
 
@@ -323,7 +323,7 @@ device is shared by every listening client (`RemoteAudioFeeds`) and stops with t
 Binary kind 3 is `[stream][flags: 1 = AudioSpecificConfig][timestamp][AAC frame]`; timestamps
 follow the device's own timing on the Mac's video clock, re-anchored when they drift.
 
-On the iPhone, “声音” plays the focused device: `DeviceAudioPlayer` decodes with
+On the iPhone, “Sound” plays the focused device: `DeviceAudioPlayer` decodes with
 `AVAudioConverter` and plays through `AVAudioEngine`, keeping at most about 170 ms queued and
 dropping what piles up behind a slow link. Picture in Picture and sound share one mixable
 `.playback` session (`PlaybackAudioSession`), active while either holds it. Simulators and
@@ -351,7 +351,7 @@ audio session while a screen is open; the stream is silent and other audio keeps
 
 ### Recording
 
-With one device, “录制屏幕” writes the received H.264 access units into an MP4 with `AVAssetWriter` in
+With one device, “Record Screen” writes the received H.264 access units into an MP4 with `AVAssetWriter` in
 passthrough, without decoding or re-encoding (`ScreenRecorder`, fed by `MacConnection`'s
 video router before the decoder, so a paused PiP window keeps recording). Recording starts
 at the next key frame and asks the Mac for one. Sample times come from the Mac's frame
@@ -361,7 +361,7 @@ Because a passthrough track keeps one format, a rotation or size change ends the
 and keeps what was recorded. The movie goes to Photos (add-only access); closing the screen
 or losing the device stops and saves it.
 
-With several devices, “录制全部设备（同框）” records them in one movie (`CompositeRecorder`): each
+With several devices, “Record All Devices Together” records them in one movie (`CompositeRecorder`): each
 stream is decoded with VideoToolbox, the latest picture of each is drawn into the `RemoteGrid`
 that makes them largest within 1920 px on the long side (cells shaped like the tallest picture), and
 the result is encoded at up to 30 frames a second, skipping frames while nothing changes.
@@ -379,8 +379,8 @@ a keyboard and a pointer. In Slide Over or a narrow Split View the iPhone layout
 - **Sidebar.** `HostListView` is a `NavigationSplitView`: Macs in the sidebar, the selected
   Mac's devices beside them. Each window opens on the Mac it showed last (`SceneStorage`).
   On iPhone and in narrow windows it collapses into the familiar list that opens a Mac.
-- **Windows.** The app supports multiple scenes. “在新窗口中打开” in a device's context menu,
-  in selection mode, or in a screen's “更多” menu opens the devices in a `DeviceWindow`
+- **Windows.** The app supports multiple scenes. “Open in New Window” in a device's context menu,
+  in selection mode, or in a screen's “More” menu opens the devices in a `DeviceWindow`
   (`WindowGroup(for: DeviceWindowValue)`) for Split View and Stage Manager. Each window
   keeps its own session with the Mac, which serves several from one paired client; the
   window is titled with its devices, restores them after relaunch, and closes when its last
@@ -393,10 +393,10 @@ a keyboard and a pointer. In Slide Over or a narrow Split View the iPhone layout
   takes its keys without the on-screen keyboard: text, Return, Tab, Backspace, Escape and
   arrow keys, which repeat while held. ⌘V pastes the iPad clipboard into the device.
   Shortcuts with ⌘, ⌃ or ⌥ go to the app's menus.
-- **Device menu.** `DeviceCommands` adds a “设备” menu, in the iPadOS menu bar and the
+- **Device menu.** `DeviceCommands` adds a “Device” menu, in the iPadOS menu bar and the
   shortcut list shown while ⌘ is held, acting on the window in front (`focusedSceneValue`).
-  Shortcuts follow Simulator's: 主屏幕 ⇧⌘H, 最近使用 ⌃⇧⌘H, 锁定 ⌘L, 返回 ⌘[, rotation ⌘← ⌘→,
-  截图 ⌘S, 录屏 ⌘R, 键盘 ⌘K, 粘贴到设备 ⇧⌘V, 从设备拷贝 ⇧⌘C, 全屏 ⇧⌘F, and ⌘1–⌘9 to
+  Shortcuts follow Simulator's: Home ⇧⌘H, Recents ⌃⇧⌘H, Lock ⌘L, Back ⌘[, rotation ⌘← ⌘→,
+  Screenshot ⌘S, Record ⌘R, Keyboard ⌘K, Paste to Device ⇧⌘V, Copy from Device ⇧⌘C, Full Screen ⇧⌘F, and ⌘1–⌘9 to
   control one of several devices. The layouts are listed by name; ⌘0 enters or leaves the
   stage, ⇧⌘0 switches its style and ⇧⌘N adds devices. While the devices float in small
   windows over the list, the menu brings one up or puts them on the stage.
@@ -413,16 +413,16 @@ a keyboard and a pointer. In Slide Over or a narrow Split View the iPhone layout
 - Remote access is off by default.
 - When macOS refuses the app local network access, Bonjour fails with NoAuth right after the
   listener is ready. The listener comes back on its port without Bonjour (USB, VPN and entered
-  addresses keep working), and Settings asks for access with “打开本地网络设置” and “重试”.
+  addresses keep working), and Settings asks for access with “Open Local Network Settings” and “Retry”.
   Opening a pairing window also tries Bonjour again. Every ad-hoc rebuild is a new app to macOS
   and asks again.
 - While it is on, closing the last window does not quit the app and the MCP idle quit is
   suspended, so the iPhone can still reach the Mac. ⌘Q quits.
 - A device that an iPhone shows appears as occupied in the sidebar. An agent's claim wins
-  when both use the same device. “清除使用提示” closes the device for the iPhone.
+  when both use the same device. “Clear Activity Notice” closes the device for the iPhone.
 - While a paired iPhone is connected, the bottom of the main window's sidebar shows it: its
   name, the devices it shows and whether it came over USB, or the count when several are
-  connected. Clicking the row lists each iPhone and iPad and links to Settings › iPhone 与 iPad. The
+  connected. Clicking the row lists each iPhone and iPad and links to Settings › iPhone and iPad. The
   framework provides the slot (`deviceSidebarFooter`), and the app fills it (`RemoteClientsStatus`).
 - Settings reopens on the tab used last.
 

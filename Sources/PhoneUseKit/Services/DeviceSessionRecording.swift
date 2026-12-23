@@ -17,7 +17,7 @@ extension DeviceSession {
             return try settings.startRecording(to: destination)
         }
         guard let stream = await makeVideoScreenStream(for: self) else {
-            throw DeviceHubError.capabilityUnavailable("Screen recording on this connection")
+            throw DeviceHubError.capabilityUnavailable(L("Screen recording on this connection"))
         }
         do {
             let recording = try stream.startRecording(to: destination)
@@ -67,7 +67,7 @@ final class FeedRecordingOwner: ScreenRecordingSession {
         do {
             try await lease.connect()
             guard let stream = lease.feed.stream, stream.canRecord else {
-                throw DeviceHubError.capabilityUnavailable("Screen recording while the device shows screenshots instead of video")
+                throw DeviceHubError.capabilityUnavailable(L("Screen recording while the device shows screenshots instead of video"))
             }
             let owner = FeedRecordingOwner(lease: lease, recording: try stream.startRecording(to: destination))
             lease.observe { [weak owner] event in owner?.handle(event) }
@@ -81,7 +81,7 @@ final class FeedRecordingOwner: ScreenRecordingSession {
     private func handle(_ event: ScreenFeedEvent) {
         switch event {
         case .streamWillChange, .ended, .phase(.failed(_)):
-            (recording as? StreamRecording)?.fail("The device's video stream restarted. Start a new recording.")
+            (recording as? StreamRecording)?.fail(L("The device's video stream restarted. Start a new recording."))
         default: break
         }
     }

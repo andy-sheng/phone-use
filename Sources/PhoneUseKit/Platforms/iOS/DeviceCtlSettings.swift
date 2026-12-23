@@ -138,7 +138,7 @@ struct DeviceCtlSettings: DeviceSettingsBackend {
     }
 
     func startRecording(to destination: URL) throws -> ScreenRecording {
-        guard canRecord else { throw Self.unsupported("Screen recording") }
+        guard canRecord else { throw Self.unsupported(L("Screen recording")) }
         return try ScreenRecording(process: DeviceCtl.process([
             "device", "capture", "screen-record", "--device", identifier,
             "--destination", destination.path, "--quiet",

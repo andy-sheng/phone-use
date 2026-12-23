@@ -14,22 +14,22 @@ struct DeviceUnlockPanel: View {
     private var canEdit: Bool { !device.isAndroid || device.isReady }
 
     private var statusLabel: String {
-        if credentialStatus?.hasPIN == true { return UnlockCredential.Status.saved.rawValue }
-        if device.isSimulator && credentialStatus == .missing { return "默认按无密码解锁" }
-        return credentialStatus?.rawValue ?? "密码状态未知"
+        if credentialStatus?.hasPIN == true { return UnlockCredential.Status.saved.title }
+        if device.isSimulator && credentialStatus == .missing { return L("Unlocks without a passcode by default") }
+        return credentialStatus?.title ?? L("Passcode status unknown")
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label("设备解锁", systemImage: "lock.open")
+                Label(L("Device unlock"), systemImage: "lock.open")
                 switch screen.observedLockState(for: device.id) {
-                case .locked: Text("已锁定").foregroundStyle(.secondary)
-                case .unlocked: Text("已解锁").foregroundStyle(.secondary)
-                case .unknown: Text("锁屏状态未知").foregroundStyle(.secondary)
+                case .locked: Text(L("Locked")).foregroundStyle(.secondary)
+                case .unlocked: Text(L("Unlocked")).foregroundStyle(.secondary)
+                case .unknown: Text(L("Lock state unknown")).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("解锁") {
+                Button(L("Unlock")) {
                     run {
                         let result = try await DeviceUnlockController.shared.unlock(device, manualRetry: true)
                         result.present(configure: openPasscodeSheet) { message = $0 }
@@ -41,9 +41,9 @@ struct DeviceUnlockPanel: View {
                     .foregroundStyle(.secondary)
                     .help(statusLabel)
                 Spacer()
-                Button(credentialStatus?.hasPIN == true ? "更改密码…" : "设置密码…", action: openPasscodeSheet)
+                Button(credentialStatus?.hasPIN == true ? L("Change Passcode…") : L("Set Passcode…"), action: openPasscodeSheet)
                 if let credentialStatus, credentialStatus != .missing {
-                    Button("移除", role: .destructive) {
+                    Button(L("Remove"), role: .destructive) {
                         run {
                             try await DeviceUnlockController.shared.configure(device, setting: .remove)
                         }

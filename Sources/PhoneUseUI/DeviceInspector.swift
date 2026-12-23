@@ -13,13 +13,13 @@ public struct DeviceInspector: View {
 
     public var body: some View {
         Form {
-            Section("Device") {
-                Row("Name", "tag", device.name)
-                Row("Platform", device.deviceIcon, device.platformName)
-                Row("Model", "cpu", device.modelName ?? "–")
-                Row("System", "gearshape", device.osDescription ?? "–")
-                Row("Build", "hammer", device.buildVersion ?? "–")
-                Row("Connection", device.isSimulator ? "macbook" : device.isHibernated ? "moon.zzz" : device.isWired ? "cable.connector" : "wifi",
+            Section(L("Device")) {
+                Row(L("Name"), "tag", device.name)
+                Row(L("Platform"), device.deviceIcon, device.platformName)
+                Row(L("Model"), "cpu", device.modelName ?? "–")
+                Row(L("System"), "gearshape", device.osDescription ?? "–")
+                Row(L("Build"), "hammer", device.buildVersion ?? "–")
+                Row(L("Connection"), device.isSimulator ? "macbook" : device.isHibernated ? "moon.zzz" : device.isWired ? "cable.connector" : "wifi",
                     device.connectionDescription)
                 LabeledContent {
                     Text(device.deviceIdentifier)
@@ -27,61 +27,71 @@ public struct DeviceInspector: View {
                         .textSelection(.enabled)
                         .multilineTextAlignment(.trailing)
                 } label: {
-                    Label(device.isAndroid ? "Serial" : device.isHibernated ? "Snapshot" : "UDID", systemImage: "number")
+                    Label(device.isAndroid ? L("Serial") : device.isHibernated ? L("Snapshot") : "UDID", systemImage: "number")
                 }
             }
             if device.isHibernated {
                 if let snapshot = SimulatorSnapshots.snapshot(for: device) {
-                    Section("Snapshot") {
-                        Row("Hibernated", "moon.zzz", SnapshotFormat.date(snapshot.hibernatedAt))
-                        Row("Archive", "archivebox", SnapshotFormat.size(snapshot.archiveSize))
-                        Row("Shared files", "square.stack.3d.up", SnapshotFormat.size(snapshot.pooledBytes))
-                        Row("App data", "internaldrive", SnapshotFormat.size(snapshot.dataSize))
-                        Row("Apps", "app.badge", snapshot.apps.isEmpty ? "–" : snapshot.apps.map(\.name).joined(separator: ", "))
+                    Section(L("Snapshot")) {
+                        Row(L("Hibernated on"), "moon.zzz", SnapshotFormat.date(snapshot.hibernatedAt))
+                        Row(L("Archive"), "archivebox", SnapshotFormat.size(snapshot.archiveSize))
+                        Row(L("Shared files"), "square.stack.3d.up", SnapshotFormat.size(snapshot.pooledBytes))
+                        Row(L("App data"), "internaldrive", SnapshotFormat.size(snapshot.dataSize))
+                        Row(L("Apps"), "app.badge", snapshot.apps.isEmpty ? "–" : snapshot.apps.map(\.name).joined(separator: L(", ")))
                         LabeledContent {
                             Text(snapshot.directory.path)
                                 .font(.caption.monospaced())
                                 .textSelection(.enabled)
                                 .multilineTextAlignment(.trailing)
                         } label: {
-                            Label("Location", systemImage: "folder")
+                            Label(L("Location"), systemImage: "folder")
                         }
                     }
                 }
             } else {
-                Section("Readiness") {
+                Section(L("Readiness")) {
                     if device.isAndroid {
-                        Check("USB debugging authorized", "hand.raised", device.paired)
+                        Check(L("USB debugging authorized"), "hand.raised", device.paired)
                     } else if device.isSimulator {
-                        Check("Booted", "power", device.isAttached)
+                        Check(L("Booted"), "power", device.isAttached)
                     } else {
-                        Check("Trusted", "checkmark.shield", device.paired)
-                        Check("Developer Mode", "hammer", device.developerMode)
-                        Check("Developer services", "wrench.and.screwdriver", device.developerImage ?? (device.isReady ? true : nil))
+                        Check(L("Trusted"), "checkmark.shield", device.paired)
+                        Check(L("Developer Mode"), "hammer", device.developerMode)
+                        Check(L("Developer services"), "wrench.and.screwdriver", device.developerImage ?? (device.isReady ? true : nil))
                         Check("Wi-Fi", "wifi", device.wireless)
                         if device.isWired, let systemWifi = device.systemWifi {
                             SystemWifiToggle(udid: device.udid, enabled: systemWifi)
                         }
                     }
-                    Row("Session", "link", device.session.capitalized)
+                    Row(L("Session"), "link", sessionTitle)
                 }
             }
             if !device.isAndroid && !device.isSimulator && !device.isHibernated {
-                Section("Remote access") {
+                Section(L("Remote access")) {
                     RemoteAddressField(device: device)
                 }
             }
             if let display = screen.display {
-                Section("Screen") {
-                    Row("Resolution", "rectangle.dashed", "\(Int(display.pixelWidth)) × \(Int(display.pixelHeight)) px")
-                    Row("Points", "square.resize", "\(Int(display.pointWidth)) × \(Int(display.pointHeight)) @\(Int(display.pointScale))x")
-                    Row("Source", "video", screen.stream?.kind.rawValue ?? "–")
-                    Row("Frame rate", "speedometer", screen.framesPerSecond.map { String(format: "%.0f fps", $0) } ?? "–")
+                Section(L("Screen")) {
+                    Row(L("Resolution"), "rectangle.dashed", "\(Int(display.pixelWidth)) × \(Int(display.pixelHeight)) px")
+                    Row(L("Points"), "square.resize", "\(Int(display.pointWidth)) × \(Int(display.pointHeight)) @\(Int(display.pointScale))x")
+                    Row(L("Source"), "video", screen.stream?.kind.title ?? "–")
+                    Row(L("Frame rate"), "speedometer", screen.framesPerSecond.map { String(format: "%.0f fps", $0) } ?? "–")
                 }
             }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+    }
+
+    private var sessionTitle: String {
+        switch device.session {
+        case "open": L("Open")
+        case "opening": L("Opening")
+        case "failed": L("Failed")
+        case "closed": L("Closed")
+        default: device.session.capitalized
+        }
     }
 }
 
@@ -96,10 +106,10 @@ private struct SystemWifiToggle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Toggle(isOn: Binding(get: { pending ?? enabled }, set: { change(to: $0) })) {
-                Label("Wi-Fi through macOS", systemImage: "wifi.router")
+                Label(L("Wi-Fi through macOS"), systemImage: "wifi.router")
             }
             .disabled(pending != nil)
-            .help("Lets macOS reach this device over Wi-Fi as Finder and Xcode do, as a fallback when this app's own Wi-Fi pairing stops working.")
+            .help(L("Lets macOS reach this device over Wi-Fi as Finder and Xcode do, as a fallback when this app's own Wi-Fi pairing stops working."))
             if let error {
                 Text(error).font(.caption).foregroundStyle(.orange)
             }
@@ -136,24 +146,24 @@ private struct RemoteAddressField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                TextField(text: $draft, prompt: Text("iphone.tailnet.ts.net or 100.x.y.z")) {
-                    Label("Address", systemImage: "globe")
+                TextField(text: $draft, prompt: Text(L("iphone.tailnet.ts.net or 100.x.y.z"))) {
+                    Label(L("Address"), systemImage: "globe")
                 }
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
                 .onSubmit(save)
                 .disabled(saving)
                 if trimmed != stored {
-                    Button("Save", action: save).disabled(saving)
+                    Button(L("Save"), action: save).disabled(saving)
                 } else if !stored.isEmpty {
-                    Button("Clear") { draft = ""; save() }.disabled(saving)
+                    Button(L("Clear")) { draft = ""; save() }.disabled(saving)
                 }
             }
-            Text("Its Tailscale name or address. The device is found there when it is away from this Wi-Fi, with Tailscale on both and the device joined to some Wi-Fi.")
+            Text(L("Its Tailscale name or address. The device is found there when it is away from this Wi-Fi, with Tailscale on both and the device joined to some Wi-Fi."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if device.wireless != true {
-                Text("Connect the device with USB once so it is paired for Wi-Fi.")
+                Text(L("Connect the device with USB once so it is paired for Wi-Fi."))
                     .font(.caption)
                     .foregroundStyle(.orange)
             }

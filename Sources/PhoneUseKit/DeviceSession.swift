@@ -85,7 +85,7 @@ public final class DeviceSession: @unchecked Sendable {
 
     func unlockAndroid(takePIN: @Sendable (String) async throws -> String?) async throws -> DeviceUnlockResult {
         guard let android = connection as? AndroidDeviceConnection else {
-            throw DeviceHubError.capabilityUnavailable("Android keyguard")
+            throw DeviceHubError.capabilityUnavailable(L("Android keyguard"))
         }
         return try await android.unlock { identity in try await takePIN(self.device.unlockCredentialID(androidUser: identity)) }
     }
@@ -116,7 +116,7 @@ public final class DeviceSession: @unchecked Sendable {
             return
         }
         guard let simulator = connection as? SimulatorDeviceConnection else {
-            throw DeviceHubError.capabilityUnavailable("screen rotation on this connection")
+            throw DeviceHubError.capabilityUnavailable(L("screen rotation on this connection"))
         }
         try await simulator.rotate(direction)
     }
@@ -152,7 +152,7 @@ public final class DeviceSession: @unchecked Sendable {
 
     public func setPosture(_ posture: SimulatorPosture) async throws {
         guard let simulator = connection as? SimulatorDeviceConnection else {
-            throw DeviceHubError.capabilityUnavailable("simulator folding on this connection")
+            throw DeviceHubError.capabilityUnavailable(L("simulator folding on this connection"))
         }
         try await simulator.setPosture(posture)
     }
@@ -223,7 +223,7 @@ public final class DeviceSession: @unchecked Sendable {
         switch device.platform {
         case .android:
             guard let reportedDisplay = opened.display else {
-                throw DeviceHubError.serviceFailed("Android did not report a display size")
+                throw DeviceHubError.serviceFailed(L("Android did not report a display size"))
             }
             display = reportedDisplay
             connection = try AndroidDeviceConnection(display: display) { action, params in

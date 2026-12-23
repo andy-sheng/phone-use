@@ -64,7 +64,7 @@ final class USBScreenStream: ScreenStream {
     }
 
     func startRecording(to destination: URL) throws -> any ScreenRecordingSession {
-        guard canRecord else { throw DeviceHubError.capabilityUnavailable("USB screen recording") }
+        guard canRecord else { throw DeviceHubError.capabilityUnavailable(L("USB screen recording")) }
         return try recordingSink.start(to: destination)
     }
 
@@ -78,14 +78,14 @@ final class USBScreenStream: ScreenStream {
     func start() async throws {
         USBScreenCapture.prepare()
         guard await AVCaptureDevice.requestAccess(for: .video) else {
-            throw DeviceHubError.capabilityUnavailable("camera access for USB screen capture was denied")
+            throw DeviceHubError.capabilityUnavailable(L("camera access for USB screen capture was denied"))
         }
         let device = try await findCaptureDevice()
         let input = try AVCaptureDeviceInput(device: device)
         captureSession.beginConfiguration()
         guard captureSession.canAddInput(input) else {
             captureSession.commitConfiguration()
-            throw DeviceHubError.capabilityUnavailable("USB screen capture input")
+            throw DeviceHubError.capabilityUnavailable(L("USB screen capture input"))
         }
         captureSession.addInput(input)
         let output = AVCaptureVideoDataOutput()
@@ -124,6 +124,6 @@ final class USBScreenStream: ScreenStream {
             }
             try await Task.sleep(for: .milliseconds(200))
         }
-        throw DeviceHubError.capabilityUnavailable("USB screen capture device for \(name)")
+        throw DeviceHubError.capabilityUnavailable(L("USB screen capture device for \(name)"))
     }
 }

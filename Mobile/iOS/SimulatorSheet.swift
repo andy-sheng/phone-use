@@ -4,10 +4,16 @@ import SwiftUI
 /// The Mac's simulators and emulators: start a shut down or hibernated one, or open a running one.
 struct SimulatorSheet: View {
     enum Platform: String, CaseIterable, Identifiable {
-        case all = "全部"
-        case ios = "iOS"
-        case android = "Android"
+        case all, ios, android
         var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .all: L("All")
+            case .ios: "iOS"
+            case .android: "Android"
+            }
+        }
     }
 
     @ObservedObject var connection: MacConnection
@@ -36,29 +42,29 @@ struct SimulatorSheet: View {
         NavigationStack {
             List {
                 Section {
-                    Picker("平台", selection: $platform) {
-                        ForEach(Platform.allCases) { Text($0.rawValue).tag($0) }
+                    Picker(L("Platform"), selection: $platform) {
+                        ForEach(Platform.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
                 }
                 Section {
-                    Toggle("就绪后自动打开", isOn: $opensStartedDevices)
+                    Toggle(L("Open automatically when ready"), isOn: $opensStartedDevices)
                 } footer: {
-                    Text("模拟器在 Mac 上启动完成后，直接进入远程控制。")
+                    Text(L("Goes straight to remote control once a simulator has started on the Mac."))
                 }
                 content
             }
             .mobileListStyle()
             // The search field already separates the list from the title; keep the filter close to it.
             .contentMargins(.top, 8, for: .scrollContent)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索模拟器")
-            .navigationTitle("模拟器")
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L("Search Simulators"))
+            .navigationTitle(L("Simulators"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                    Button(L("Done")) { dismiss() }
                 }
             }
             .animation(.default, value: connection.starting)
@@ -73,17 +79,17 @@ struct SimulatorSheet: View {
         let unavailable = devices.filter { !$0.isReady && !$0.canStart }
         if devices.isEmpty {
             Section {
-                ContentUnavailableView(query.isEmpty ? "没有模拟器" : "没有找到“\(query)”",
+                ContentUnavailableView(query.isEmpty ? L("No Simulators") : L("No Results for “\(query)”"),
                                        systemImage: "iphone.slash",
-                                       description: Text(query.isEmpty ? "在 Mac 上用 Xcode 或 Android Studio 创建模拟器后，它们会出现在这里。" : "换个关键词试试。"))
+                                       description: Text(query.isEmpty ? L("Simulators appear here after you create them on the Mac with Xcode or Android Studio.") : L("Try another search.")))
                     .listRowBackground(Color.clear)
             }
         }
         if !running.isEmpty {
-            Section("运行中") {
+            Section(L("Running")) {
                 ForEach(running) { device in
                     SimulatorRow(device: device) {
-                        Button("打开") { open(device) }
+                        Button(L("Open")) { open(device) }
                             .buttonStyle(.borderedProminent)
                             .foregroundStyle(MobileTheme.ink)
                     }
@@ -91,13 +97,13 @@ struct SimulatorSheet: View {
             }
         }
         if !startable.isEmpty {
-            Section("可启动") {
+            Section(L("Ready to Start")) {
                 ForEach(startable) { device in
                     SimulatorRow(device: device) {
                         if connection.starting.contains(device.id) {
                             HStack(spacing: 6) {
                                 ProgressView().controlSize(.small)
-                                Text("正在启动").font(.subheadline).foregroundStyle(.secondary)
+                                Text(L("Starting")).font(.subheadline).foregroundStyle(.secondary)
                             }
                             .accessibilityElement(children: .combine)
                         } else {
@@ -107,11 +113,11 @@ struct SimulatorSheet: View {
                                 // A Label in a list row takes the row's wide icon column.
                                 HStack(spacing: 4) {
                                     Image(systemName: "play.fill").font(.footnote)
-                                    Text("启动")
+                                    Text(L("Start"))
                                 }
                             }
                             .buttonStyle(.bordered)
-                            .accessibilityLabel("启动 \(device.name)")
+                            .accessibilityLabel(L("Start \(device.name)"))
                         }
                     }
                 }
@@ -123,9 +129,9 @@ struct SimulatorSheet: View {
                     SimulatorRow(device: device) { EmptyView() }
                 }
             } header: {
-                Text("需在 Mac 上启动")
+                Text(L("Start on the Mac"))
             } footer: {
-                Text("这些模拟器暂时无法从 \(ThisDevice.name) 启动。旧版 Mac 端 PhoneUse 不能启动 Android 模拟器，请更新 Mac 上的 PhoneUse，或在 Mac 上启动后再打开。")
+                Text(L("These simulators cannot be started from this \(ThisDevice.name) right now. Earlier versions of PhoneUse on the Mac cannot start Android emulators; update PhoneUse on the Mac, or start them there first."))
             }
         }
     }
@@ -160,6 +166,6 @@ private struct SimulatorRow<Accessory: View>: View {
     private var detail: String {
         let system = device.platform == .android ? "Android" : (device.productType?.hasPrefix("iPad") == true ? "iPadOS" : "iOS")
         let version = device.osVersion.map { "\(system) \($0)" } ?? system
-        return device.connection == "snapshot" ? "\(version) · 已休眠" : version
+        return device.connection == "snapshot" ? L("\(version) · Hibernated") : version
     }
 }

@@ -40,7 +40,7 @@ public enum RemotePairing {
                                  nonce: Data, clientID: String) throws -> Data {
         let peer: Curve25519.KeyAgreement.PublicKey
         do { peer = try .init(rawRepresentation: peerPublicKey) }
-        catch { throw RemoteError.protocolViolation("配对公钥无效") }
+        catch { throw RemoteError.protocolViolation(L("invalid pairing public key")) }
         let secret = try privateKey.sharedSecretFromKeyAgreement(with: peer)
         let key = secret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: nonce,
                                                  sharedInfo: Data("phoneuse-client-key-v1:\(clientID)".utf8),

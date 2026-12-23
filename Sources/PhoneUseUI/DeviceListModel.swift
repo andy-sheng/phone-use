@@ -113,7 +113,7 @@ public final class DeviceListModel: ObservableObject {
     /// changing selection while connecting must not switch the user back when the open finishes.
     public func connectDevice(_ device: DeviceSummary) async throws {
         guard device.isReady else {
-            throw DeviceHubError.deviceNotReady("\(device.name) is not ready (\(device.state.rawValue))")
+            throw DeviceHubError.deviceNotReady(L("\(device.name) is not ready (\(device.state.rawValue))"))
         }
         selectDevice(device)
         let generation = selectionGeneration
@@ -129,7 +129,7 @@ public final class DeviceListModel: ObservableObject {
         try await connection.task.value
         try Task.checkCancellation()
         guard generation == selectionGeneration, selection == device.id else {
-            throw DeviceHubError.deviceNotReady("Selection changed while connecting to \(device.name); select the device and connect again.")
+            throw DeviceHubError.deviceNotReady(L("Selection changed while connecting to \(device.name); select the device and connect again."))
         }
         previewRequest = device.id
     }
@@ -191,7 +191,7 @@ public final class DeviceListModel: ObservableObject {
         selection = (listed.first(where: \.isReady) ?? listed.first)?.id ?? group.deviceIDs.first
     }
 
-    /// Makes a group and shows it. Without a name it is called "同屏 N".
+    /// Makes a group and shows it. Without a name it is called "Group N".
     @discardableResult
     func createGroup(name: String? = nil, deviceIDs: [DeviceSummary.ID]) -> DeviceGroup.ID {
         let group = DeviceGroup(name: name ?? DeviceGroup.defaultName(among: groups), deviceIDs: deviceIDs)
@@ -289,7 +289,7 @@ public final class DeviceListModel: ObservableObject {
                 for await update in try await DeviceHub.shared.deviceUpdates() {
                     apply(update)
                 }
-                errorMessage = "Lost the connection to the \(PhoneUseConfiguration.current.displayName) daemon. Reconnecting…"
+                errorMessage = L("Lost the connection to the \(PhoneUseConfiguration.current.displayName) daemon. Reconnecting…")
             } catch {
                 errorMessage = "\(error)"
             }

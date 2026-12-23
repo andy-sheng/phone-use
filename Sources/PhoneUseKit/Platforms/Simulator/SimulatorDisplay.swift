@@ -199,7 +199,7 @@ final class SimulatorDisplay: @unchecked Sendable {
 
     func pixelSize() throws -> (width: Int, height: Int) {
         guard let surface = currentSurface, surface.width > 0, surface.height > 0 else {
-            throw DeviceHubError.serviceFailed("The simulator has no framebuffer; open it once in Simulator or reboot it")
+            throw DeviceHubError.serviceFailed(L("The simulator has no framebuffer; open it once in Simulator or reboot it"))
         }
         if let region = visibleRegion(of: surface) { return (Int(region.width), Int(region.height)) }
         return framebufferOrientation.isLandscape ? (surface.height, surface.width) : (surface.width, surface.height)

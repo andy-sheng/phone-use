@@ -165,7 +165,7 @@ extension DeviceSummary {
     /// physical iPhone or iPad answers at once after its first sample, about two seconds.
     public func performance() async throws -> DevicePerformance {
         guard canSamplePerformance else {
-            throw DeviceHubError.deviceNotReady("\(name) is not ready (\(state.rawValue))")
+            throw DeviceHubError.deviceNotReady(L("\(name) is not ready (\(state.rawValue))"))
         }
         if isSimulator {
             return try await SimulatorPerformance.sample(deviceIdentifier)

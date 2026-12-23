@@ -7,21 +7,21 @@ struct MCPActivityPanel: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("MCP 调用记录").font(.headline)
-                    Text("全部设备 · 最近 200 条 · 仅本次运行")
+                    Text(L("MCP Call History")).font(.headline)
+                    Text(L("All devices · Last 200 calls · This run only"))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button { activity.clear() } label: { Label("清空记录", systemImage: "trash") }
+                Button { activity.clear() } label: { Label(L("Clear History"), systemImage: "trash") }
                     .labelStyle(.iconOnly).buttonStyle(.borderless)
-                    .help("清空记录，不取消正在执行的调用")
+                    .help(L("Clear the history; calls in progress are not canceled"))
                     .disabled(activity.calls.isEmpty)
             }
             .padding(16)
             Divider()
             if activity.calls.isEmpty {
-                ContentUnavailableView("暂无 MCP 调用", systemImage: "terminal",
-                    description: Text("Agent 通过 MCP 调用工具后，参数、状态和结果会实时显示在这里。"))
+                ContentUnavailableView(L("No MCP Calls"), systemImage: "terminal",
+                    description: Text(L("When an agent calls a tool over MCP, its arguments, status and result appear here live.")))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
@@ -43,19 +43,19 @@ private struct MCPActivityRow: View {
 
     private var status: String {
         switch call.state {
-        case .running: "执行中"
-        case .succeeded: "已完成"
-        case .failed: "失败"
+        case .running: L("Running")
+        case .succeeded: L("Finished")
+        case .failed: L("Failed")
         }
     }
 
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("参数").font(.caption).foregroundStyle(.secondary)
+                Text(L("Arguments")).font(.caption).foregroundStyle(.secondary)
                 detail(call.arguments)
                 if call.state != .running {
-                    Text(call.state == .failed ? "错误" : "结果").font(.caption).foregroundStyle(.secondary)
+                    Text(call.state == .failed ? L("Error") : L("Result")).font(.caption).foregroundStyle(.secondary)
                     detail(call.result)
                 }
             }
@@ -73,7 +73,7 @@ private struct MCPActivityRow: View {
                 Text(call.device).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 HStack {
                     Text(call.startedAt, format: .dateTime.hour().minute().second())
-                    if let elapsed = call.elapsed { Text(String(format: "· %.2f 秒", elapsed)) }
+                    if let elapsed = call.elapsed { Text(L("· \(String(format: "%.2f", elapsed)) sec")) }
                 }
                 .font(.caption2).foregroundStyle(.secondary)
                 if !call.result.isEmpty {

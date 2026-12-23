@@ -1,0 +1,3 @@
+/* Simplified Chinese for the permission prompts. */
+"NSLocalNetworkUsageDescription" = "PhoneUse 需要在本地网络查找并连接你的 Mac，以便查看和操作 Mac 上的设备。";
+"NSPhotoLibraryAddUsageDescription" = "PhoneUse 需要将远程设备的截图和录屏保存到照片图库。";

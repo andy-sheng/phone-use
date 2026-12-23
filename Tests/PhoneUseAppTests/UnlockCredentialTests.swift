@@ -101,7 +101,7 @@ final class UnlockCredentialTests: XCTestCase {
                 _ = try await interruptedInput.unlock(device, manualRetry: true)
                 XCTFail("Overlapping retry should be refused")
             } catch {
-                XCTAssertTrue(String(describing: error).contains("正在解锁"))
+                XCTAssertTrue(String(describing: error).contains("being unlocked"))
             }
             return .unlocked
         }

@@ -7,6 +7,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import cn.andysheng.phoneuse.mobile.R
+import cn.andysheng.phoneuse.mobile.string
 import cn.andysheng.phoneuse.remote.RemoteAddress
 import cn.andysheng.phoneuse.remote.RemoteClient
 import cn.andysheng.phoneuse.remote.RemoteClientIdentity
@@ -75,9 +77,9 @@ class HostStore(context: Context) {
     // MARK: Pairing
 
     suspend fun pair(mac: NearbyMac, code: String): RemoteHost {
-        val hostID = mac.hostID ?: throw RemoteError.Rejected("这台 Mac 上的 PhoneUse 版本过旧，请先更新")
+        val hostID = mac.hostID ?: throw RemoteError.Rejected(string(R.string.mac_too_old))
         val endpoint = mac.endpoint ?: nearby.firstOrNull { it.hostID == hostID }?.endpoint
-            ?: throw RemoteError.Rejected("还没有找到这台 Mac 的地址，请稍候再试，或输入 IP 地址配对")
+            ?: throw RemoteError.Rejected(string(R.string.mac_address_not_found))
         val result = RemoteClient.pair(code, hostID, identity, listOf(endpoint))
         return add(result.host.copy(enteredAddress = host(result.host.hostID)?.enteredAddress), result.key)
     }
@@ -88,7 +90,7 @@ class HostStore(context: Context) {
      */
     suspend fun pair(address: RemoteAddress, code: String): RemoteHost {
         val endpoint = RemoteClient.endpoint(address) ?: throw RemoteError.Rejected(
-            "请在地址后加上端口，例如 192.168.1.5:52345。端口显示在 Mac 上的 PhoneUse 设置 › iPhone 与 iPad 中。")
+            string(R.string.address_needs_port))
         val result = RemoteClient.pair(code, null, identity, listOf(endpoint))
         // The Mac's own port follows the Mac when it changes; another port is a forwarded one.
         val entered = RemoteAddress(address.host, if (address.port == result.host.port) null else address.port)
@@ -114,7 +116,7 @@ class HostStore(context: Context) {
      */
     suspend fun connect(requested: RemoteHost): RemoteSession {
         val host = host(requested.hostID) ?: requested
-        val key = vault.key(host.hostID) ?: throw RemoteError.Rejected("找不到与这台 Mac 的配对信息，请重新配对")
+        val key = vault.key(host.hostID) ?: throw RemoteError.Rejected(string(R.string.pairing_not_found))
         val session = RemoteClient.connect(host, key, identity, networkEndpoints(host))
         if (session.host != host && hosts.any { it.hostID == host.hostID }) {
             hosts = hosts.map { if (it.hostID == host.hostID) session.host else it }
@@ -158,10 +160,10 @@ class HostStore(context: Context) {
             }
             val temporary = File(file.parentFile, "${file.name}.tmp")
             temporary.writeText(array.toString())
-            if (!temporary.renameTo(file)) throw IllegalStateException("无法替换 ${file.name}")
+            if (!temporary.renameTo(file)) throw IllegalStateException(string(R.string.file_not_replaced, file.name))
             saveError = null
         } catch (e: Exception) {
-            saveError = "无法保存配对信息：${e.message ?: e.javaClass.simpleName}"
+            saveError = string(R.string.pairing_save_failed, e.message ?: e.javaClass.simpleName)
         }
     }
 

@@ -59,39 +59,39 @@ struct DeviceCommands: Commands {
     @FocusedValue(\.remoteScreen) private var screen
 
     var body: some Commands {
-        CommandMenu("设备") {
+        CommandMenu(L("Devices")) {
             Section {
-                press("主屏幕", "home", "h", [.command, .shift])
-                press("返回", "back", "[", .command)
-                press("最近使用", "app_switch", "h", [.command, .shift, .control])
-                press("锁定", "lock", "l", .command)
-                press("提高音量", "volume_up")
-                press("降低音量", "volume_down")
+                press(L("Home"), "home", "h", [.command, .shift])
+                press(L("Back"), "back", "[", .command)
+                press(L("Recents"), "app_switch", "h", [.command, .shift, .control])
+                press(L("Lock"), "lock", "l", .command)
+                press(L("Volume Up"), "volume_up")
+                press(L("Volume Down"), "volume_down")
             }
             Section {
-                command("向左旋转", .rotate(.left), enabled: screen?.canRotate == true)
+                command(L("Rotate Left"), .rotate(.left), enabled: screen?.canRotate == true)
                     .keyboardShortcut(.leftArrow, modifiers: .command)
-                command("向右旋转", .rotate(.right), enabled: screen?.canRotate == true)
+                command(L("Rotate Right"), .rotate(.right), enabled: screen?.canRotate == true)
                     .keyboardShortcut(.rightArrow, modifiers: .command)
             }
             Section {
-                command("保存截图", .screenshot)
+                command(L("Save Screenshot"), .screenshot)
                     .keyboardShortcut("s", modifiers: .command)
-                command(screen?.isRecording == true ? "停止录屏" : "录制屏幕", .toggleRecording)
+                command(screen?.isRecording == true ? L("Stop Recording") : L("Record Screen"), .toggleRecording)
                     .keyboardShortcut("r", modifiers: .command)
             }
             Section {
-                command(screen?.keyboardShown == true ? "收起键盘" : "显示键盘", .toggleKeyboard)
+                command(screen?.keyboardShown == true ? L("Hide Keyboard") : L("Show Keyboard"), .toggleKeyboard)
                     .keyboardShortcut("k", modifiers: .command)
-                command("粘贴到设备", .paste)
+                command(L("Paste to Device"), .paste)
                     .keyboardShortcut("v", modifiers: [.command, .shift])
-                command("从设备拷贝", .copy)
+                command(L("Copy from Device"), .copy)
                     .keyboardShortcut("c", modifiers: [.command, .shift])
-                command(screen?.soundPlaying == true ? "关闭声音" : "播放设备声音", .toggleSound,
+                command(screen?.soundPlaying == true ? L("Turn Off Sound") : L("Play Device Sound"), .toggleSound,
                         enabled: screen?.canPlaySound == true)
             }
             if let screen, screen.devices.count > 1 {
-                Section("操控") {
+                Section(L("Control")) {
                     ForEach(Array(screen.devices.enumerated()), id: \.element.id) { index, device in
                         let item = Toggle(device.name, isOn: Binding(get: { screen.focusedID == device.id },
                                                                      set: { _ in screen.perform(.focus(device.id)) }))
@@ -103,31 +103,31 @@ struct DeviceCommands: Commands {
                     }
                 }
             }
-            Section("布局") {
+            Section(L("Layout")) {
                 ForEach(RemoteLayoutChoice.allCases) { choice in
                     Toggle(choice.title, isOn: Binding(get: { screen?.layout == choice && screen?.minimized != true },
                                                        set: { _ in screen?.perform(.setLayout(choice)) }))
                         .disabled(screen?.layout == nil)
                 }
-                Button(screen?.layout == nil || screen?.layout == .focused || screen?.minimized == true ? "进入舞台" : "退出舞台") {
+                Button(screen?.layout == nil || screen?.layout == .focused || screen?.minimized == true ? L("Enter Stage") : L("Exit Stage")) {
                     screen?.perform(.toggleStage)
                 }
                 .keyboardShortcut("0", modifiers: .command)
                 .disabled(screen?.layout == nil)
-                Button("切换舞台样式") { screen?.perform(.toggleStageStyle) }
+                Button(L("Switch Stage Style")) { screen?.perform(.toggleStageStyle) }
                     .keyboardShortcut("0", modifiers: [.command, .shift])
                     .disabled(screen?.layout == nil)
             }
             Section {
-                Button("添加设备…") { screen?.perform(.addDevices) }
+                Button(L("Add Devices…")) { screen?.perform(.addDevices) }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                     .disabled(screen == nil)
-                Button(screen?.isFullScreen == true ? "退出全屏" : "全屏") { screen?.perform(.toggleFullScreen) }
+                Button(screen?.isFullScreen == true ? L("Exit Full Screen") : L("Full Screen")) { screen?.perform(.toggleFullScreen) }
                     .keyboardShortcut("f", modifiers: [.command, .shift])
                     .disabled(screen == nil)
-                Button("缩小为小窗") { screen?.perform(.minimize) }
+                Button(L("Minimize to Floating Window")) { screen?.perform(.minimize) }
                     .disabled(screen?.canMinimize != true)
-                Button("关闭设备画面") { screen?.perform(.close) }
+                Button(L("Close Device Screen")) { screen?.perform(.close) }
                     .disabled(screen == nil)
             }
         }

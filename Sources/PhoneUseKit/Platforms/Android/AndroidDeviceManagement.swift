@@ -23,7 +23,7 @@ public enum AndroidDeviceManagement {
 
     /// Closes the emulator on the Mac, as its window's power button does.
     public static func shutDown(_ device: DeviceSummary) async throws {
-        guard device.isAndroidEmulator else { throw DeviceHubError.capabilityUnavailable("Shutting down a physical Android device") }
+        guard device.isAndroidEmulator else { throw DeviceHubError.capabilityUnavailable(L("Shutting down a physical Android device")) }
         _ = try await adb(device, ["emu", "kill"], timeout: .seconds(15))
     }
 
@@ -32,20 +32,20 @@ public enum AndroidDeviceManagement {
         let before = Set(zips(in: folder))
         _ = try await adb(device, ["bugreport", folder.path], timeout: .seconds(900))
         guard let report = zips(in: folder).first(where: { !before.contains($0) }) else {
-            throw DeviceHubError.serviceFailed("adb did not save a bug report in \(folder.path)")
+            throw DeviceHubError.serviceFailed(L("adb did not save a bug report in \(folder.path)"))
         }
         return report
     }
 
     /// The emulator's AVD folder on this Mac, with its disk images and settings.
     public static func directory(for device: DeviceSummary) async throws -> URL {
-        guard device.isAndroidEmulator else { throw DeviceHubError.capabilityUnavailable("A Mac folder for a physical Android device") }
+        guard device.isAndroidEmulator else { throw DeviceHubError.capabilityUnavailable(L("A Mac folder for a physical Android device")) }
         let adb = try await DeviceHub.shared.androidADBPath()
         guard let name = await AndroidEmulators.avdName(serial: device.serial, adb: adb) else {
-            throw DeviceHubError.serviceFailed("The emulator did not report its AVD name")
+            throw DeviceHubError.serviceFailed(L("The emulator did not report its AVD name"))
         }
         guard let folder = avdDirectory(name: name) else {
-            throw DeviceHubError.serviceFailed("The folder of AVD \(name) was not found")
+            throw DeviceHubError.serviceFailed(L("The folder of AVD \(name) was not found"))
         }
         return folder
     }
@@ -73,7 +73,7 @@ public enum AndroidDeviceManagement {
     }
 
     private static func adb(_ device: DeviceSummary, _ arguments: [String], timeout: Duration) async throws -> Data {
-        guard device.isAndroid, device.stoppedAVDName == nil else { throw DeviceHubError.capabilityUnavailable("adb on this device") }
+        guard device.isAndroid, device.stoppedAVDName == nil else { throw DeviceHubError.capabilityUnavailable(L("adb on this device")) }
         let adb = try await DeviceHub.shared.androidADBPath()
         return try await AndroidEmulators.run(adb, ["-s", device.serial] + arguments, timeout: timeout)
     }

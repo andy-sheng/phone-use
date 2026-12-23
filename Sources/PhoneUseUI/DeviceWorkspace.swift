@@ -220,7 +220,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
     /// while the screen streams, its frame rate.
     private var windowSubtitle: String {
         if showsGroup, let group = model.shownGroup {
-            return ["\(group.deviceIDs.count) 台设备", model.selectedDevice.map { "正在控制 \($0.name)" }]
+            return [L("\(group.deviceIDs.count) devices"), model.selectedDevice.map { L("Controlling \($0.name)") }]
                 .compactMap { $0 }.joined(separator: " · ")
         }
         guard let device = model.selectedDevice else { return "" }
@@ -369,20 +369,20 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             }
         }
         .sheet(item: $groupEditor) { DeviceGroupEditor($0) }
-        .confirmationDialog("要删除同屏“\(deletingGroup?.name ?? "")”吗？",
+        .confirmationDialog(L("Delete the group “\(deletingGroup?.name ?? "")”?"),
                             isPresented: Binding(get: { deletingGroup != nil }, set: { if !$0 { deletingGroup = nil } }),
                             presenting: deletingGroup) { group in
-            Button("删除同屏", role: .destructive) { model.deleteGroup(group.id) }
-            Button("取消", role: .cancel) {}
+            Button(L("Delete Group"), role: .destructive) { model.deleteGroup(group.id) }
+            Button(L("Cancel"), role: .cancel) {}
         } message: { _ in
-            Text("只删除这个同屏和它的布局，其中的设备不受影响。")
+            Text(L("This deletes only the group and its layout. The devices in it are not affected."))
         }
         .sheet(item: $installation) { AppInstallationSheet(request: $0) }
         .sheet(item: $managementPrompt) { request in
             DeviceManagementPrompt(request, snapshot: model.snapshot(for: request.device)) { performManagement(request, name: $0) }
         }
-        .alert("设备操作失败", isPresented: Binding(get: { managementError != nil }, set: { if !$0 { managementError = nil } })) {
-            Button("好") { managementError = nil }
+        .alert(L("Device Action Failed"), isPresented: Binding(get: { managementError != nil }, set: { if !$0 { managementError = nil } })) {
+            Button(L("OK")) { managementError = nil }
         } message: {
             Text(managementError ?? "")
         }
@@ -437,31 +437,31 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                 ForEach(groups) { group in
                     DeviceGroupRow(group: group, devices: model.listedDevices(group.deviceIDs))
                         .contextMenu {
-                            Button("编辑同屏…", systemImage: "pencil") { groupEditor = DeviceGroupEditorRequest(group: group) }
+                            Button(L("Edit Group…"), systemImage: "pencil") { groupEditor = DeviceGroupEditorRequest(group: group) }
                             Divider()
-                            Button("删除同屏…", systemImage: "trash", role: .destructive) { deletingGroup = group }
+                            Button(L("Delete Group…"), systemImage: "trash", role: .destructive) { deletingGroup = group }
                         }
                 }
                 if groups.isEmpty {
                     Button { groupEditor = DeviceGroupEditorRequest() } label: {
-                        Label("新建同屏…", systemImage: "plus")
+                        Label(L("New Group…"), systemImage: "plus")
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
-                    .help("把几台设备的屏幕放在一个画面里")
+                    .help(L("Put the screens of several devices in one view"))
                 }
             } header: {
                 HStack {
-                    Text("同屏")
+                    Text(L("Groups"))
                     Spacer()
                     if !groups.isEmpty {
                         Button { groupEditor = DeviceGroupEditorRequest() } label: {
-                            Label("新建同屏", systemImage: "plus").labelStyle(.iconOnly)
+                            Label(L("New Group"), systemImage: "plus").labelStyle(.iconOnly)
                         }
                         .buttonStyle(.borderless)
-                        .help("新建同屏")
+                        .help(L("New Group"))
                         // In line with the rows' trailing text.
                         .padding(.trailing, 12)
                     }
@@ -473,11 +473,11 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
     /// Offers to make a group of the devices picked with ⌘-click.
     private var pickedBar: some View {
         HStack {
-            Text("已选 \(picked.count) 台设备")
+            Text(L("\(picked.count) devices selected"))
                 .font(.callout.weight(.semibold))
             Spacer(minLength: 8)
-            Button("新建同屏") { model.createGroup(deviceIDs: pickedInOrder) }
-                .help("把所选设备放在一个画面里")
+            Button(L("New Group")) { model.createGroup(deviceIDs: pickedInOrder) }
+                .help(L("Put the selected devices in one view"))
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -488,30 +488,30 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             groupSection
             let available = matching(model.availableDevices)
             let unavailable = showsUnavailable ? matching(model.unavailableDevices) : []
-            Section("Available") {
+            Section(L("Available")) {
                 ForEach(available) { deviceRow($0) }
                 if available.isEmpty {
                     Text(isFiltering || !search.isEmpty
-                         ? "没有符合条件的设备"
-                         : "Connect a device with USB, or use + to pair a nearby iPhone / iPad")
+                         ? L("No matching devices")
+                         : L("Connect a device with USB, or use + to pair a nearby iPhone / iPad"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
             }
             let hibernated = showsHibernated ? matching(model.hibernatedDevices) : []
             if !hibernated.isEmpty {
-                Section("休眠") {
+                Section(L("Hibernated Simulators")) {
                     ForEach(hibernated) { deviceRow($0) }
                 }
             }
             if !unavailable.isEmpty {
-                Section("Unavailable") {
+                Section(L("Unavailable")) {
                     ForEach(unavailable) { deviceRow($0) }
                 }
             }
         }
         .onChange(of: lostHighlight) { lostHighlight = false }
-        .searchable(text: $search, placement: .sidebar, prompt: "Search")
+        .searchable(text: $search, placement: .sidebar, prompt: L("Search"))
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 if picked.count > 1 { pickedBar }
@@ -521,38 +521,38 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
         .toolbar {
             ToolbarItemGroup {
                 Menu {
-                    Button("配对附近设备…") { showingPairing = true }
-                    Button("新建同屏…") { groupEditor = DeviceGroupEditorRequest(deviceIDs: pickedInOrder) }
-                    Section("模拟器") {
+                    Button(L("Pair Nearby Device…")) { showingPairing = true }
+                    Button(L("New Group…")) { groupEditor = DeviceGroupEditorRequest(deviceIDs: pickedInOrder) }
+                    Section(L("Simulator")) {
                         ForEach(SimulatorCreationSheet.Family.allCases) { family in
                             Button(family.rawValue + "…", systemImage: family.icon) { newSimulatorFamily = family }
                                 .disabled(!allowsInput)
                         }
                     }
                 } label: {
-                    Label("添加", systemImage: "plus")
+                    Label(L("Add"), systemImage: "plus")
                 }
                 .menuIndicator(.hidden)
-                .help("配对附近设备、新建同屏或创建模拟器")
+                .help(L("Pair a nearby device, make a group or create a simulator"))
                 Menu {
-                    Picker("平台", selection: $platformFilter) {
-                        Text("全部设备").tag(PlatformFilter.all)
-                        Text("iPhone 与 iPad").tag(PlatformFilter.apple)
+                    Picker(L("Platform"), selection: $platformFilter) {
+                        Text(L("All Devices")).tag(PlatformFilter.all)
+                        Text(L("iPhone and iPad")).tag(PlatformFilter.apple)
                         Text("Android").tag(PlatformFilter.android)
                     }
                     .pickerStyle(.inline)
                     Divider()
-                    Toggle("显示不可用的设备", isOn: $showsUnavailable)
+                    Toggle(L("Show Unavailable Devices"), isOn: $showsUnavailable)
                     if SimulatorSnapshots.isEnabled {
-                        Toggle("显示休眠的模拟器", isOn: $showsHibernated)
+                        Toggle(L("Show Hibernated Simulators"), isOn: $showsHibernated)
                     }
                 } label: {
-                    Label("筛选", systemImage: isFiltering
+                    Label(L("Filter"), systemImage: isFiltering
                           ? "line.3.horizontal.decrease.circle.fill"
                           : "line.3.horizontal.decrease.circle")
                 }
                 .menuIndicator(.hidden)
-                .help("筛选设备")
+                .help(L("Filter devices"))
             }
         }
     }
@@ -571,14 +571,14 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                 groupMenu(device)
                 Divider()
                 if occupant != nil, let release = model.releaseOccupant {
-                    Button("清除使用提示", systemImage: "person.crop.circle.badge.xmark") { release(device.id) }
+                    Button(L("Clear Activity Notice"), systemImage: "person.crop.circle.badge.xmark") { release(device.id) }
                     Divider()
                 }
                 if device.isHibernated {
                     snapshotMenu(device)
                 } else {
                     if let configurePasscode {
-                        Button("设置解锁密码…", systemImage: "key") { configurePasscode(device) }
+                        Button(L("Set Unlock Passcode…"), systemImage: "key") { configurePasscode(device) }
                             .disabled(device.isAndroid && !device.isReady)
                     }
                     if canHibernate(device) {
@@ -595,16 +595,16 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
     private func groupMenu(_ device: DeviceSummary) -> some View {
         let isPicked = picked.count > 1 && picked.contains(device.id)
         let ids = isPicked ? pickedInOrder : [device.id]
-        return Menu(isPicked ? "将所选 \(ids.count) 台添加到同屏" : "添加到同屏", systemImage: "ipad.and.iphone") {
+        return Menu(isPicked ? L("Add \(ids.count) Selected Devices to Group") : L("Add to Group"), systemImage: "ipad.and.iphone") {
             ForEach(model.groups) { group in
                 Button(group.name) { model.addDevices(ids, toGroup: group.id) }
                     .disabled(ids.allSatisfy(group.deviceIDs.contains))
             }
             if !model.groups.isEmpty { Divider() }
             if isPicked {
-                Button("新建同屏") { model.createGroup(deviceIDs: ids) }
+                Button(L("New Group")) { model.createGroup(deviceIDs: ids) }
             } else {
-                Button("新建同屏…") { groupEditor = DeviceGroupEditorRequest(deviceIDs: ids) }
+                Button(L("New Group…")) { groupEditor = DeviceGroupEditorRequest(deviceIDs: ids) }
             }
         }
     }
@@ -646,10 +646,10 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             Button {
                 compactWindow.setSidePanelVisible(!placement.isVisible, reduceMotion: reduceMotion)
             } label: {
-                Label(placement.isVisible ? "隐藏侧边面板" : "显示侧边面板",
+                Label(placement.isVisible ? L("Hide Side Panel") : L("Show Side Panel"),
                       systemImage: placement.isVisible && placement.edge == .leading ? "sidebar.left" : "sidebar.right")
             }
-            .help(placement.isVisible ? "隐藏侧边面板 (⌥⌘0)" : "显示侧边面板 (⌥⌘0)")
+            .help(placement.isVisible ? L("Hide side panel (⌥⌘0)") : L("Show side panel (⌥⌘0)"))
             .keyboardShortcut("0", modifiers: [.command, .option])
         }
     }
@@ -718,11 +718,11 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
 
     private var emptyGroup: some View {
         ContentUnavailableView {
-            Label(model.stage.isEmpty ? "同屏中还没有设备" : "未找到同屏中的设备", systemImage: "ipad.and.iphone")
+            Label(model.stage.isEmpty ? L("No devices in this group yet") : L("The devices in this group were not found"), systemImage: "ipad.and.iphone")
         } description: {
-            Text(model.stage.isEmpty ? "选择几台设备，把它们的屏幕放在一个画面里。" : "连接设备后会自动显示。")
+            Text(model.stage.isEmpty ? L("Choose a few devices to put their screens in one view.") : L("They appear automatically once connected."))
         } actions: {
-            Button("编辑同屏…") { groupEditor = DeviceGroupEditorRequest(group: model.shownGroup) }
+            Button(L("Edit Group…")) { groupEditor = DeviceGroupEditorRequest(group: model.shownGroup) }
                 .glassButton()
         }
     }
@@ -784,20 +784,20 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             return .progress(request.action.title + "…")
         }
         if device.isHibernated {
-            return StageTileStatus(systemImage: "moon.zzz", title: "已休眠", detail: resumeErrors[device.id],
-                                   action: ("恢复", { performManagement(DeviceManagementRequest(action: .resume, device: device)) }))
+            return StageTileStatus(systemImage: "moon.zzz", title: L("Hibernated"), detail: resumeErrors[device.id],
+                                   action: (L("Resume"), { performManagement(DeviceManagementRequest(action: .resume, device: device)) }))
         }
         if device.isReady || device.canStartSimulator { return nil }
-        return StageTileStatus(systemImage: "exclamationmark.circle", title: "设备尚未就绪",
-                               action: ("查看", { showAlone(device) }))
+        return StageTileStatus(systemImage: "exclamationmark.circle", title: L("Device not ready"),
+                               action: (L("View"), { showAlone(device) }))
     }
 
     /// Moves control among several devices, or which one shows alone.
     private var stageShortcuts: some View {
         ZStack {
-            Button("控制下一台设备") { model.cycleControl(by: 1) }
+            Button(L("Control Next Device")) { model.cycleControl(by: 1) }
                 .keyboardShortcut(.tab, modifiers: .control)
-            Button("控制上一台设备") { model.cycleControl(by: -1) }
+            Button(L("Control Previous Device")) { model.cycleControl(by: -1) }
                 .keyboardShortcut(.tab, modifiers: [.control, .shift])
         }
         .disabled(stagedDevices.count < 2)
@@ -853,28 +853,28 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                     Button {
                         withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { showsAlone = false }
                     } label: {
-                        Label("显示全部 \(stagedDevices.count) 台", systemImage: "rectangle.grid.2x2")
+                        Label(L("Show All \(stagedDevices.count)"), systemImage: "rectangle.grid.2x2")
                             .labelStyle(.titleAndIcon)
                     }
-                    .help("返回同时显示的 \(stagedDevices.count) 台设备 (Esc)")
+                    .help(L("Back to all \(stagedDevices.count) devices (Esc)"))
                     .keyboardShortcut(.escape, modifiers: [])
                 } else {
                     if !unconnectedDevices.isEmpty {
                         Button { unconnectedDevices.forEach(requestPreview) } label: {
-                            Label("全部连接", systemImage: "play.fill")
+                            Label(L("Connect All"), systemImage: "play.fill")
                                 .labelStyle(.titleAndIcon)
                         }
-                        .help("连接同屏中所有就绪的设备并加载画面")
+                        .help(L("Connect every ready device in the group and load its screen"))
                     }
                     Button { groupEditor = DeviceGroupEditorRequest(group: model.shownGroup) } label: {
-                        Label("编辑同屏", systemImage: "pencil")
+                        Label(L("Edit Group"), systemImage: "pencil")
                     }
-                    .help("更改同屏的名称和设备")
+                    .help(L("Change the group's name and devices"))
                     Button(action: tidyStage) {
-                        Label("整理布局", systemImage: "rectangle.3.group")
+                        Label(L("Tidy Layout"), systemImage: "rectangle.3.group")
                             .labelStyle(.titleAndIcon)
                     }
-                    .help("按设备数量重新排列，所有设备统一比例 (⌘0)")
+                    .help(L("Rearrange for the number of devices, all at one scale (⌘0)"))
                 }
             }
 
@@ -885,19 +885,19 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 let onCanvas = stageMode == .canvas
                 Group {
-                    Button(action: zoomOut) { Label("缩小", systemImage: "minus.magnifyingglass") }
-                        .help(onCanvas ? "缩小控制中的设备 (⌘-)" : "缩小 (⌘-)")
+                    Button(action: zoomOut) { Label(L("Zoom Out"), systemImage: "minus.magnifyingglass") }
+                        .help(onCanvas ? L("Zoom out the controlled device (⌘-)") : L("Zoom out (⌘-)"))
                         .keyboardShortcut("-", modifiers: .command)
                     Button(action: fitToWindow) {
-                        Label(onCanvas ? "整理布局" : "适合窗口", systemImage: "arrow.up.left.and.down.right.magnifyingglass")
+                        Label(onCanvas ? L("Tidy Layout") : L("Fit Window"), systemImage: "arrow.up.left.and.down.right.magnifyingglass")
                     }
-                    .help(onCanvas ? "整理布局 (⌘0)" : "适合窗口 (⌘0)")
+                    .help(onCanvas ? L("Tidy layout (⌘0)") : L("Fit window (⌘0)"))
                     .keyboardShortcut("0", modifiers: .command)
-                    Button(action: showActualSize) { Label("实际大小", systemImage: "1.magnifyingglass") }
-                        .help(onCanvas ? "控制中的设备显示为实际大小 (⌘1)" : "实际大小 (⌘1)")
+                    Button(action: showActualSize) { Label(L("Actual Size"), systemImage: "1.magnifyingglass") }
+                        .help(onCanvas ? L("Show the controlled device at actual size (⌘1)") : L("Actual size (⌘1)"))
                         .keyboardShortcut("1", modifiers: .command)
-                    Button(action: zoomIn) { Label("放大", systemImage: "plus.magnifyingglass") }
-                        .help(onCanvas ? "放大控制中的设备 (⌘+)" : "放大 (⌘+)")
+                    Button(action: zoomIn) { Label(L("Zoom In"), systemImage: "plus.magnifyingglass") }
+                        .help(onCanvas ? L("Zoom in the controlled device (⌘+)") : L("Zoom in (⌘+)"))
                         .keyboardShortcut("=", modifiers: .command)
                 }
                 .disabled(!onCanvas && liveStream == nil)
@@ -923,12 +923,12 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
     private var compactToggle: some View {
         Button { setCompact(!isCompact) } label: {
             if isCompact {
-                Label("显示完整窗口", systemImage: "arrow.up.left.and.arrow.down.right")
+                Label(L("Show Full Window"), systemImage: "arrow.up.left.and.arrow.down.right")
             } else {
-                Label("仅显示屏幕", systemImage: "arrow.down.right.and.arrow.up.left")
+                Label(L("Show Screen Only"), systemImage: "arrow.down.right.and.arrow.up.left")
             }
         }
-        .help(isCompact ? "显示完整窗口 (⇧⌘M)" : "仅显示设备屏幕 (⇧⌘M)")
+        .help(isCompact ? L("Show the full window (⇧⌘M)") : L("Show only the device screen (⇧⌘M)"))
         .keyboardShortcut("m", modifiers: [.command, .shift])
         .disabled(!isCompact && model.selectedDevice == nil)
     }
@@ -939,10 +939,10 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
         Button {
             compactWindow.togglePin()
         } label: {
-            Label(compactWindow.isPinned ? "取消置顶" : "置顶窗口",
+            Label(compactWindow.isPinned ? L("Unpin Window") : L("Pin Window on Top"),
                   systemImage: compactWindow.isPinned ? "pin.fill" : "pin")
         }
-        .help(compactWindow.isPinned ? "取消置顶" : "让窗口保持在其他窗口前面")
+        .help(compactWindow.isPinned ? L("Unpin Window") : L("Keep the window in front of other windows"))
     }
 
     /// Less frequent device actions, shared by the full and compact toolbars.
@@ -951,9 +951,9 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             if let device = model.selectedDevice, device.isHibernated {
                 snapshotMenu(device)
             } else if let device = model.selectedDevice {
-                Menu("安装应用", systemImage: "square.and.arrow.down") {
-                    Button("从本地文件安装…") { choosePackage(for: device) }
-                    Button("从网络链接安装…") { installation = AppInstallationRequest(device: device, file: nil) }
+                Menu(L("Install App"), systemImage: "square.and.arrow.down") {
+                    Button(L("Install from File…")) { choosePackage(for: device) }
+                    Button(L("Install from Link…")) { installation = AppInstallationRequest(device: device, file: nil) }
                 }
                 .disabled(!device.isReady || !allowsInput || isManagingSelection)
                 Divider()
@@ -961,9 +961,9 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                     androidMenu(device)
                     launchMenuItem
                     Divider()
-                    Button("重新连接画面") { Task { await screen.reconnect() } }
+                    Button(L("Reconnect Screen")) { Task { await screen.reconnect() } }
                         .disabled(!canControl || screen.isReconnecting)
-                    Button("断开连接") { screen.cancelConnection() }.disabled(liveStream == nil)
+                    Button(L("Disconnect")) { screen.cancelConnection() }.disabled(liveStream == nil)
                 } else if device.isSimulator {
                     simulatorMenu(device)
                     Divider()
@@ -975,18 +975,18 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                 }
             }
         } label: {
-            Label("更多", systemImage: "ellipsis")
+            Label(L("More"), systemImage: "ellipsis")
         }
         .menuIndicator(.hidden)
-        .help("更多设备操作")
+        .help(L("More device actions"))
         .disabled(model.selectedDevice == nil)
         .popover(isPresented: $showingLaunch, arrowEdge: .bottom) { launchPopover }
     }
 
     private func choosePackage(for device: DeviceSummary) {
         let panel = NSOpenPanel()
-        panel.prompt = "安装"
-        panel.message = "安装到 \(device.name) · \(device.appPackageDescription)"
+        panel.prompt = L("Install")
+        panel.message = L("Install on \(device.name) · \(device.appPackageDescription)")
         panel.allowedContentTypes = [device.isSimulator ? .applicationBundle : UTType(filenameExtension: device.appPackageExtension)!]
         panel.treatsFilePackagesAsDirectories = false
         if panel.runModal() == .OK, let file = panel.url {
@@ -995,14 +995,14 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
     }
 
     private var launchMenuItem: some View {
-        Button("启动应用…") { showingLaunch = true }.disabled(!canControl)
+        Button(L("Launch App…")) { showingLaunch = true }.disabled(!canControl)
     }
 
     @ViewBuilder
     private func simulatorMenu(_ device: DeviceSummary) -> some View {
         if managementAvailability?.key == managementKey && managementAvailability?.simulator == true {
             if device.canStartSimulator {
-                previewMenuItem(device, title: "启动模拟器")
+                previewMenuItem(device, title: L("Start Simulator"))
             } else if device.isReady {
                 managementItem(.shutDown, device: device)
                 Divider()
@@ -1037,7 +1037,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
         if !actions.isEmpty { Divider() }
         if actions.contains(.showInFinder) { managementItem(.showInFinder, device: device) }
         if let browseSandbox {
-            Button("应用沙箱…", systemImage: "folder") { browseSandbox(device) }
+            Button(L("App Sandbox…"), systemImage: "folder") { browseSandbox(device) }
                 .disabled(!device.isReady)
         }
         if actions.contains(.collectBugReport) {
@@ -1061,7 +1061,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             if actions.contains(.showInFinder) { managementItem(.showInFinder, device: device) }
             if actions.contains(.rename) { managementItem(.rename, device: device, prompts: true) }
             if actions.contains(.browseSandbox), let browseSandbox {
-                Button("应用沙箱…", systemImage: "folder") { browseSandbox(device) }
+                Button(L("App Sandbox…"), systemImage: "folder") { browseSandbox(device) }
                     .disabled(isManagingSelection)
             }
         }
@@ -1076,9 +1076,9 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
         }
     }
 
-    private func previewMenuItem(_ device: DeviceSummary, title: String = "查看屏幕") -> some View {
+    private func previewMenuItem(_ device: DeviceSummary, title: String = L("View Screen")) -> some View {
         let isRequested = screen.requestedDeviceID == device.id && (liveStream != nil || screen.isConnecting)
-        return Button(isRequested ? "停止屏幕共享" : title) {
+        return Button(isRequested ? L("Stop Screen Sharing") : title) {
             if isRequested { screen.cancelConnection() } else { requestPreview(device) }
         }
         .disabled(isManagingSelection)
@@ -1180,7 +1180,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                             : IOSDeviceManagement.directory(for: device)
                     }
                     guard NSWorkspace.shared.open(folder) else {
-                        throw DeviceHubError.serviceFailed("无法在 Finder 中打开设备目录。")
+                        throw DeviceHubError.serviceFailed(L("Cannot open the device folder in Finder."))
                     }
                 case .rename:
                     if device.isHibernated { try await SimulatorSnapshots.rename(device, to: name) }
@@ -1209,7 +1209,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                     await readManagementAvailability()
                 case .collectSysdiagnose:
                     let panel = NSOpenPanel()
-                    panel.title = "选择 sysdiagnose 保存目录"
+                    panel.title = L("Choose where to save the sysdiagnose")
                     panel.canChooseDirectories = true
                     panel.canChooseFiles = false
                     panel.canCreateDirectories = true
@@ -1219,7 +1219,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                     }
                 case .collectBugReport:
                     let panel = NSOpenPanel()
-                    panel.title = "选择 bugreport 保存目录"
+                    panel.title = L("Choose where to save the bug report")
                     panel.canChooseDirectories = true
                     panel.canChooseFiles = false
                     panel.canCreateDirectories = true
@@ -1228,7 +1228,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                         NSWorkspace.shared.activateFileViewerSelecting([report])
                     }
                 case .carPlay:
-                    guard let carPlayURL else { throw DeviceHubError.capabilityUnavailable("CarPlay Simulator") }
+                    guard let carPlayURL else { throw DeviceHubError.capabilityUnavailable(L("CarPlay Simulator")) }
                     _ = try await NSWorkspace.shared.openApplication(at: carPlayURL, configuration: .init())
                 }
             } catch is CancellationError {
@@ -1259,18 +1259,18 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             HStack(spacing: 2) {
                 Group {
                     if isAndroid {
-                        ControlBarButton("返回", systemImage: "chevron.backward") { screen.press(.back) }
+                        ControlBarButton(L("Back"), systemImage: "chevron.backward") { screen.press(.back) }
                     }
-                    ControlBarButton("主屏幕 (⇧⌘H)", systemImage: isAndroid ? "circle" : "circle.grid.3x3.fill") {
+                    ControlBarButton(L("Home (⇧⌘H)"), systemImage: isAndroid ? "circle" : "circle.grid.3x3.fill") {
                         screen.press(.home)
                     }
                     .keyboardShortcut("h", modifiers: [.command, .shift])
                     if isAndroid {
-                        ControlBarButton("最近使用的应用", systemImage: "square.on.square") { screen.press(.appSwitch) }
+                        ControlBarButton(L("Recent apps"), systemImage: "square.on.square") { screen.press(.appSwitch) }
                     }
                 }
                 .disabled(!canControl)
-                ControlBarButton("保存截图到桌面 (⌘S)", systemImage: "camera.viewfinder") { screen.saveScreenshot() }
+                ControlBarButton(L("Save screenshot to the Desktop (⌘S)"), systemImage: "camera.viewfinder") { screen.saveScreenshot() }
                     .keyboardShortcut("s", modifiers: .command)
                     .disabled(liveStream == nil || screen.isChangingGeometry)
                 ControlBarButton(recordingHelp, systemImage: screen.isRecording ? "stop.circle.fill" : "record.circle") {
@@ -1285,18 +1285,18 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             Group {
                 if let device = model.selectedDevice, PreviewLockButton(screen.observedLockState(for: device.id)) == .lock {
                     // Unlocking is offered only for a screen known to be locked.
-                    hardwareControls("锁定屏幕", "lock", false) { screen.press(.lock) }
+                    hardwareControls(L("Lock screen"), "lock", false) { screen.press(.lock) }
                 } else if let unlockDevice, let device = model.selectedDevice {
                     PreviewUnlockControl(unlock: { try await unlockDevice(device) },
                                          configure: configurePasscode.map { edit in { edit(device) } },
                                          showMessage: screen.show) { busy, action in
-                        hardwareControls("解锁", "lock.open", busy, action)
+                        hardwareControls(L("Unlock"), "lock.open", busy, action)
                     }
                     .id(device.id)
                 } else if unlockDevice != nil {
-                    hardwareControls("解锁", "lock.open", true) {}
+                    hardwareControls(L("Unlock"), "lock.open", true) {}
                 } else {
-                    hardwareControls("锁定屏幕", "lock", false) { screen.press(.lock) }
+                    hardwareControls(L("Lock screen"), "lock", false) { screen.press(.lock) }
                 }
             }
             .disabled(!canControl)
@@ -1304,7 +1304,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             .glassCapsule()
             if screen.canTurnOffDisplay {
                 // The phone's own panel goes dark while the preview and its input carry on.
-                ControlBarButton(screen.isDisplayPanelOff ? "点亮手机屏幕" : "关闭手机屏幕（投屏继续）",
+                ControlBarButton(screen.isDisplayPanelOff ? L("Turn on the phone's screen") : L("Turn off the phone's screen (mirroring continues)"),
                                  systemImage: "iphone.slash") {
                     screen.setDisplayPanelOff(!screen.isDisplayPanelOff)
                 }
@@ -1316,7 +1316,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                 .glassCapsule()
             }
             if screen.canRotate {
-                ControlBarButton(screen.canFold ? "向右旋转 90°" : "向左旋转 90°",
+                ControlBarButton(screen.canFold ? L("Rotate right 90°") : L("Rotate left 90°"),
                                  assetImage: screen.canFold ? "DeviceRotateRight" : "DeviceRotateLeft") {
                     screen.rotate(primaryRotationDirection)
                 }
@@ -1329,9 +1329,9 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             }
             if screen.canFold {
                 HStack(spacing: 2) {
-                    postureButton(.closed, title: "折叠", icon: "DuoClosed")
-                    postureButton(.partiallyOpen, title: "半开", icon: "DuoHalfOpen")
-                    postureButton(.openFlat, title: "展开", icon: "DuoOpen")
+                    postureButton(.closed, title: L("Folded"), icon: "DuoClosed")
+                    postureButton(.partiallyOpen, title: L("Half open"), icon: "DuoHalfOpen")
+                    postureButton(.openFlat, title: L("Unfolded"), icon: "DuoOpen")
                 }
                 .disabled(!canControl || screen.showsResizableScene)
                 .padding(4)
@@ -1366,7 +1366,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
         .padding(.horizontal, 12)
         .frame(height: 40)
         .glassCapsule()
-        .help("控制栏作用于此设备；切换控制 (⌃Tab)")
+        .help(L("The control bar acts on this device; switch devices (⌃Tab)"))
     }
 
     private func hardwareControls(_ title: String, _ icon: String, _ busy: Bool,
@@ -1374,8 +1374,8 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
         HStack(spacing: 2) {
             ControlBarButton(title, systemImage: icon, action: action)
                 .disabled(busy)
-            ControlBarButton("音量 −", systemImage: "speaker.wave.1") { screen.press(.volumeDown) }
-            ControlBarButton("音量 +", systemImage: "speaker.wave.3") { screen.press(.volumeUp) }
+            ControlBarButton(L("Volume down"), systemImage: "speaker.wave.1") { screen.press(.volumeDown) }
+            ControlBarButton(L("Volume up"), systemImage: "speaker.wave.3") { screen.press(.volumeUp) }
         }
     }
 
@@ -1389,7 +1389,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                 screen.rotate(direction)
             } label: {
                 Label {
-                    Text(direction == .right ? "向右旋转 90°" : "向左旋转 90°")
+                    Text(direction == .right ? L("Rotate right 90°") : L("Rotate left 90°"))
                 } icon: {
                     Image(direction == .right ? "DeviceRotateRight" : "DeviceRotateLeft", bundle: .module)
                 }
@@ -1404,8 +1404,8 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
     }
 
     private var recordingHelp: String {
-        if screen.isRecording { return "停止录屏并保存到桌面 (⇧⌘R)" }
-        return screen.canRecord ? "录制屏幕 (⇧⌘R)" : "当前连接不支持录屏"
+        if screen.isRecording { return L("Stop recording and save to the Desktop (⇧⌘R)") }
+        return screen.canRecord ? L("Record screen (⇧⌘R)") : L("This connection does not support recording")
     }
 
     /// Separates toolbar groups into their own glass capsules on macOS 26.
@@ -1418,14 +1418,14 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
 
     private var launchPopover: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Launch App").font(.headline)
-            TextField(screen.isAndroid ? "Package name, e.g. com.android.settings" : "Bundle identifier, e.g. com.apple.Preferences", text: $bundleID)
+            Text(L("Launch App")).font(.headline)
+            TextField(screen.isAndroid ? L("Package name, e.g. com.android.settings") : L("Bundle identifier, e.g. com.apple.Preferences"), text: $bundleID)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 300)
                 .onSubmit(launch)
             HStack {
                 Spacer()
-                Button("Launch", action: launch)
+                Button(L("Launch"), action: launch)
                     .glassButton(prominent: true)
                     .disabled(bundleID.trimmingCharacters(in: .whitespaces).isEmpty)
                     .keyboardShortcut(.defaultAction)
@@ -1480,9 +1480,9 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                     .font(.system(size: 52, weight: .ultraLight))
                     .foregroundStyle(.tertiary)
             }
-            Text("No Device")
+            Text(L("No Device"))
                 .font(.title3.weight(.semibold))
-            Text(screen.status ?? model.errorMessage ?? "Connect a device with USB, or use + in the sidebar to pair an iPhone / iPad over Wi-Fi.")
+            Text(screen.status ?? model.errorMessage ?? L("Connect a device with USB, or use + in the sidebar to pair an iPhone / iPad over Wi-Fi."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -1510,7 +1510,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
         if tab.placement == .window {
             Button(action: showPanelWindow) { Label(tab.title, systemImage: tab.systemImage) }
                 .labelStyle(.iconOnly)
-                .help("显示" + tab.title + "窗口")
+                .help(L("Show \(tab.title) window"))
         } else {
             panelToggle(tab)
         }
@@ -1538,7 +1538,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
         }
         .toggleStyle(.button)
         .labelStyle(.iconOnly)
-        .help(isActive ? "隐藏\(tab.title)" : "显示\(tab.title)")
+        .help(isActive ? L("Hide \(tab.title)") : L("Show \(tab.title)"))
     }
 }
 
@@ -1615,8 +1615,8 @@ private struct DeviceRow: View {
                             .font(.caption)
                             .fixedSize()
                             .foregroundStyle(.secondary)
-                            .help("已保存解锁密码")
-                            .accessibilityLabel("已保存解锁密码")
+                            .help(L("Unlock passcode saved"))
+                            .accessibilityLabel(L("Unlock passcode saved"))
                     }
                     Spacer(minLength: 4)
                     Text(device.productVersion ?? "")
@@ -1652,20 +1652,20 @@ private struct DeviceRow: View {
     private var subtitle: String {
         if let androidStatus { return androidStatus.subtitle(for: device) }
         if device.isHibernated {
-            return ["休眠", snapshot.map { SnapshotFormat.size($0.totalBytes) }].compactMap { $0 }.joined(separator: " · ")
+            return [L("Hibernated"), snapshot.map { SnapshotFormat.size($0.totalBytes) }].compactMap { $0 }.joined(separator: " · ")
         }
-        if device.isSimulator { return snapshot == nil ? "Simulator" : "Simulator · 来自快照" }
+        if device.isSimulator { return snapshot == nil ? L("Simulator") : L("Simulator · From snapshot") }
         return switch device.state {
         case .ready where !device.isWired:
             [device.modelName, device.connectionDescription].compactMap { $0 }.joined(separator: " · ")
         case .ready, .disconnected: device.modelName ?? device.connectionDescription
-        case .probing: "Checking…"
-        case .untrusted: "Not trusted"
-        case .unauthorized: "USB debugging not authorized"
-        case .offline: "Offline"
-        case .developerModeOff: "Developer Mode off"
-        case .developerImageMissing: "Preparing developer services"
-        case .wirelessPairingExpired: "Wi-Fi pairing expired"
+        case .probing: L("Checking…")
+        case .untrusted: L("Not trusted")
+        case .unauthorized: L("USB debugging not authorized")
+        case .offline: L("Offline")
+        case .developerModeOff: L("Developer Mode off")
+        case .developerImageMissing: L("Preparing developer services")
+        case .wirelessPairingExpired: L("Wi-Fi pairing expired")
         }
     }
 }
@@ -1676,17 +1676,19 @@ extension DeviceOccupant {
     var fill: Color { (brand ?? Self.neutral).fill }
     var onFill: Color { (brand ?? Self.neutral).onFill }
 
-    /// "刚刚", "8 秒前", "3 分钟前": the app's own locale may not be Chinese, so the system's
-    /// relative style would mix languages.
+    /// "just now", "8 sec ago", "3 min ago".
     static func ago(_ date: Date, now: Date) -> String {
         let seconds = max(0, Int(now.timeIntervalSince(date)))
         switch seconds {
-        case ..<3: return "刚刚"
-        case ..<60: return "\(seconds) 秒前"
-        case ..<3600: return "\(seconds / 60) 分钟前"
-        default: return "\(seconds / 3600) 小时前"
+        case ..<3: return L("just now")
+        case ..<60: return L("\(seconds) sec ago")
+        case ..<3600: return L("\(seconds / 60) min ago")
+        default: return L("\(seconds / 3600) hr ago")
         }
     }
+
+    /// The same as `ago`, for the holder's last operation.
+    static func operated(_ date: Date, now: Date) -> String { L("Active \(ago(date, now: now))") }
 
     /// How long an idle claim lasts, in whole minutes; nil while a call still runs.
     var idleMinutes: Int? {
@@ -1696,10 +1698,10 @@ extension DeviceOccupant {
     var usageDescription: String {
         let started = since.formatted(date: .omitted, time: .shortened)
         let last = lastActive.formatted(date: .omitted, time: .standard)
-        var lines = ["\(name) 自 \(started) 起使用此设备，最近一次操作于 \(last)。"]
-        if let detail { lines.append("工作目录：\(detail)") }
-        if let expires { lines.append("若无新操作，\(expires.formatted(date: .omitted, time: .shortened)) 自动隐藏提示。") }
-        else { lines.append("正在执行操作。") }
+        var lines = [L("\(name) has been using this device since \(started). Its last operation was at \(last).")]
+        if let detail { lines.append(L("Working directory: \(detail)")) }
+        if let expires { lines.append(L("Without new operations, this notice hides at \(expires.formatted(date: .omitted, time: .shortened)).")) }
+        else { lines.append(L("An operation is in progress.")) }
         return lines.joined(separator: "\n")
     }
 }
@@ -1805,7 +1807,7 @@ private struct OccupantBanner: View {
                 .background(occupant.fill, in: Circle())
                 .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 0.75))
             VStack(alignment: .leading, spacing: 1) {
-                Text(occupant.expires == nil ? "\(occupant.name) 正在使用" : "\(occupant.name) 最近使用")
+                Text(occupant.expires == nil ? L("In use by \(occupant.name)") : L("Recently used by \(occupant.name)"))
                     .font(.callout.weight(.semibold))
                 status
                     .font(.caption)
@@ -1814,10 +1816,10 @@ private struct OccupantBanner: View {
             }
             .lineLimit(1)
             if let release {
-                Button("清除提示", action: release)
+                Button(L("Clear Notice"), action: release)
                     .controlSize(.small)
                     .glassButton()
-                    .help("隐藏当前活动提示，设备上的操作会继续。")
+                    .help(L("Hides this activity notice. Operations on the device continue."))
             }
         }
         .padding(.leading, 6)
@@ -1828,11 +1830,11 @@ private struct OccupantBanner: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// "phone-use · 8 秒前操作 · 空闲 5 分钟后隐藏"
+    /// "phone-use · Active 8 sec ago · Hides after 5 min idle"
     private var status: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let parts = [occupant.detail, DeviceOccupant.ago(occupant.lastActive, now: context.date) + "操作",
-                         occupant.idleMinutes.map { "空闲 \($0) 分钟后隐藏" } ?? "正在执行操作"]
+            let parts = [occupant.detail, DeviceOccupant.operated(occupant.lastActive, now: context.date),
+                         occupant.idleMinutes.map { L("Hides after \($0) min idle") } ?? L("Operation in progress")]
             Text(parts.compactMap { $0 }.joined(separator: " · "))
         }
     }

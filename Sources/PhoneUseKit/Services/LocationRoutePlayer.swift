@@ -16,7 +16,7 @@ public protocol LocationSink: Sendable {
 extension LocationSink {
     public func canMove() async -> Bool { false }
     public func move(along waypoints: [LocationCoordinate], metersPerSecond speed: Double) async throws {
-        throw DeviceHubError.capabilityUnavailable("Location movement")
+        throw DeviceHubError.capabilityUnavailable(L("Location movement"))
     }
 }
 
@@ -28,8 +28,8 @@ actor DeviceLocationSink: LocationSink {
     private var movement: Bool?
 
     init(device: DeviceSummary) throws {
-        guard !device.isAndroid else { throw DeviceHubError.capabilityUnavailable("Android location simulation") }
-        guard device.isReady else { throw DeviceHubError.capabilityUnavailable("Location simulation needs a ready device") }
+        guard !device.isAndroid else { throw DeviceHubError.capabilityUnavailable(L("Android location simulation")) }
+        guard device.isReady else { throw DeviceHubError.capabilityUnavailable(L("Location simulation needs a ready device")) }
         self.device = device
     }
 
@@ -71,7 +71,7 @@ actor DeviceLocationSink: LocationSink {
     }
 
     func move(along waypoints: [LocationCoordinate], metersPerSecond speed: Double) async throws {
-        guard await canMove() else { throw DeviceHubError.capabilityUnavailable("Location movement") }
+        guard await canMove() else { throw DeviceHubError.capabilityUnavailable(L("Location movement")) }
         if device.isSimulator {
             try await simulator.move(along: waypoints, metersPerSecond: speed)
         } else {

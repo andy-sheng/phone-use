@@ -1,6 +1,8 @@
 package cn.andysheng.phoneuse.mobile.connection
 
 import android.os.Build
+import cn.andysheng.phoneuse.mobile.R
+import cn.andysheng.phoneuse.mobile.string
 import cn.andysheng.phoneuse.remote.RemoteDevice
 import cn.andysheng.phoneuse.remote.RemotePlatform
 
@@ -12,7 +14,7 @@ import cn.andysheng.phoneuse.remote.RemotePlatform
  */
 object ThisDevice {
     /** How messages name this phone or tablet. */
-    const val NAME = "手机"
+    val name: String get() = string(R.string.this_phone)
 
     fun isThis(device: RemoteDevice): Boolean =
         device.platform == RemotePlatform.ANDROID && !device.isVirtual &&

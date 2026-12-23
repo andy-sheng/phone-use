@@ -14,7 +14,7 @@ public struct DeviceScreenSize: Hashable, Sendable, CustomStringConvertible {
 
     public init(width: Int, height: Int) throws {
         guard Self.sides.contains(width), Self.sides.contains(height) else {
-            throw DeviceHubError.serviceFailed("Screen width and height must be whole numbers from \(Self.sides.lowerBound) to \(Self.sides.upperBound)")
+            throw DeviceHubError.serviceFailed(L("Screen width and height must be whole numbers from \(String(Self.sides.lowerBound)) to \(String(Self.sides.upperBound))"))
         }
         self.width = width
         self.height = height

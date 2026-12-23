@@ -37,12 +37,12 @@ final class CoreSimulatorBridge: @unchecked Sendable {
 
     private init() throws {
         guard let developer = SimulatorTools.developerDirectory() else {
-            throw DeviceHubError.capabilityUnavailable("iOS Simulator (install Xcode and select it with xcode-select)")
+            throw DeviceHubError.capabilityUnavailable(L("iOS Simulator (install Xcode and select it with xcode-select)"))
         }
         let coreSimulator = ["/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator",
                              "\(developer)/Library/PrivateFrameworks/CoreSimulator.framework/CoreSimulator"]
         guard coreSimulator.contains(where: { dlopen($0, RTLD_NOW) != nil }) else {
-            throw DeviceHubError.serviceFailed("Cannot load CoreSimulator from Xcode at \(developer)")
+            throw DeviceHubError.serviceFailed(L("Cannot load CoreSimulator from Xcode at \(developer)"))
         }
         let simulatorKitPath = URL(fileURLWithPath: developer).deletingLastPathComponent()
             .appendingPathComponent("SharedFrameworks/SimulatorKit.framework/SimulatorKit").path
@@ -75,7 +75,7 @@ final class CoreSimulatorBridge: @unchecked Sendable {
         }
         // SimDeviceState: 3 is Booted.
         guard (device.value(forKey: "state") as? NSNumber)?.intValue == 3 else {
-            throw DeviceHubError.deviceNotReady("The simulator is not booted")
+            throw DeviceHubError.deviceNotReady(L("The simulator is not booted"))
         }
         return device
     }
@@ -85,7 +85,7 @@ final class CoreSimulatorBridge: @unchecked Sendable {
               let allocated = hidClass.perform(NSSelectorFromString("alloc")),
               let client = allocated.takeUnretainedValue()
                 .perform(NSSelectorFromString("initWithDevice:error:"), with: device, with: nil) else {
-            throw DeviceHubError.serviceFailed("Cannot open the simulator's HID connection")
+            throw DeviceHubError.serviceFailed(L("Cannot open the simulator's HID connection"))
         }
         // `init` consumed the allocation and returned an owned reference.
         return client.takeRetainedValue()
@@ -529,7 +529,7 @@ enum SimulatorTools {
             if let timeout {
                 group.addTask {
                     try await Task.sleep(for: timeout)
-                    throw DeviceHubError.serviceFailed("Simulator startup timed out. Try starting it again.")
+                    throw DeviceHubError.serviceFailed(L("Simulator startup timed out. Try starting it again."))
                 }
             }
             defer { group.cancelAll() }

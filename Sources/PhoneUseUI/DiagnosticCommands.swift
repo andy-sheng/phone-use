@@ -14,9 +14,9 @@ public struct DiagnosticCommands: Commands {
 
     public var body: some Commands {
         CommandGroup(after: .help) {
-            Button(exporting ? "正在导出诊断日志…" : "导出诊断日志…", action: export)
+            Button(exporting ? L("Exporting Diagnostic Logs…") : L("Export Diagnostic Logs…"), action: export)
                 .disabled(exporting)
-            Button("打开诊断日志文件夹") {
+            Button(L("Open Diagnostic Logs Folder")) {
                 let directory = PhoneUseConfiguration.current.logDirectory
                 do {
                     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -30,7 +30,7 @@ public struct DiagnosticCommands: Commands {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.zip]
         panel.nameFieldStringValue = "\(PhoneUseConfiguration.current.displayName)-diagnostics-\(Int(Date().timeIntervalSince1970)).zip"
-        panel.message = "包含设备连接和近期运行的文本日志，可能含设备名称、网络地址及插件消息；不包含截图、配对凭据或任务文件。"
+        panel.message = L("Contains text logs of device connections and recent runs, which may include device names, network addresses and plug-in messages. Screenshots, pairing credentials and task files are not included.")
         guard panel.runModal() == .OK, let destination = panel.url else { return }
         exporting = true
         let configuration = PhoneUseConfiguration.current

@@ -293,7 +293,7 @@ private struct Envelope: Codable {
 }
 
 private func required<Value>(_ value: Value?, _ name: String, in type: String) throws -> Value {
-    guard let value else { throw RemoteError.protocolViolation("\(type) 缺少 \(name)") }
+    guard let value else { throw RemoteError.protocolViolation(L("\(type) is missing \(name)")) }
     return value
 }
 
@@ -313,30 +313,30 @@ extension ClientMessage: Codable {
         case "open": self = try .open(deviceID: required(e.deviceID, "deviceID", in: t))
         case "show":
             let ids = try required(e.deviceIDs, "deviceIDs", in: t)
-            guard Set(ids).count == ids.count else { throw RemoteError.protocolViolation("显示的设备重复") }
-            guard ids.count <= remoteMaximumShownDevices else { throw RemoteError.protocolViolation("同时显示的设备过多") }
+            guard Set(ids).count == ids.count else { throw RemoteError.protocolViolation(L("a shown device is listed twice")) }
+            guard ids.count <= remoteMaximumShownDevices else { throw RemoteError.protocolViolation(L("too many devices shown at once")) }
             self = .show(deviceIDs: ids)
         case "focus": self = try .focus(deviceID: required(e.deviceID, "deviceID", in: t))
         case "thumbnails":
             let ids = try required(e.deviceIDs, "deviceIDs", in: t)
-            guard Set(ids).count == ids.count else { throw RemoteError.protocolViolation("缩略显示的设备重复") }
-            guard ids.count <= remoteMaximumShownDevices else { throw RemoteError.protocolViolation("缩略显示的设备过多") }
+            guard Set(ids).count == ids.count else { throw RemoteError.protocolViolation(L("a thumbnail device is listed twice")) }
+            guard ids.count <= remoteMaximumShownDevices else { throw RemoteError.protocolViolation(L("too many thumbnail devices")) }
             self = .thumbnails(deviceIDs: ids)
         case "audio": self = .audio(deviceID: e.deviceID)
         case "close": self = .close
         case "touch":
             let x = try required(e.x, "x", in: t), y = try required(e.y, "y", in: t)
-            guard x.isFinite, y.isFinite else { throw RemoteError.protocolViolation("坐标无效") }
+            guard x.isFinite, y.isFinite else { throw RemoteError.protocolViolation(L("invalid coordinates")) }
             self = try .touch(required(e.phase, "phase", in: t), x: min(max(x, 0), 1), y: min(max(y, 0), 1))
         case "press": self = try .press(button: required(e.button, "button", in: t))
         case "wake": self = .wake
         case "text":
             let text = try required(e.text, "text", in: t)
-            guard text.count <= 1000 else { throw RemoteError.protocolViolation("文字过长") }
+            guard text.count <= 1000 else { throw RemoteError.protocolViolation(L("text too long")) }
             self = .text(text)
         case "paste":
             let text = try required(e.text, "text", in: t)
-            guard !text.isEmpty, text.count <= remoteClipboardLimit else { throw RemoteError.protocolViolation("粘贴的文字过长") }
+            guard !text.isEmpty, text.count <= remoteClipboardLimit else { throw RemoteError.protocolViolation(L("pasted text too long")) }
             self = .paste(text)
         case "readClipboard": self = .readClipboard
         case "key": self = try .key(required(e.key, "key", in: t))
@@ -344,7 +344,7 @@ extension ClientMessage: Codable {
         case "screenshot": self = .screenshot
         case "keyframe": self = .keyframe
         case "ping": self = try .ping(sentAt: required(e.sentAt, "sentAt", in: t))
-        default: throw RemoteError.protocolViolation("未知请求 \(t)")
+        default: throw RemoteError.protocolViolation(L("unknown request \(t)"))
         }
     }
 
@@ -413,7 +413,7 @@ extension ServerMessage: Codable {
         case "notice": self = try .notice(required(e.message, "message", in: t))
         case "error": self = try .error(required(e.message, "message", in: t), fatal: e.fatal ?? false)
         case "pong": self = try .pong(sentAt: required(e.sentAt, "sentAt", in: t), encodeMs: e.encodeMs)
-        default: throw RemoteError.protocolViolation("未知消息 \(t)")
+        default: throw RemoteError.protocolViolation(L("unknown message \(t)"))
         }
     }
 
@@ -518,7 +518,7 @@ public struct RemoteVideoPacket: Equatable, Sendable {
         switch try reader.byte() {
         case kind: stream = nil
         case taggedKind: stream = try reader.byte()
-        default: throw RemoteError.protocolViolation("不是视频帧")
+        default: throw RemoteError.protocolViolation(L("not a video frame"))
         }
         let flags = try reader.byte()
         let width = Int(try reader.uint32()), height = Int(try reader.uint32())
@@ -526,15 +526,15 @@ public struct RemoteVideoPacket: Equatable, Sendable {
         var sets: [Data] = []
         if flags & 2 != 0 {
             let count = Int(try reader.byte())
-            guard count > 0 else { throw RemoteError.protocolViolation("参数集为空") }
+            guard count > 0 else { throw RemoteError.protocolViolation(L("empty parameter set")) }
             for _ in 0..<count {
                 let length = Int(try reader.byte()) << 8 | Int(try reader.byte())
                 sets.append(Data(try reader.bytes(length)))
             }
         }
-        guard (1...16384).contains(width), (1...16384).contains(height) else { throw RemoteError.protocolViolation("画面尺寸无效") }
+        guard (1...16384).contains(width), (1...16384).contains(height) else { throw RemoteError.protocolViolation(L("invalid picture size")) }
         let nal = reader.rest()
-        guard !nal.isEmpty else { throw RemoteError.protocolViolation("视频帧为空") }
+        guard !nal.isEmpty else { throw RemoteError.protocolViolation(L("empty video frame")) }
         return RemoteVideoPacket(key: flags & 1 != 0, width: width, height: height, timestamp: timestamp,
                                  parameterSets: sets, nalUnits: nal, stream: stream)
     }
@@ -571,12 +571,12 @@ public struct RemoteAudioPacket: Equatable, Sendable {
 
     public static func decode(_ data: Data) throws -> RemoteAudioPacket {
         var reader = ByteReader(data)
-        guard try reader.byte() == kind else { throw RemoteError.protocolViolation("不是音频帧") }
+        guard try reader.byte() == kind else { throw RemoteError.protocolViolation(L("not an audio frame")) }
         let stream = try reader.byte()
         let flags = try reader.byte()
         let timestamp = UInt64(try reader.uint32()) << 32 | UInt64(try reader.uint32())
         let payload = reader.rest()
-        guard !payload.isEmpty else { throw RemoteError.protocolViolation("音频帧为空") }
+        guard !payload.isEmpty else { throw RemoteError.protocolViolation(L("empty audio frame")) }
         return RemoteAudioPacket(stream: stream, config: flags & 1 != 0, timestamp: timestamp, payload: Data(payload))
     }
 }
@@ -591,7 +591,7 @@ public struct RemoteScreenshot: Equatable, Sendable {
     public func encoded() -> Data { Data([Self.kind]) + png }
 
     public static func decode(_ data: Data) throws -> RemoteScreenshot {
-        guard data.first == kind, data.count > 1 else { throw RemoteError.protocolViolation("不是截图") }
+        guard data.first == kind, data.count > 1 else { throw RemoteError.protocolViolation(L("not a screenshot")) }
         return RemoteScreenshot(png: Data(data.dropFirst()))
     }
 }
@@ -606,7 +606,7 @@ struct ByteReader {
     }
 
     mutating func byte() throws -> UInt8 {
-        guard offset < data.endIndex else { throw RemoteError.protocolViolation("数据不完整") }
+        guard offset < data.endIndex else { throw RemoteError.protocolViolation(L("incomplete data")) }
         defer { offset += 1 }
         return data[offset]
     }
@@ -616,7 +616,7 @@ struct ByteReader {
     }
 
     mutating func bytes(_ count: Int) throws -> Data {
-        guard count >= 0, data.endIndex - offset >= count else { throw RemoteError.protocolViolation("数据不完整") }
+        guard count >= 0, data.endIndex - offset >= count else { throw RemoteError.protocolViolation(L("incomplete data")) }
         defer { offset += count }
         return data[offset..<offset + count]
     }

@@ -179,8 +179,8 @@ extension LocationRoute {
 
         public var errorDescription: String? {
             switch self {
-            case .malformed(let reason): "GPX 文件格式无效：\(reason)"
-            case .empty: "GPX 文件中没有可用的轨迹点、路线点或航点"
+            case .malformed(let reason): L("Invalid GPX file: \(reason)")
+            case .empty: L("The GPX file has no track points, route points or waypoints")
             }
         }
     }
@@ -193,7 +193,7 @@ extension LocationRoute {
         parser.shouldResolveExternalEntities = false
         parser.delegate = reader
         guard parser.parse() else {
-            throw GPXError.malformed(reader.failure ?? parser.parserError?.localizedDescription ?? "无法解析 XML")
+            throw GPXError.malformed(reader.failure ?? parser.parserError?.localizedDescription ?? L("The XML could not be parsed"))
         }
         if let failure = reader.failure { throw GPXError.malformed(failure) }
         guard let points = [reader.track, reader.route, reader.waypoints].first(where: { !$0.isEmpty }) else {
@@ -241,13 +241,13 @@ private final class GPXReader: NSObject, XMLParserDelegate {
         text = ""
         guard ["trkpt", "rtept", "wpt"].contains(element) else { return }
         guard let latitude = attributes["lat"].flatMap(Double.init), let longitude = attributes["lon"].flatMap(Double.init) else {
-            failure = "\(element) 缺少 lat 或 lon"
+            failure = L("\(element) has no lat or lon")
             parser.abortParsing()
             return
         }
         let coordinate = LocationCoordinate(latitude: latitude, longitude: longitude)
         guard coordinate.isValid else {
-            failure = "坐标超出范围：\(latitude), \(longitude)"
+            failure = L("Coordinates out of range: \(String(latitude)), \(String(longitude))")
             parser.abortParsing()
             return
         }

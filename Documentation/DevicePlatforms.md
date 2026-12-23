@@ -566,7 +566,7 @@ kept separate so offline regression tests never inject input into a connected ph
 
 ### Finder sandbox volumes
 
-PhoneUse's toolbar More menu exposes “应用沙箱…”, which opens the shared `DeviceFilesPanel`
+PhoneUse's toolbar More menu exposes “App Sandbox…”, which opens the shared `DeviceFilesPanel`
 app picker, then opens
 an actual Finder volume instead of embedding a custom file browser. `DeviceSandboxVolumes`
 calls the daemon's `mountSandbox`, `sandboxMounts` and `unmountSandbox` RPCs. Physical iOS devices and authorized Android devices/emulators are supported.

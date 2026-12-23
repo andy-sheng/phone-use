@@ -47,7 +47,7 @@ enum SimulatorInput {
 
     static func coordinate(_ value: Double) throws -> Double {
         guard value.isFinite, (0...1).contains(value) else {
-            throw DeviceHubError.serviceFailed("Touch is outside the device screen")
+            throw DeviceHubError.serviceFailed(L("Touch is outside the device screen"))
         }
         return value
     }
@@ -108,13 +108,13 @@ actor SimulatorDeviceConnection: DeviceConnection {
 
     private func requireDeviceScreen() throws {
         if display.showsResizableScene {
-            throw DeviceHubError.deviceNotReady("The app is in a resizable scene. Restore the screen size first")
+            throw DeviceHubError.deviceNotReady(L("The app is in a resizable scene. Restore the screen size first"))
         }
     }
 
     func rotate(_ direction: DeviceRotationDirection) async throws {
-        guard canRotate else { throw DeviceHubError.capabilityUnavailable("rotation on this simulator") }
-        guard !isChangingGeometry else { throw DeviceHubError.deviceNotReady("The simulator is moving") }
+        guard canRotate else { throw DeviceHubError.capabilityUnavailable(L("rotation on this simulator")) }
+        guard !isChangingGeometry else { throw DeviceHubError.deviceNotReady(L("The simulator is moving")) }
         try requireDeviceScreen()
         isChangingGeometry = true
         defer { isChangingGeometry = false }
@@ -139,8 +139,8 @@ actor SimulatorDeviceConnection: DeviceConnection {
     }
 
     func setPosture(_ posture: SimulatorPosture) async throws {
-        guard canFold else { throw DeviceHubError.capabilityUnavailable("folding on this simulator") }
-        guard !isChangingGeometry else { throw DeviceHubError.deviceNotReady("The simulator is moving") }
+        guard canFold else { throw DeviceHubError.capabilityUnavailable(L("folding on this simulator")) }
+        guard !isChangingGeometry else { throw DeviceHubError.deviceNotReady(L("The simulator is moving")) }
         try requireDeviceScreen()
         isChangingGeometry = true
         defer { isChangingGeometry = false }
@@ -162,8 +162,8 @@ actor SimulatorDeviceConnection: DeviceConnection {
     /// Xcode's DeviceHub, or returns it to the device screen when `size` is nil. Preview,
     /// screenshots and touches follow the scene while it lasts.
     func setScreenSize(_ size: DeviceScreenSize?) async throws {
-        guard canResizeScreen else { throw DeviceHubError.capabilityUnavailable("app resizing on this simulator") }
-        guard !isChangingGeometry else { throw DeviceHubError.deviceNotReady("The simulator is moving") }
+        guard canResizeScreen else { throw DeviceHubError.capabilityUnavailable(L("app resizing on this simulator")) }
+        guard !isChangingGeometry else { throw DeviceHubError.deviceNotReady(L("The simulator is moving")) }
         isChangingGeometry = true
         defer { isChangingGeometry = false }
         if let held = heldPoint {
@@ -224,7 +224,7 @@ actor SimulatorDeviceConnection: DeviceConnection {
     // MARK: Touch
 
     func sendTouch(_ phase: TouchPhase, x: Double, y: Double) async throws {
-        guard !isChangingGeometry else { throw DeviceHubError.deviceNotReady("The simulator is moving") }
+        guard !isChangingGeometry else { throw DeviceHubError.deviceNotReady(L("The simulator is moving")) }
         let point = CGPoint(x: try SimulatorInput.coordinate(x), y: try SimulatorInput.coordinate(y))
         if phase == .moved {
             guard heldPoint != nil else { return }
@@ -328,10 +328,10 @@ actor SimulatorDeviceConnection: DeviceConnection {
 
     func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery {
         let input = try DeviceTextInput(text)
-        guard !isTypingText else { throw DeviceHubError.serviceFailed("Another text input is in progress on this simulator") }
+        guard !isTypingText else { throw DeviceHubError.serviceFailed(L("Another text input is in progress on this simulator")) }
         isTypingText = true
         defer { isTypingText = false }
-        guard modernInput != nil || bridge.keyboardMessage != nil else { throw DeviceHubError.capabilityUnavailable("Simulator keyboard input in this Xcode") }
+        guard modernInput != nil || bridge.keyboardMessage != nil else { throw DeviceHubError.capabilityUnavailable(L("Simulator keyboard input in this Xcode")) }
         if let target {
             _ = try await bridge.accessibility(identifier, target: target, focus: true)
             try await Task.sleep(for: .milliseconds(150))
@@ -453,14 +453,14 @@ actor SimulatorDeviceConnection: DeviceConnection {
         guard let data = try? Data(contentsOf: file),
               let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else {
-            throw DeviceHubError.serviceFailed("simctl returned an unreadable screenshot")
+            throw DeviceHubError.serviceFailed(L("simctl returned an unreadable screenshot"))
         }
         return try display.simctlScreenshotCorrection.image(image)
     }
 
     func launchApp(bundleID: String) async throws {
         guard !bundleID.isEmpty, !bundleID.hasPrefix("-") else {
-            throw DeviceHubError.serviceFailed("Missing bundle identifier")
+            throw DeviceHubError.serviceFailed(L("Missing bundle identifier"))
         }
         try await SimulatorTools.simctl(["launch", "--terminate-running-process", identifier, bundleID],
                                         developerDirectory: bridge.developerDirectory)

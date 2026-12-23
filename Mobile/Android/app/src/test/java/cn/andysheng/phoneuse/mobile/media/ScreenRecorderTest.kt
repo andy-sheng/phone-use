@@ -1,5 +1,7 @@
 package cn.andysheng.phoneuse.mobile.media
 
+import cn.andysheng.phoneuse.mobile.R
+import cn.andysheng.phoneuse.mobile.string
 import cn.andysheng.phoneuse.remote.RemoteAudioPacket
 import cn.andysheng.phoneuse.remote.RemoteVideoPacket
 import kotlinx.coroutines.runBlocking
@@ -117,7 +119,7 @@ class ScreenRecorderTest {
         recorder.append(video(1_300_000, key = true, sets = rotated), DEVICE)
         recorder.appendAudio(RemoteAudioPacket(0, false, 1_300_000, byteArrayOf(1)))
         assertEquals(listOf(ScreenRecorder.RESIZED), interruptions)
-        assertEquals("画面方向或尺寸已变化，录屏已结束", interruptions.single())
+        assertEquals(string(R.string.recording_ended_resized), interruptions.single())
         assertEquals(2, sink.frames.size)
 
         now = 10_000_000_000
@@ -155,7 +157,7 @@ class ScreenRecorderTest {
         val recorder = recorder()
         recorder.start()
         recorder.append(video(0, key = true, sets = listOf(SPS)), DEVICE)
-        assertEquals(listOf("无法开始录屏：设备画面的格式无法录制"), interruptions)
+        assertEquals(listOf(string(R.string.recording_could_not_start_reason, string(R.string.recording_format_unsupported))), interruptions)
         recorder.append(video(10, key = true), DEVICE)
         assertNull(sink.file)
         assertEquals(RecordingResult.Empty, recorder.finish())
@@ -166,7 +168,7 @@ class ScreenRecorderTest {
         val recorder = recorder(open = { throw java.io.IOException("read-only") })
         recorder.start()
         recorder.append(video(0, key = true), DEVICE)
-        assertEquals(listOf("无法开始录屏：无法写入录屏文件"), interruptions)
+        assertEquals(listOf(string(R.string.recording_could_not_start_reason, string(R.string.recording_write_failed))), interruptions)
         assertEquals(RecordingResult.Empty, recorder.finish())
     }
 
@@ -176,7 +178,7 @@ class ScreenRecorderTest {
         val recorder = recorder()
         recorder.start()
         recorder.append(video(0, key = true), DEVICE)
-        assertEquals(listOf("无法开始录屏：设备画面的格式无法录制"), interruptions)
+        assertEquals(listOf(string(R.string.recording_could_not_start_reason, string(R.string.recording_format_unsupported))), interruptions)
         assertTrue(sink.abandoned)
         assertEquals(RecordingResult.Empty, recorder.finish())
         assertFalse(sink.file!!.exists())
@@ -190,8 +192,8 @@ class ScreenRecorderTest {
         sink.failWrites = true
         recorder.append(video(10), DEVICE)
         recorder.append(video(20), DEVICE)
-        assertEquals(listOf("无法写入录屏文件"), interruptions)
-        assertEquals(RecordingResult.Failed("无法写入录屏文件"), recorder.finish())
+        assertEquals(listOf(string(R.string.recording_write_failed)), interruptions)
+        assertEquals(RecordingResult.Failed(string(R.string.recording_write_failed)), recorder.finish())
         assertTrue(sink.abandoned)
         assertFalse(sink.file!!.exists())
     }
@@ -202,7 +204,7 @@ class ScreenRecorderTest {
         val recorder = recorder()
         recorder.start()
         recorder.append(video(0, key = true), DEVICE)
-        assertEquals(RecordingResult.Failed("无法写入录屏文件"), recorder.finish())
+        assertEquals(RecordingResult.Failed(string(R.string.recording_write_failed)), recorder.finish())
         assertFalse(sink.file!!.exists())
     }
 

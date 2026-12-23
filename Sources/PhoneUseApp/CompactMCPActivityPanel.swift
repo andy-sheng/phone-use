@@ -28,10 +28,10 @@ struct CompactMCPActivityPanel: View {
             HStack(spacing: 6) {
                 Image(systemName: "terminal")
                     .foregroundStyle(.secondary)
-                Text("MCP 调用")
+                Text(L("MCP Calls"))
                     .font(.subheadline.weight(.semibold))
                 if runningCount > 0 {
-                    Text("\(runningCount) 执行中")
+                    Text(L("\(runningCount) running"))
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
@@ -47,12 +47,12 @@ struct CompactMCPActivityPanel: View {
             .contentShape(Rectangle())
             .gesture(WindowDragGesture())
 
-            PanelIconButton("清空记录，不取消正在执行的调用", systemImage: "trash") {
+            PanelIconButton(L("Clear the history; calls in progress are not canceled"), systemImage: "trash") {
                 activity.clear()
                 expanded.removeAll()
             }
             .disabled(activity.calls.isEmpty)
-            PanelIconButton("关闭侧边面板 (⌥⌘0)", systemImage: "xmark") { dismiss() }
+            PanelIconButton(L("Close side panel (⌥⌘0)"), systemImage: "xmark") { dismiss() }
         }
         .padding(.leading, 14)
         .padding(.trailing, 8)
@@ -78,9 +78,9 @@ struct CompactMCPActivityPanel: View {
             Image(systemName: "terminal")
                 .font(.title2)
                 .foregroundStyle(.secondary)
-            Text("暂无 MCP 调用")
+            Text(L("No MCP Calls"))
                 .font(.callout.weight(.medium))
-            Text("Agent 通过 MCP 调用工具后，参数和结果会实时显示在这里。")
+            Text(L("When an agent calls a tool over MCP, its arguments and result appear here live."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -100,7 +100,7 @@ private struct CompactMCPCallRow: View {
         VStack(alignment: .leading, spacing: 6) {
             Button(action: toggle) { summary }
                 .buttonStyle(.plain)
-                .accessibilityHint(isExpanded ? "收起详情" : "展开参数和结果")
+                .accessibilityHint(isExpanded ? L("Hide details") : L("Show arguments and result"))
             if isExpanded { details }
         }
         .padding(.horizontal, 10)
@@ -108,10 +108,10 @@ private struct CompactMCPCallRow: View {
         .background(background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .onHover { isHovering = $0 }
         .contextMenu {
-            Button("拷贝工具名") { copy(call.name) }
-            Button("拷贝参数") { copy(call.arguments) }
+            Button(L("Copy Tool Name")) { copy(call.name) }
+            Button(L("Copy Arguments")) { copy(call.arguments) }
             if call.state != .running {
-                Button(call.state == .failed ? "拷贝错误" : "拷贝结果") { copy(call.result) }
+                Button(call.state == .failed ? L("Copy Error") : L("Copy Result")) { copy(call.result) }
             }
         }
     }
@@ -190,20 +190,20 @@ private struct CompactMCPCallRow: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-            block("参数", call.arguments)
+            block(L("Arguments"), call.arguments)
             if call.state != .running {
-                block(call.state == .failed ? "错误" : "结果", call.result)
+                block(call.state == .failed ? L("Error") : L("Result"), call.result, failed: call.state == .failed)
             }
         }
         .padding(.leading, 20)
     }
 
-    private func block(_ title: String, _ text: String) -> some View {
+    private func block(_ title: String, _ text: String, failed: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
             Text(text)
                 .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(title == "错误" ? Color.red : Color.primary)
+                .foregroundStyle(failed ? Color.red : Color.primary)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(6)

@@ -25,6 +25,9 @@ public struct DeviceOccupant: Equatable, Sendable {
         }
     }
 
+    /// What the UI calls an agent that gives no name of its own.
+    public static var unknownAgentName: String { L("AI Assistant") }
+
     /// Distinguishes holders that share a display name, such as two sessions of the same agent.
     public let holderID: String
     /// What the UI calls the holder, such as "Claude Code".

@@ -14,9 +14,9 @@ enum RemoteLayoutChoice: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .focused: "单独放大"
-        case .primary: "舞台 · 主次"
-        case .grid: "舞台 · 等尺寸"
+        case .focused: L("Single")
+        case .primary: L("Stage · Main Screen")
+        case .grid: L("Stage · Equal Size")
         }
     }
 
@@ -35,7 +35,7 @@ struct LayoutChoices: View {
     let choose: (RemoteLayoutChoice) -> Void
 
     var body: some View {
-        Picker("布局", selection: Binding(get: { current }, set: { choose($0) })) {
+        Picker(L("Layout"), selection: Binding(get: { current }, set: { choose($0) })) {
             ForEach(RemoteLayoutChoice.allCases) { choice in
                 Label(choice.title, systemImage: choice.symbol).tag(choice)
             }
@@ -125,17 +125,17 @@ private struct PageBar: View {
                 Image(systemName: "chevron.backward").frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .disabled(page == 0)
-            .accessibilityLabel("上一页")
+            .accessibilityLabel(L("Previous page"))
             Text("\(page + 1) / \(count)")
                 .font(.footnote.weight(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity(0.85))
-                .accessibilityLabel("第 \(page + 1) 页，共 \(count) 页")
+                .accessibilityLabel(L("Page \(page + 1) of \(count)"))
             Button { turn(page + 1) } label: {
                 Image(systemName: "chevron.forward").frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .disabled(page >= count - 1)
-            .accessibilityLabel("下一页")
+            .accessibilityLabel(L("Next page"))
         }
         .font(.body.weight(.semibold))
         .buttonStyle(.plain)
@@ -243,7 +243,7 @@ struct DevicePane: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(screen.name)
-        .accessibilityValue(focused ? "正在操控" : "")
+        .accessibilityValue(focused ? L("Controlling") : "")
     }
 }
 
@@ -259,9 +259,9 @@ private struct PaneStatus: View {
             if let reason = screen.closedReason {
                 Image(systemName: "rectangle.slash").font(compact ? .callout : .title3).foregroundStyle(MobileTheme.accent)
                 if !compact {
-                    Text(reason == "设备画面已关闭" ? "已关闭" : reason)
+                    Text(reason.isEmpty ? L("Closed") : reason)
                         .font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                    Button("重新打开") { connection.reopen(screen.deviceID) }
+                    Button(L("Reopen")) { connection.reopen(screen.deviceID) }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                 }
@@ -269,9 +269,9 @@ private struct PaneStatus: View {
                 Image(systemName: connection.isLocked(screen.deviceID) ? "lock.fill" : "moon.fill")
                     .font(compact ? .callout : .title3).foregroundStyle(MobileTheme.accent)
                 if !compact {
-                    Text("屏幕已关闭").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(L("Screen off")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     if screen.capabilities?.wake == true {
-                        Button("唤醒屏幕") { connection.wake(screen.deviceID) }
+                        Button(L("Wake Screen")) { connection.wake(screen.deviceID) }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                     }
@@ -301,7 +301,7 @@ struct LockedBadge: View {
                     .padding(6)
                     .background(.black.opacity(0.55), in: Circle())
             } else {
-                Label("设备已锁定", systemImage: "lock.fill")
+                Label(L("Device locked"), systemImage: "lock.fill")
                     .font(.footnote.weight(.semibold))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
@@ -313,7 +313,7 @@ struct LockedBadge: View {
         // Leaves the picture to touches.
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("设备已锁定")
+        .accessibilityLabel(L("Device locked"))
     }
 }
 
@@ -411,7 +411,7 @@ private struct PreviewStrip: View {
         .scrollIndicators(.automatic)
         .scrollBounceBehavior(.basedOnSize)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("其他设备")
+        .accessibilityLabel(L("Other devices"))
     }
 
     private func items(_ previews: [MacConnection.Screen]) -> some View {
@@ -478,23 +478,23 @@ private struct StagePreview: View {
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .onTapGesture { connection.focus(screen.deviceID) }
         .contextMenu {
-            Button("设为主画面", systemImage: RemoteLayoutChoice.primary.symbol) { connection.focus(screen.deviceID) }
-            Button("单独放大", systemImage: RemoteLayoutChoice.focused.symbol) { connection.expand(screen.deviceID) }
+            Button(L("Make Main Screen"), systemImage: RemoteLayoutChoice.primary.symbol) { connection.focus(screen.deviceID) }
+            Button(L("Single"), systemImage: RemoteLayoutChoice.focused.symbol) { connection.expand(screen.deviceID) }
             if screen.closedReason != nil {
-                Button("重新打开", systemImage: "arrow.clockwise") { connection.reopen(screen.deviceID) }
+                Button(L("Reopen"), systemImage: "arrow.clockwise") { connection.reopen(screen.deviceID) }
             }
             Section {
-                Button("关闭“\(screen.name)”的画面", systemImage: "xmark") { connection.stopShowing(screen.deviceID) }
+                Button(L("Close “\(screen.name)”"), systemImage: "xmark") { connection.stopShowing(screen.deviceID) }
             }
         }
         .hoverEffect(.highlight)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(screen.name)，预览")
-        .accessibilityValue(screen.closedReason != nil ? "画面已关闭" : "")
-        .accessibilityHint("轻点两下设为主画面")
+        .accessibilityLabel(L("\(screen.name), preview"))
+        .accessibilityValue(screen.closedReason != nil ? L("Screen closed") : "")
+        .accessibilityHint(L("Double-tap to make it the main screen"))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { connection.focus(screen.deviceID) }
-        .accessibilityAction(named: "单独放大") { connection.expand(screen.deviceID) }
-        .accessibilityAction(named: "关闭这台画面") { connection.stopShowing(screen.deviceID) }
+        .accessibilityAction(named: L("Single")) { connection.expand(screen.deviceID) }
+        .accessibilityAction(named: L("Close this screen")) { connection.stopShowing(screen.deviceID) }
     }
 }

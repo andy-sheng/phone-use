@@ -106,13 +106,13 @@ final class ScreenRecorder: MovieRecorder, @unchecked Sendable {
                 do {
                     try begin(with: packet)
                 } catch {
-                    interruption = "无法开始录屏：\(error.localizedDescription)"
+                    interruption = L("Recording could not start: \(error.localizedDescription)")
                     interrupted = interruption
                     return
                 }
             } else if !packet.parameterSets.isEmpty && packet.parameterSets != parameterSets {
                 // A passthrough track keeps the format it started with; rotation or a new size ends it.
-                interruption = "画面方向或尺寸已变化，录屏已结束"
+                interruption = L("The screen changed orientation or size, so recording ended")
                 interrupted = interruption
                 return
             }
@@ -140,18 +140,18 @@ final class ScreenRecorder: MovieRecorder, @unchecked Sendable {
     /// Must be called with the lock held.
     private func begin(with packet: RemoteVideoPacket) throws {
         guard let file, let format = H264Samples.format(from: packet.parameterSets) else {
-            throw RecorderError("设备画面的格式无法录制")
+            throw RecorderError(L("The format of the device screen cannot be recorded"))
         }
         let writer = try AVAssetWriter(outputURL: file, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
         input.expectsMediaDataInRealTime = true
-        guard writer.canAdd(input) else { throw RecorderError("设备画面的格式无法录制") }
+        guard writer.canAdd(input) else { throw RecorderError(L("The format of the device screen cannot be recorded")) }
         writer.add(input)
         if let audioConfiguration, let track = AACTrack(configuration: audioConfiguration), writer.canAdd(track.input) {
             writer.add(track.input)
             audio = track
         }
-        guard writer.startWriting() else { throw writer.error ?? RecorderError("无法写入录屏文件") }
+        guard writer.startWriting() else { throw writer.error ?? RecorderError(L("The recording could not be written")) }
         writer.startSession(atSourceTime: .zero)
         self.writer = writer
         self.input = input
@@ -190,7 +190,7 @@ final class ScreenRecorder: MovieRecorder, @unchecked Sendable {
         await writer.finishWriting()
         guard writer.status == .completed else {
             try? FileManager.default.removeItem(at: file)
-            return .failed(writer.error?.localizedDescription ?? "无法写入录屏文件")
+            return .failed(writer.error?.localizedDescription ?? L("The recording could not be written"))
         }
         return .saved(file)
     }

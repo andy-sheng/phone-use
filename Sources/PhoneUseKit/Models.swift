@@ -100,8 +100,8 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
         switch connection {
         case "usb": "USB"
         case "network": "Wi-Fi"
-        case "simulator": "Simulator"
-        case SimulatorSnapshot.connection: "Hibernated"
+        case "simulator": L("Simulator")
+        case SimulatorSnapshot.connection: L("Hibernated")
         default: connection.capitalized
         }
     }
@@ -289,14 +289,14 @@ public enum DeviceHubError: Error, CustomStringConvertible, Sendable {
     public var description: String {
         switch self {
         case .daemonUnavailable(let detail):
-            "\(PhoneUseConfiguration.current.displayName) is not running (\(detail)). Open \(PhoneUseConfiguration.current.displayName) first."
-        case .daemon(_, let message): message
-        case .deviceNotFound(let query): "No device matches '\(query)'"
+            L("\(PhoneUseConfiguration.current.displayName) is not running (\(detail)). Open \(PhoneUseConfiguration.current.displayName) first.")
+        case .daemon(_, let message): localizedDaemonMessage(message)
+        case .deviceNotFound(let query): L("No device matches '\(query)'")
         case .deviceNotReady(let detail): detail
-        case .capabilityUnavailable(let name): "Device does not offer capability: \(name)"
+        case .capabilityUnavailable(let name): L("Device does not offer capability: \(name)")
         case .serviceFailed(let detail): detail
-        case .connectionClosed: "The connection to the device closed"
-        case .timeout(let what): "Timed out \(what)"
+        case .connectionClosed: L("The connection to the device closed")
+        case .timeout(let what): L("Timed out \(what)")
         }
     }
 }

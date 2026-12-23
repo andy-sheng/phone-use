@@ -565,7 +565,7 @@ class DeviceTests(unittest.TestCase):
             {"action": "touch", "phase": "began", "x": "0", "y": "0"},
             {"action": "press", "button": "home"},
         ]
-        self.permission_checker.side_effect = RpcError("inputNotAllowed", "USB 调试（安全设置）")
+        self.permission_checker.side_effect = RpcError("inputNotAllowed", "USB debugging (Security settings)")
         for action in actions:
             with self.subTest(action=action), self.assertRaises(RpcError) as caught:
                 self.device.command(action)
@@ -598,7 +598,7 @@ class InputPermissionTests(unittest.TestCase):
                 with self.assertRaises(RpcError) as caught:
                     check_input_permission("/adb", "serial")
                 self.assertEqual(caught.exception.code, "inputNotAllowed")
-                self.assertIn("USB 调试（安全设置）", caught.exception.message)
+                self.assertIn("USB debugging (Security settings)", caught.exception.message)
 
     def test_other_adb_failures_and_timeout_do_not_pass_permission_check(self):
         with patch("devicehubd.android_worker.subprocess.run", return_value=SimpleNamespace(returncode=1, stdout="", stderr="device offline")):

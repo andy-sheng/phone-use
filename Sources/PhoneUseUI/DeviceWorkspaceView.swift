@@ -234,7 +234,7 @@ struct CompactDeviceWorkspace<Actions: View, Stage: View, Controls: View, SidePa
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .gesture(WindowDragGesture())
-                .help("拖动以移动小窗")
+                .help(L("Drag to move the floating window"))
 
                 actions
             }

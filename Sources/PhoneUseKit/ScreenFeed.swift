@@ -85,11 +85,11 @@ extension ScreenFeedSession {
     var screenSize: DeviceScreenSize? { nil }
     var showsResizableScene: Bool { false }
     func setScreenSize(_ size: DeviceScreenSize?) async throws {
-        throw DeviceHubError.capabilityUnavailable("screen resizing")
+        throw DeviceHubError.capabilityUnavailable(L("screen resizing"))
     }
     var canTurnOffDisplay: Bool { false }
     func setDisplayPanelOff(_ off: Bool) async throws -> Bool {
-        throw DeviceHubError.capabilityUnavailable("turning off the device display")
+        throw DeviceHubError.capabilityUnavailable(L("turning off the device display"))
     }
 }
 
@@ -467,7 +467,7 @@ public final class ScreenFeed {
         }
         guard isCurrent(generation) else { return }
         guard let session = opened else {
-            let message = lastError ?? "Unable to connect to \(device.name)."
+            let message = lastError ?? L("Unable to connect to \(device.name).")
             setPhase(.failed(message))
             resumeAllWaiters(with: .failure(ScreenFeedError.failed(message)))
             return
@@ -581,7 +581,7 @@ public final class ScreenFeed {
     /// input carry on. Lighting it while the device sleeps leaves it to light when it wakes.
     public func setDisplayPanelOff(_ off: Bool) async throws {
         guard let session = current, phase == .live else {
-            throw DeviceHubError.deviceNotReady("Device screen is busy.")
+            throw DeviceHubError.deviceNotReady(L("Device screen is busy."))
         }
         let generation = self.generation
         let isOff = try await session.setDisplayPanelOff(off)
@@ -600,7 +600,7 @@ public final class ScreenFeed {
     /// Rotates, folds or resizes the device for every client. Only one change runs at a time.
     public func changeGeometry(_ change: SimulatorGeometryChange) async throws {
         guard let session = current, phase == .live, !isChangingGeometry else {
-            throw DeviceHubError.deviceNotReady("Device screen is busy.")
+            throw DeviceHubError.deviceNotReady(L("Device screen is busy."))
         }
         let generation = self.generation
         isChangingGeometry = true

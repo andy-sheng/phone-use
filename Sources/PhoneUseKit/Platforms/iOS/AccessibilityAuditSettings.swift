@@ -76,7 +76,7 @@ struct AccessibilityAuditSettings: DeviceSettingsBackend {
         case .coordinate(let latitude, let longitude)?:
             try await daemon().simulateLocation(udid, latitude: latitude, longitude: longitude)
         case .scenario?:
-            throw Self.unsupported("Location scenarios")
+            throw Self.unsupported(L("Location scenarios"))
         case nil:
             try await daemon().clearLocation(udid)
         }

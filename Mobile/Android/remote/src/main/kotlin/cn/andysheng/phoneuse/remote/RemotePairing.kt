@@ -46,12 +46,12 @@ object RemotePairing {
 
         /** The long-term client key from the pairing session's key exchange. */
         fun clientKey(peerPublicKey: ByteArray, nonce: ByteArray, clientID: String): ByteArray {
-            if (peerPublicKey.size != X25519PublicKeyParameters.KEY_SIZE) throw RemoteError.ProtocolViolation("配对公钥无效")
+            if (peerPublicKey.size != X25519PublicKeyParameters.KEY_SIZE) throw RemoteError.ProtocolViolation(localized("invalid pairing public key", "配对公钥无效"))
             val secret = ByteArray(X25519Agreement().agreementSize)
             try {
                 X25519Agreement().apply { init(privateKey) }.calculateAgreement(X25519PublicKeyParameters(peerPublicKey, 0), secret, 0)
             } catch (e: IllegalStateException) {
-                throw RemoteError.ProtocolViolation("配对公钥无效")
+                throw RemoteError.ProtocolViolation(localized("invalid pairing public key", "配对公钥无效"))
             }
             return RemoteCrypto.hkdf(secret, nonce, "phoneuse-client-key-v1:$clientID".toByteArray(Charsets.UTF_8),
                                      RemoteTransport.KEY_LENGTH)

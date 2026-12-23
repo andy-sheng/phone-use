@@ -85,7 +85,7 @@ public struct DeviceFiles: DeviceFileAccess {
         do { result = try await run(arguments, 30) }
         catch is CancellationError { throw CancellationError() }
         catch {
-            throw DeviceHubError.serviceFailed("Cannot browse the sandbox of \(bundleID). Check list_apps containerAccessible, unlock the device, and confirm Xcode recognizes it. \(error)")
+            throw DeviceHubError.serviceFailed(L("Cannot browse the sandbox of \(bundleID). Check list_apps containerAccessible, unlock the device, and confirm Xcode recognizes it. \(String(describing: error))"))
         }
         return try Self.files(from: result, directory: path)
     }
@@ -113,10 +113,10 @@ public struct DeviceFiles: DeviceFileAccess {
     /// Canonical container-relative paths. No shell expansion or traversal is performed.
     public static func relativePath(_ value: String) throws -> String {
         guard !value.hasPrefix("/"), !value.contains("\0") else {
-            throw DeviceHubError.serviceFailed("Use a path relative to the app sandbox, such as Library/Preferences.")
+            throw DeviceHubError.serviceFailed(L("Use a path relative to the app sandbox, such as Library/Preferences."))
         }
         let parts = value.split(separator: "/").map(String.init)
-        guard !parts.contains("..") else { throw DeviceHubError.serviceFailed("Sandbox paths must not contain '..'.") }
+        guard !parts.contains("..") else { throw DeviceHubError.serviceFailed(L("Sandbox paths must not contain '..'.")) }
         let clean = parts.filter { $0 != "." }.joined(separator: "/")
         return clean.isEmpty ? "." : clean
     }
@@ -124,7 +124,7 @@ public struct DeviceFiles: DeviceFileAccess {
     public func readText(bundleID: String, path: String) async throws -> String {
         let file = try await regularFile(bundleID: bundleID, path: path)
         guard let size = file.size, size >= 0, size <= Self.maximumTextBytes else {
-            throw DeviceHubError.serviceFailed("Text preview is limited to 64 KiB. Download this file instead.")
+            throw DeviceHubError.serviceFailed(L("Text preview is limited to 64 KiB. Download this file instead."))
         }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("phoneuse-preview-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -135,10 +135,10 @@ public struct DeviceFiles: DeviceFileAccess {
         defer { try? handle.close() }
         let data = try handle.read(upToCount: Self.maximumTextBytes + 1) ?? Data()
         guard data.count <= Self.maximumTextBytes else {
-            throw DeviceHubError.serviceFailed("The file grew beyond the 64 KiB preview limit. Download it instead.")
+            throw DeviceHubError.serviceFailed(L("The file grew beyond the 64 KiB preview limit. Download it instead."))
         }
         guard !data.contains(0), let text = String(data: data, encoding: .utf8) else {
-            throw DeviceHubError.serviceFailed("This file is not UTF-8 text. Download it to inspect its contents.")
+            throw DeviceHubError.serviceFailed(L("This file is not UTF-8 text. Download it to inspect its contents."))
         }
         return text
     }
@@ -146,11 +146,11 @@ public struct DeviceFiles: DeviceFileAccess {
     /// Copies a single regular file. Publishes only a complete copy and never replaces a local file.
     public func download(bundleID: String, path: String, to destination: URL) async throws {
         guard destination.isFileURL, destination.path.hasPrefix("/"), destination.lastPathComponent != "" else {
-            throw DeviceHubError.serviceFailed("Choose an absolute local file destination.")
+            throw DeviceHubError.serviceFailed(L("Choose an absolute local file destination."))
         }
         let manager = FileManager.default
         guard !manager.fileExists(atPath: destination.path) else {
-            throw DeviceHubError.serviceFailed("The destination already exists. Choose a new filename.")
+            throw DeviceHubError.serviceFailed(L("The destination already exists. Choose a new filename."))
         }
         let file = try await regularFile(bundleID: bundleID, path: path)
         let staging = destination.deletingLastPathComponent().appendingPathComponent(".phoneuse-download-\(UUID().uuidString)")
@@ -164,14 +164,14 @@ public struct DeviceFiles: DeviceFileAccess {
 
     private func regularFile(bundleID: String, path: String) async throws -> SandboxFile {
         let path = try Self.relativePath(path)
-        guard path != "." else { throw DeviceHubError.serviceFailed("Select a file, not the sandbox root.") }
+        guard path != "." else { throw DeviceHubError.serviceFailed(L("Select a file, not the sandbox root.")) }
         let parts = path.split(separator: "/")
         let parent = parts.dropLast().joined(separator: "/")
         guard let file = try await list(bundleID: bundleID, path: parent).first(where: { $0.path == path }) else {
-            throw DeviceHubError.serviceFailed("The file no longer exists. Refresh the directory.")
+            throw DeviceHubError.serviceFailed(L("The file no longer exists. Refresh the directory."))
         }
         guard file.kind == .file, file.readable != false else {
-            throw DeviceHubError.serviceFailed("Only readable regular files can be previewed or downloaded; directories and symbolic links are unsupported.")
+            throw DeviceHubError.serviceFailed(L("Only readable regular files can be previewed or downloaded; directories and symbolic links are unsupported."))
         }
         return file
     }
@@ -182,7 +182,7 @@ public struct DeviceFiles: DeviceFileAccess {
             _ = try await run(["device", "copy", "from"] + Self.domain(identifier, bundleID)
                               + ["--source", file.path, "--destination", destination.path], 120)
         case .android(let udid):
-            guard let size = file.size, size >= 0 else { throw DeviceHubError.serviceFailed("Unknown Android file size.") }
+            guard let size = file.size, size >= 0 else { throw DeviceHubError.serviceFailed(L("Unknown Android file size.")) }
             try Data().write(to: destination, options: .withoutOverwriting)
             let output = try FileHandle(forWritingTo: destination)
             defer { try? output.close() }
@@ -197,7 +197,7 @@ public struct DeviceFiles: DeviceFileAccess {
                     let chunk = try await client.androidSandboxRead(udid, package: bundleID, path: file.path,
                                                                    offset: offset, size: count, user: user)
                     guard chunk.data.count == min(Int64(count), remaining) else {
-                        throw DeviceHubError.serviceFailed("The Android file changed during the copy. Retry.")
+                        throw DeviceHubError.serviceFailed(L("The Android file changed during the copy. Retry."))
                     }
                     try output.write(contentsOf: chunk.data)
                     user = chunk.user
@@ -208,16 +208,16 @@ public struct DeviceFiles: DeviceFileAccess {
         }
         let values = try destination.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true else {
-            throw DeviceHubError.serviceFailed("The device did not return a regular file.")
+            throw DeviceHubError.serviceFailed(L("The device did not return a regular file."))
         }
     }
 
     private static func domain(_ identifier: String, _ bundleID: String) throws -> [String] {
         guard !bundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !bundleID.contains("\0") else {
-            throw DeviceHubError.serviceFailed("An app bundle identifier is required.")
+            throw DeviceHubError.serviceFailed(L("An app bundle identifier is required."))
         }
         return ["--device", identifier, "--domain-type", "appDataContainer", "--domain-identifier", bundleID]
     }
 
-    private static func malformed() -> DeviceHubError { .serviceFailed("Unexpected device file-service response. Update Xcode and retry.") }
+    private static func malformed() -> DeviceHubError { .serviceFailed(L("Unexpected device file-service response. Update Xcode and retry.")) }
 }

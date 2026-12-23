@@ -69,7 +69,7 @@ struct DeviceScreenView<Standby: View>: View {
         .overlay(alignment: .bottom) {
             VStack(spacing: 12) {
                 if stream != nil && !allowsInput {
-                    Label("自动化运行中，停止任务后可手动操作", systemImage: "lock")
+                    Label(L("Automation is running. Stop the task to control the device yourself"), systemImage: "lock")
                         .font(.caption)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
@@ -81,7 +81,7 @@ struct DeviceScreenView<Standby: View>: View {
                             .font(.callout)
                             .lineLimit(3)
                         if screen.isAndroid && (screen.streamError != nil || screen.fallbackMessage != nil) {
-                            Button("Reconnect") {
+                            Button(L("Reconnect")) {
                                 guard allowsInput else { return }
                                 Task { await screen.reconnect() }
                             }
@@ -192,7 +192,7 @@ struct DeviceScreenView<Standby: View>: View {
             if screen.lockState == .locked && !screen.isScreenOff {
                 // Sits below a punch hole or notch, which the frame draws over the screen.
                 GeometryReader { area in
-                    Label("设备已锁定", systemImage: "lock.fill")
+                    Label(L("Device locked"), systemImage: "lock.fill")
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 12)
@@ -708,12 +708,12 @@ private struct ScreenOffCover: View {
             VStack(spacing: 10) {
                 Image(systemName: screen.lockState == .locked ? "lock.fill" : "moon.fill")
                     .font(.system(size: 22, weight: .semibold))
-                Text("屏幕已关闭")
+                Text(L("Screen off"))
                     .font(.headline)
-                Text(screen.lockState == .locked ? "设备已锁定" : "设备暂时没有发送画面")
+                Text(screen.lockState == .locked ? L("Device locked") : L("The device is not sending a picture right now"))
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.6))
-                Button("唤醒屏幕") { screen.wakeScreen() }
+                Button(L("Wake Screen")) { screen.wakeScreen() }
                     .glassButton()
                     .disabled(!allowsInput)
                     .padding(.top, 6)

@@ -93,7 +93,7 @@ public actor DeviceHub {
             if let replacement = sessions[device.udid] { return replacement }
         }
         guard device.isReady else {
-            throw DeviceHubError.deviceNotReady("\(device.name) is not ready (\(device.state.rawValue))")
+            throw DeviceHubError.deviceNotReady(L("\(device.name) is not ready (\(device.state.rawValue))"))
         }
         let session = try await DeviceSession.open(device, daemon: daemon())
         sessions[device.udid] = session

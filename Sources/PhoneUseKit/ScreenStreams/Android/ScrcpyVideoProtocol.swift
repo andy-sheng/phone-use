@@ -8,10 +8,10 @@ enum ScrcpyVideoError: Error, CustomStringConvertible {
 
     var description: String {
         switch self {
-        case .malformed(let detail): "Malformed Android video stream: \(detail)"
-        case .unsupportedCodec: "Android video did not negotiate H.264"
-        case .geometryChanged: "Android screen orientation or aspect ratio changed; reconnect before sending input"
-        case .decoder(let detail): "Android video decoder failed: \(detail)"
+        case .malformed(let detail): L("Malformed Android video stream: \(detail)")
+        case .unsupportedCodec: L("Android video did not negotiate H.264")
+        case .geometryChanged: L("Android screen orientation or aspect ratio changed; reconnect before sending input")
+        case .decoder(let detail): L("Android video decoder failed: \(detail)")
         }
     }
 }

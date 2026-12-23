@@ -4,12 +4,12 @@ import SwiftUI
 public extension DeviceUnlockResult {
     var displayMessage: String {
         switch self {
-        case .unlocked: "已解锁"
-        case .alreadyUnlocked: "设备已解锁"
-        case .noPasscodeRequired: "设备当前无需密码，未确认锁屏界面状态。"
-        case .needsUserUnlock: "请在设备上解锁，当前无法确认系统密码键盘。"
-        case .needsPasscode: "请先保存这台设备的数字密码。"
-        case .unconfirmed: "未能确认设备已解锁，可以重试。"
+        case .unlocked: L("Unlocked")
+        case .alreadyUnlocked: L("The device is already unlocked")
+        case .noPasscodeRequired: L("The device needs no passcode right now. Its lock screen state was not confirmed.")
+        case .needsUserUnlock: L("Unlock the device yourself. The system passcode keypad could not be confirmed.")
+        case .needsPasscode: L("Save this device's numeric passcode first.")
+        case .unconfirmed: L("Could not confirm that the device is unlocked. You can try again.")
         }
     }
 

@@ -41,7 +41,7 @@ final class WebInspectorWindow: NSObject, ObservableObject, NSWindowDelegate {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 620),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
-        window.title = "网页调试"
+        window.title = L("Web Inspector")
         window.minSize = NSSize(width: 460, height: 320)
         window.isReleasedWhenClosed = false
         window.center()

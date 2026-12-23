@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import cn.andysheng.phoneuse.mobile.R
+import cn.andysheng.phoneuse.mobile.string
 import cn.andysheng.phoneuse.remote.RemoteAudioPacket
 import cn.andysheng.phoneuse.remote.RemoteVideoPacket
 import kotlinx.coroutines.Dispatchers
@@ -135,7 +137,7 @@ class ScreenRecorder internal constructor(
             sink = try {
                 begin(packet)
             } catch (e: RecordingException) {
-                return interrupt("无法开始录屏：${e.message}")
+                return interrupt(string(R.string.recording_could_not_start_reason, e.message.orEmpty()))
             }
         } else if (packet.parameterSets.isNotEmpty() && !H264Samples.sameSets(packet.parameterSets, parameterSets)) {
             // A pass-through track keeps the format it started with; rotation or a new size ends it.
@@ -233,9 +235,9 @@ class ScreenRecorder internal constructor(
     private class RecordingException(message: String) : Exception(message)
 
     internal companion object {
-        const val FORMAT_UNSUPPORTED = "设备画面的格式无法录制"
-        const val WRITE_FAILED = "无法写入录屏文件"
-        const val RESIZED = "画面方向或尺寸已变化，录屏已结束"
+        val FORMAT_UNSUPPORTED get() = string(R.string.recording_format_unsupported)
+        val WRITE_FAILED get() = string(R.string.recording_write_failed)
+        val RESIZED get() = string(R.string.recording_ended_resized)
         /** The least a movie's last picture shows: one frame at 30 per second. */
         const val FRAME_US = 1_000_000L / 30
 

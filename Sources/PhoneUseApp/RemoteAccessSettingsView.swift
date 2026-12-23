@@ -9,10 +9,10 @@ struct RemoteAccessSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("允许已配对的 iPhone 和 iPad 查看和控制这台 Mac 上的设备", isOn: Binding(
+                Toggle(L("Allow paired iPhones and iPads to view and control devices on this Mac"), isOn: Binding(
                     get: { host.isEnabled }, set: { host.setEnabled($0) }))
             } footer: {
-                Text("iPhone 和 iPad 上的 PhoneUse 通过 USB 数据线、局域网或 Tailscale 等 VPN 连接这台 Mac，可以查看画面、触控、按键、输入文字、旋转和截图。开启期间，关闭窗口后 PhoneUse 会继续在后台运行；用 ⌘Q 退出后 iPhone 和 iPad 无法连接。")
+                Text(L("PhoneUse on iPhone and iPad connects to this Mac over a USB cable, the local network or a VPN such as Tailscale. It can show screens, tap, press buttons, type, rotate and take screenshots. While this is on, PhoneUse keeps running in the background after you close its window; after you quit with ⌘Q, iPhone and iPad cannot connect."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -35,15 +35,15 @@ private struct RemoteServerSections: View {
     @State private var pairedName: String?
 
     var body: some View {
-        Section("状态") {
+        Section(L("Status")) {
             if let error = host.startError {
-                Label("无法开始监听：\(error)", systemImage: "exclamationmark.triangle.fill")
+                Label(L("Listening could not start: \(error)"), systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
             } else if let port = server.port {
-                LabeledContent("监听端口") { Text(String(port)).monospacedDigit().textSelection(.enabled) }
+                LabeledContent(L("Listening port")) { Text(String(port)).monospacedDigit().textSelection(.enabled) }
                 let addresses = RemoteServer.localAddresses()
                 if !addresses.isEmpty {
-                    LabeledContent("连接地址") {
+                    LabeledContent(L("Addresses")) {
                         Text(addresses.map { RemoteAddress.format(host: $0, port: port) }.joined(separator: "\n"))
                             .font(.callout.monospaced())
                             .multilineTextAlignment(.trailing)
@@ -52,29 +52,29 @@ private struct RemoteServerSections: View {
                 }
                 if server.localNetworkDenied {
                     VStack(alignment: .leading, spacing: 6) {
-                        Label("macOS 未允许 PhoneUse 访问本地网络，同一局域网的 iPhone 和 iPad 找不到这台 Mac。USB 和 VPN 连接不受影响。",
+                        Label(L("macOS does not allow PhoneUse to access the local network, so iPhones and iPads on the same network cannot find this Mac. USB and VPN connections are not affected."),
                               systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
                             .fixedSize(horizontal: false, vertical: true)
                         HStack {
-                            Button("打开本地网络设置") {
+                            Button(L("Open Local Network Settings")) {
                                 if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork") {
                                     NSWorkspace.shared.open(url)
                                 }
                             }
-                            Button("重试") { Task { await server.retryLocalNetwork() } }
+                            Button(L("Retry")) { Task { await server.retryLocalNetwork() } }
                         }
                     }
                 }
                 LabeledContent("USB") {
-                    Text(server.usbDevices.isEmpty ? "用数据线连接 iPhone 或 iPad 并打开 PhoneUse"
-                         : "\(server.usbDevices.count) 台 iPhone 或 iPad 可通过数据线连接")
+                    Text(server.usbDevices.isEmpty ? L("Connect an iPhone or iPad with a cable and open PhoneUse on it")
+                         : L("\(server.usbDevices.count) iPhones or iPads can connect by cable"))
                         .foregroundStyle(.secondary)
                 }
             } else {
                 HStack {
                     ProgressView().controlSize(.small)
-                    Text("正在启动…").foregroundStyle(.secondary)
+                    Text(L("Starting…")).foregroundStyle(.secondary)
                 }
             }
         }
@@ -85,11 +85,11 @@ private struct RemoteServerSections: View {
             } else {
                 HStack {
                     if let pairedName {
-                        Label("已与 \(pairedName) 配对", systemImage: "checkmark.circle.fill")
+                        Label(L("Paired with \(pairedName)"), systemImage: "checkmark.circle.fill")
                             .foregroundStyle(.green)
                     }
                     Spacer()
-                    Button("配对新的 iPhone 或 iPad…") {
+                    Button(L("Pair New iPhone or iPad…")) {
                         pairedName = nil
                         pairingError = nil
                         Task {
@@ -104,20 +104,20 @@ private struct RemoteServerSections: View {
                 Text(pairingError).font(.caption).foregroundStyle(.red)
             }
         } header: {
-            Text("配对")
+            Text(L("Pairing"))
         } footer: {
-            Text("在 iPhone 或 iPad 上打开 PhoneUse，选择这台 Mac 并输入 4 位配对码。用数据线连接这台 Mac 时无需同一网络。找不到这台 Mac 时（例如不在同一网段），用数据线连接，或点“输入 IP 地址配对…”，填写上面任一连接地址。配对码 3 分钟内有效，只能使用一次，连续输错 10 次后作废。")
+            Text(L("Open PhoneUse on the iPhone or iPad, choose this Mac and enter the 4-digit pairing code. With a cable to this Mac, no shared network is needed. If this Mac does not appear, for example on another subnet, use a cable, or tap Pair by IP Address… and enter one of the addresses above. The code is valid for 3 minutes and works once; 10 wrong attempts in a row invalidate it."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .onChange(of: server.lastPaired) { _, paired in
-            if let paired { pairedName = paired.name.isEmpty ? "新的 iPhone 或 iPad" : paired.name }
+            if let paired { pairedName = paired.name.isEmpty ? L("New iPhone or iPad") : paired.name }
         }
 
-        Section("已配对的 iPhone 和 iPad") {
+        Section(L("Paired iPhones and iPads")) {
             if server.clients.isEmpty {
-                Text("还没有配对的 iPhone 或 iPad。").foregroundStyle(.secondary)
+                Text(L("No paired iPhone or iPad yet.")).foregroundStyle(.secondary)
             } else {
                 ForEach(server.clients) { client in
                     ClientRow(client: client, connected: server.connectedClients[client.id] != nil,
@@ -143,9 +143,9 @@ private struct PortSection: View {
 
     var body: some View {
         Section {
-            LabeledContent("端口") {
+            LabeledContent(L("Port")) {
                 HStack(spacing: 8) {
-                    TextField("端口", text: $text, prompt: Text("自动"))
+                    TextField(L("Port"), text: $text, prompt: Text(L("Automatic")))
                         .labelsHidden()
                         .multilineTextAlignment(.trailing)
                         .monospacedDigit()
@@ -154,7 +154,7 @@ private struct PortSection: View {
                     if applying {
                         ProgressView().controlSize(.small)
                     } else {
-                        Button("应用", action: apply).disabled(entered == savedText)
+                        Button(L("Apply"), action: apply).disabled(entered == savedText)
                     }
                 }
             }
@@ -162,7 +162,7 @@ private struct PortSection: View {
                 Text(error).font(.caption).foregroundStyle(.red)
             }
         } footer: {
-            Text("留空时自动选择端口，之后一直沿用。需要在防火墙或路由器上放行时，可以填写 \(RemoteServer.portRange.lowerBound)–\(RemoteServer.portRange.upperBound) 之间的固定端口。修改后，同一局域网的 iPhone 和 iPad 会自动找到新端口；只通过 Tailscale 等 VPN 连接的需要先在局域网连接一次，或重新配对。")
+            Text(L("Leave empty to choose a port automatically and keep it. To allow it in a firewall or router, enter a fixed port between \(String(RemoteServer.portRange.lowerBound)) and \(String(RemoteServer.portRange.upperBound)). After a change, iPhones and iPads on the same local network find the new port on their own; those that connect only through a VPN such as Tailscale need to connect once on the local network, or pair again."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -179,7 +179,7 @@ private struct PortSection: View {
         } else if let value = UInt16(entered), RemoteServer.portRange.contains(value) {
             port = value
         } else {
-            error = "请输入 \(RemoteServer.portRange.lowerBound)–\(RemoteServer.portRange.upperBound) 之间的数字，留空表示自动"
+            error = L("Enter a number between \(String(RemoteServer.portRange.lowerBound)) and \(String(RemoteServer.portRange.upperBound)), or leave it empty for automatic")
             return
         }
         error = nil
@@ -208,14 +208,14 @@ private struct PairingCodeView: View {
                 .textSelection(.enabled)
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let remaining = max(0, Int(pairing.expires.timeIntervalSince(context.date).rounded(.up)))
-                Text("\(remaining / 60):\(String(format: "%02d", remaining % 60)) 后失效")
+                Text(L("Expires in \(remaining / 60):\(String(format: "%02d", remaining % 60))"))
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
             if pairing.failures > 0 {
-                Text("已输错 \(pairing.failures) 次").font(.caption).foregroundStyle(.orange)
+                Text(L("\(pairing.failures) wrong attempts")).font(.caption).foregroundStyle(.orange)
             }
-            Button("取消配对", action: cancel)
+            Button(L("Cancel Pairing"), action: cancel)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
@@ -242,22 +242,22 @@ private struct ClientRow: View {
                 Text(detail).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            Button("移除", role: .destructive) { confirming = true }
+            Button(L("Remove"), role: .destructive) { confirming = true }
         }
-        .confirmationDialog("移除“\(client.name)”？", isPresented: $confirming) {
-            Button("移除", role: .destructive, action: remove)
+        .confirmationDialog(L("Remove “\(client.name)”?"), isPresented: $confirming) {
+            Button(L("Remove"), role: .destructive, action: remove)
         } message: {
-            Text("它会立即断开，需要重新配对才能再连接。")
+            Text(L("It disconnects immediately and must be paired again to connect."))
         }
     }
 
     private var detail: String {
-        var parts = ["配对于 \(client.pairedAt.formatted(date: .abbreviated, time: .shortened))"]
+        var parts = [L("Paired \(client.pairedAt.formatted(date: .abbreviated, time: .shortened))")]
         if connected {
-            parts.append(showing.map { "正在查看 \($0)" } ?? "已连接")
+            parts.append(showing.map { L("Viewing \($0)") } ?? L("Connected"))
             if overUSB { parts.append("USB") }
         } else if let lastSeen = client.lastSeen {
-            parts.append("上次连接 \(lastSeen.formatted(.relative(presentation: .named)))")
+            parts.append(L("Last connected \(lastSeen.formatted(.relative(presentation: .named)))"))
         }
         return parts.joined(separator: " · ")
     }

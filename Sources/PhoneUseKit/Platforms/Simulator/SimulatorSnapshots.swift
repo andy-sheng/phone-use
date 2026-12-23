@@ -116,12 +116,12 @@ public enum SimulatorSnapshots {
 
     /// Moves every snapshot into `directory` (nil restores the default) and keeps the choice.
     public static func setLocation(_ directory: URL?) async throws {
-        guard let current = location() else { throw DeviceHubError.capabilityUnavailable("Simulator snapshots") }
+        guard let current = location() else { throw DeviceHubError.capabilityUnavailable(L("Simulator snapshots")) }
         let target = (directory ?? defaultDirectory).standardizedFileURL
-        guard isReachable(target) else { throw DeviceHubError.serviceFailed("The volume for \(target.path) is not mounted.") }
+        guard isReachable(target) else { throw DeviceHubError.serviceFailed(L("The volume for \(target.path) is not mounted.")) }
         if target != current.directory.standardizedFileURL {
             if target.path.hasPrefix(current.directory.standardizedFileURL.path + "/") {
-                throw DeviceHubError.serviceFailed("Choose a folder outside the current snapshot folder.")
+                throw DeviceHubError.serviceFailed(L("Choose a folder outside the current snapshot folder."))
             }
             try await Task.detached { try move(from: current.directory, to: target) }.value
         }
@@ -155,7 +155,7 @@ public enum SimulatorSnapshots {
         let locks = try snapshots.map { try SnapshotLock.acquire($0) }
         defer { locks.forEach { $0.release() } }
         for snapshot in snapshots where fileManager.fileExists(atPath: target.appendingPathComponent(snapshot.lastPathComponent).path) {
-            throw DeviceHubError.serviceFailed("\(target.path) already contains \(snapshot.lastPathComponent).")
+            throw DeviceHubError.serviceFailed(L("\(target.path) already contains \(snapshot.lastPathComponent)."))
         }
         for snapshot in snapshots {
             try fileManager.moveItem(at: snapshot, to: target.appendingPathComponent(snapshot.lastPathComponent))
@@ -213,7 +213,7 @@ public enum SimulatorSnapshots {
     /// A simulator resumed from a snapshot updates that snapshot; `name` renames it.
     public static func hibernate(_ device: DeviceSummary, name: String? = nil) async throws -> Hibernation {
         guard device.isSimulator, UUID(uuidString: device.deviceIdentifier) != nil else {
-            throw DeviceHubError.capabilityUnavailable("Hibernating this device")
+            throw DeviceHubError.capabilityUnavailable(L("Hibernating this device"))
         }
         return try await SnapshotEngine.live().hibernate(device.deviceIdentifier.uppercased(), name: name)
     }
@@ -221,18 +221,18 @@ public enum SimulatorSnapshots {
     /// Creates a simulator from the snapshot and boots it. A snapshot that is already running returns
     /// its simulator.
     public static func resume(_ device: DeviceSummary) async throws -> Resumption {
-        guard device.isHibernated else { throw DeviceHubError.capabilityUnavailable("Resuming this device") }
+        guard device.isHibernated else { throw DeviceHubError.capabilityUnavailable(L("Resuming this device")) }
         return try await SnapshotEngine.live().resume(device.deviceIdentifier)
     }
 
     public static func rename(_ device: DeviceSummary, to name: String) async throws {
-        guard device.isHibernated else { throw DeviceHubError.capabilityUnavailable("Renaming this snapshot") }
+        guard device.isHibernated else { throw DeviceHubError.capabilityUnavailable(L("Renaming this snapshot")) }
         try await SnapshotEngine.live().rename(device.deviceIdentifier, to: name)
     }
 
     /// Permanently deletes the snapshot. A simulator running from it keeps running.
     public static func delete(_ device: DeviceSummary) async throws {
-        guard device.isHibernated else { throw DeviceHubError.capabilityUnavailable("Deleting this snapshot") }
+        guard device.isHibernated else { throw DeviceHubError.capabilityUnavailable(L("Deleting this snapshot")) }
         try await SnapshotEngine.live().delete(device.deviceIdentifier)
     }
 
@@ -345,7 +345,7 @@ final class SnapshotLock: @unchecked Sendable {
     static func acquire(_ directory: URL, exclusive: Bool = true, wait: Bool = false) throws -> SnapshotLock {
         let descriptor = open(directory.appendingPathComponent(SnapshotFiles.lock).path, O_CREAT | O_RDWR | O_CLOEXEC, 0o644)
         guard descriptor >= 0 else {
-            throw DeviceHubError.serviceFailed("Could not open \(directory.path): \(String(cString: strerror(errno)))")
+            throw DeviceHubError.serviceFailed(L("Could not open \(directory.path): \(String(cString: strerror(errno)))"))
         }
         // `isHeld` probes the same lock for a moment while listing; only a lasting holder is busy.
         var attempts = 0
@@ -356,7 +356,7 @@ final class SnapshotLock: @unchecked Sendable {
                 continue
             }
             close(descriptor)
-            throw DeviceHubError.serviceFailed("Another hibernation, resumption or change is using this snapshot. Try again when it finishes.")
+            throw DeviceHubError.serviceFailed(L("Another hibernation, resumption or change is using this snapshot. Try again when it finishes."))
         }
         return SnapshotLock(descriptor)
     }
@@ -397,10 +397,10 @@ struct SnapshotEngine: Sendable {
 
     static func live() throws -> SnapshotEngine {
         guard let location = SimulatorSnapshots.location() else {
-            throw DeviceHubError.capabilityUnavailable("Simulator snapshots")
+            throw DeviceHubError.capabilityUnavailable(L("Simulator snapshots"))
         }
         guard location.isReachable else {
-            throw DeviceHubError.serviceFailed("The snapshot folder \(location.directory.path) is on a volume that is not mounted.")
+            throw DeviceHubError.serviceFailed(L("The snapshot folder \(location.directory.path) is on a volume that is not mounted."))
         }
         let developer = try SimulatorLifecycle.developerDirectory()
         return SnapshotEngine(
@@ -418,7 +418,7 @@ struct SnapshotEngine: Sendable {
         defer { SimulatorSnapshots.report(nil, for: rowID) }
         let device = try await inventory(udid)
         guard ["Booted", "Shutdown"].contains(device.state) else {
-            throw DeviceHubError.deviceNotReady("The simulator is \(device.state.lowercased()). Try again once it has finished.")
+            throw DeviceHubError.deviceNotReady(L("The simulator is \(device.state.lowercased()). Try again once it has finished."))
         }
         let deviceDirectory = try device.directory(udid)
         let runtime = try await runtimeInfo(device.runtime)
@@ -480,7 +480,7 @@ struct SnapshotEngine: Sendable {
             freedBytes = inspection.size
             skipped = inspection.unreadable
             if let free = freeSpace(directory), free < inspection.scopeSize / 2 + (256 << 20) {
-                throw DeviceHubError.serviceFailed("\(store.path) needs about \(Self.format(inspection.scopeSize / 2 + (256 << 20))) free to hold the snapshot; it has \(Self.format(free)).")
+                throw DeviceHubError.serviceFailed(L("\(store.path) needs about \(Self.format(inspection.scopeSize / 2 + (256 << 20))) free to hold the snapshot; it has \(Self.format(free))."))
             }
             SimulatorSnapshots.report(.archiving, for: rowID)
             // Large files go to the shared pool, held so garbage collection keeps what this adds.
@@ -530,12 +530,12 @@ struct SnapshotEngine: Sendable {
             // Once the snapshot is committed, finish even if the caller stops waiting.
             try await Task.detached { _ = try await simctl(["delete", udid], nil) }.value
         } catch {
-            throw DeviceHubError.serviceFailed("The snapshot was saved, but deleting the simulator failed: \(error)")
+            throw DeviceHubError.serviceFailed(L("The snapshot was saved, but deleting the simulator failed: \(String(describing: error))"))
         }
         try? writeState(.idle, in: directory)
         SimulatorSnapshots.postChange()
         guard let snapshot = Self.load(directory, devicesRoot: devicesRoot) else {
-            throw DeviceHubError.serviceFailed("The snapshot at \(directory.path) could not be read back.")
+            throw DeviceHubError.serviceFailed(L("The snapshot at \(directory.path) could not be read back."))
         }
         return .init(snapshot: snapshot, freedBytes: freedBytes, skipped: skipped, storedBytes: storedBytes)
     }
@@ -577,7 +577,7 @@ struct SnapshotEngine: Sendable {
         await recover(directory)
         guard let manifest = readManifest(directory) else { throw DeviceHubError.deviceNotFound(rowID) }
         guard manifest.format == SnapshotManifest.currentFormat else {
-            throw DeviceHubError.serviceFailed("This snapshot was saved by an earlier version of PhoneUse and cannot be resumed. Delete it.")
+            throw DeviceHubError.serviceFailed(L("This snapshot was saved by an earlier version of PhoneUse and cannot be resumed. Delete it."))
         }
         let state = readState(directory)
         if let udid = state.device, state.ready, deviceExists(udid) {
@@ -589,26 +589,26 @@ struct SnapshotEngine: Sendable {
         SimulatorSnapshots.report(.checkingSnapshot, for: rowID)
         let runtime = try await runtimeInfo(manifest.runtime)
         guard runtime.isAvailable else {
-            throw DeviceHubError.serviceFailed("Install the iOS \(manifest.runtimeVersion) simulator runtime (\(manifest.runtimeBuild ?? manifest.runtime)) in Xcode > Settings > Components, then resume again.")
+            throw DeviceHubError.serviceFailed(L("Install the iOS \(manifest.runtimeVersion) simulator runtime (\(manifest.runtimeBuild ?? manifest.runtime)) in Xcode > Settings > Components, then resume again."))
         }
         let needed = manifest.dataSize + (1 << 30)
         if let free = freeSpace(devicesRoot), free < needed {
-            throw DeviceHubError.serviceFailed("Resuming needs about \(Self.format(needed)) free on the startup disk; it has \(Self.format(free)).")
+            throw DeviceHubError.serviceFailed(L("Resuming needs about \(Self.format(needed)) free on the startup disk; it has \(Self.format(free))."))
         }
         let archive = directory.appendingPathComponent(manifest.archive)
         guard try Self.sha256(archive) == manifest.sha256 else {
-            throw DeviceHubError.serviceFailed("The snapshot archive \(archive.path) is damaged; its checksum does not match.")
+            throw DeviceHubError.serviceFailed(L("The snapshot archive \(archive.path) is damaged; its checksum does not match."))
         }
         let pool = SnapshotObjectPool(store: store)
         let missing = (manifest.objects ?? []).filter { !pool.contains($0.sha256) }
         guard missing.isEmpty else {
-            throw DeviceHubError.serviceFailed("\(missing.count) shared snapshot files are missing from \(pool.root.path), such as \(missing[0].path).")
+            throw DeviceHubError.serviceFailed(L("\(missing.count) shared snapshot files are missing from \(pool.root.path), such as \(missing[0].path)."))
         }
 
         SimulatorSnapshots.report(.creatingSimulator, for: rowID)
         let output = try await simctl(["create", manifest.name, manifest.deviceType, manifest.runtime], nil)
         guard let uuid = UUID(uuidString: output) else {
-            throw DeviceHubError.serviceFailed("Xcode did not return the created simulator’s identifier.")
+            throw DeviceHubError.serviceFailed(L("Xcode did not return the created simulator’s identifier."))
         }
         let udid = uuid.uuidString
         try writeState(SnapshotState(device: udid, ready: false), in: directory)
@@ -630,7 +630,7 @@ struct SnapshotEngine: Sendable {
     private func resumption(_ udid: String, directory: URL, manifest: SnapshotManifest,
                             runtimeBuild: String?) throws -> SimulatorSnapshots.Resumption {
         guard let snapshot = Self.load(directory, devicesRoot: devicesRoot, assumeUnlocked: true) else {
-            throw DeviceHubError.serviceFailed("The snapshot at \(directory.path) could not be read back.")
+            throw DeviceHubError.serviceFailed(L("The snapshot at \(directory.path) could not be read back."))
         }
         return .init(device: "simulator:\(udid)", snapshot: snapshot,
                      runtimeBuildChanged: manifest.runtimeBuild != nil && runtimeBuild != manifest.runtimeBuild)
@@ -703,7 +703,7 @@ struct SnapshotEngine: Sendable {
         let containers = deviceDirectory.appendingPathComponent("data/Containers", isDirectory: true)
             .standardizedFileURL.resolvingSymlinksInPath().path + "/"
         guard url.path.hasPrefix(containers), url.path.dropFirst(containers.count).split(separator: "/").count == 3 else {
-            throw DeviceHubError.serviceFailed("Xcode reported an unexpected app container: \(path)")
+            throw DeviceHubError.serviceFailed(L("Xcode reported an unexpected app container: \(path)"))
         }
         return url
     }
@@ -724,7 +724,7 @@ struct SnapshotEngine: Sendable {
 
     func rename(_ identifier: String, to name: String) async throws {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { throw DeviceHubError.serviceFailed("Enter a snapshot name.") }
+        guard !name.isEmpty else { throw DeviceHubError.serviceFailed(L("Enter a snapshot name.")) }
         let directory = try snapshotDirectory(identifier)
         let lock = try SnapshotLock.acquire(directory)
         defer { lock.release() }
@@ -964,7 +964,7 @@ struct SnapshotEngine: Sendable {
         }
         guard let walker = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: keys, options: [],
                                                           errorHandler: { url, _ in unreadable.append(relative(url)); return true }) else {
-            throw DeviceHubError.serviceFailed("Could not read \(directory.path).")
+            throw DeviceHubError.serviceFailed(L("Could not read \(directory.path)."))
         }
         var size: Int64 = 0
         var scopeSize: Int64 = 0
@@ -1021,7 +1021,7 @@ struct SnapshotEngine: Sendable {
             let data = URL(fileURLWithPath: dataPath, isDirectory: true)
             guard dataPath.hasPrefix("/"), data.lastPathComponent == "data",
                   data.deletingLastPathComponent().lastPathComponent.caseInsensitiveCompare(udid) == .orderedSame else {
-                throw DeviceHubError.serviceFailed("Unexpected simulator data path: \(dataPath)")
+                throw DeviceHubError.serviceFailed(L("Unexpected simulator data path: \(dataPath)"))
             }
             return data.deletingLastPathComponent()
         }
@@ -1043,7 +1043,7 @@ struct SnapshotEngine: Sendable {
         for (runtime, entries) in listing.devices {
             if let entry = entries.first(where: { $0.udid.caseInsensitiveCompare(udid) == .orderedSame }) {
                 guard let type = entry.deviceTypeIdentifier else {
-                    throw DeviceHubError.serviceFailed("Xcode did not report the simulator’s model.")
+                    throw DeviceHubError.serviceFailed(L("Xcode did not report the simulator’s model."))
                 }
                 return InventoryEntry(name: entry.name, state: entry.state, dataPath: entry.dataPath,
                                       deviceTypeIdentifier: type, runtime: runtime)
@@ -1065,6 +1065,6 @@ struct SnapshotEngine: Sendable {
         let runtimes = try JSONDecoder().decode(Listing.self, from: Data(output.utf8)).runtimes
         if let runtime = runtimes.first(where: { $0.identifier == identifier }) { return runtime }
         let version = identifier.split(separator: ".").last.map { $0.replacingOccurrences(of: "-", with: " ") } ?? identifier
-        throw DeviceHubError.serviceFailed("The \(version) simulator runtime is not installed. Install it in Xcode > Settings > Components.")
+        throw DeviceHubError.serviceFailed(L("The \(version) simulator runtime is not installed. Install it in Xcode > Settings > Components."))
     }
 }

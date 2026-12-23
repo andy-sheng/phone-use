@@ -291,7 +291,7 @@ final class MCPClientSetupTests: XCTestCase {
         await installer.add(.claudeCode)
         XCTAssertEqual(installer.state(.claudeCode).status, .notAdded)
         XCTAssertTrue(installer.state(.claudeCode).failed)
-        XCTAssertEqual(installer.state(.claudeCode).message, "添加失败：Invalid scope: user")
+        XCTAssertEqual(installer.state(.claudeCode).message, "Could not add: Invalid scope: user")
     }
 
     /// Works in the temporary directory only: its home, its command-line tools, no real apps.

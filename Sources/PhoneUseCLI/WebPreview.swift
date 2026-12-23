@@ -290,11 +290,11 @@ final class WebPreviewServer {
 
     private func handleInput(_ id: UUID, request: WebPreviewHTTP.Request) {
         guard request.authorizesInput(token: controlToken) else {
-            inputReply(id, status: "403 Forbidden", error: "控制凭证无效，请刷新网页")
+            inputReply(id, status: "403 Forbidden", error: "The control token is invalid. Reload the page")
             return
         }
         guard !inputBusy else {
-            inputReply(id, status: "409 Conflict", error: "设备正在执行操作，请稍后重试")
+            inputReply(id, status: "409 Conflict", error: "The device is busy with another operation. Try again shortly")
             return
         }
         let command: WebInputCommand

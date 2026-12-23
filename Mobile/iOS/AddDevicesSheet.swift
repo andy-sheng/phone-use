@@ -38,7 +38,7 @@ struct AddDevicesSheet: View {
                             Button {
                                 add(ready)
                             } label: {
-                                Label("全部添加（\(ready.count) 台）", systemImage: "plus.rectangle.on.rectangle")
+                                Label(L("Add All (\(ready.count))"), systemImage: "plus.rectangle.on.rectangle")
                             }
                         }
                         ForEach(ready) { device in
@@ -46,7 +46,7 @@ struct AddDevicesSheet: View {
                                 .buttonStyle(.plain)
                         }
                     } header: {
-                        Text("可添加的设备")
+                        Text(L("Available Devices"))
                     }
                 }
                 if !startable.isEmpty {
@@ -59,35 +59,35 @@ struct AddDevicesSheet: View {
                             .buttonStyle(.plain)
                             .disabled(starting)
                         }
-                        Toggle("就绪后自动加入", isOn: $opensStartedDevices)
+                        Toggle(L("Add automatically when ready"), isOn: $opensStartedDevices)
                     } header: {
-                        Text("启动模拟器")
+                        Text(L("Start a Simulator"))
                     } footer: {
-                        Text(opensStartedDevices ? "启动完成后加入当前画面的布局。" : "启动完成后，可以在这里添加。")
+                        Text(opensStartedDevices ? L("It joins the current layout once it has started.") : L("Add it here once it has started."))
                     }
                 }
                 if !shown.isEmpty {
-                    Section("已在显示") {
+                    Section(L("Already Shown")) {
                         ForEach(shown) { AddDeviceRow(device: $0, state: .shown) }
                     }
                 }
             }
             .mobileListStyle(centered: false)
-            .searchable(text: $query, prompt: "搜索设备")
+            .searchable(text: $query, prompt: L("Search Devices"))
             .refreshable { await connection.refreshDevices() }
-            .navigationTitle("添加设备")
+            .navigationTitle(L("Add Devices"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                    Button(L("Done")) { dismiss() }
                 }
             }
-            .confirmationDialog("添加设备会结束并保存当前录屏", isPresented: Binding(
+            .confirmationDialog(L("Adding a device ends and saves the current recording"), isPresented: Binding(
                 get: { confirming != nil }, set: { if !$0 { confirming = nil } }), titleVisibility: .visible) {
-                Button("结束录屏并添加") {
+                Button(L("End Recording and Add")) {
                     if let devices = confirming { finishAdding(devices) }
                 }
-                Button("取消", role: .cancel) { confirming = nil }
+                Button(L("Cancel"), role: .cancel) { confirming = nil }
             }
         }
         .presentationDetents([.medium, .large])
@@ -95,14 +95,14 @@ struct AddDevicesSheet: View {
 
     private var empty: some View {
         ContentUnavailableView {
-            Label("暂无其他可添加的设备", systemImage: "rectangle.on.rectangle.slash")
+            Label(L("No Other Devices to Add"), systemImage: "rectangle.on.rectangle.slash")
         } description: {
-            Text("将设备连接到 Mac，或在 Mac 上启动模拟器后刷新。")
+            Text(L("Connect a device to the Mac, or start a simulator on it, then refresh."))
         } actions: {
-            Button("刷新") { Task { await connection.refreshDevices() } }
+            Button(L("Refresh")) { Task { await connection.refreshDevices() } }
                 .buttonStyle(.bordered)
             if let showList {
-                Button("返回设备列表") {
+                Button(L("Back to Device List")) {
                     dismiss()
                     showList()
                 }
@@ -149,13 +149,13 @@ private struct AddDeviceRow: View {
             switch state {
             case .add:
                 Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(MobileTheme.accent)
-                    .accessibilityLabel("添加")
+                    .accessibilityLabel(L("Add"))
             case .start:
-                Text("启动").font(.subheadline.weight(.semibold)).foregroundStyle(MobileTheme.accent)
+                Text(L("Start")).font(.subheadline.weight(.semibold)).foregroundStyle(MobileTheme.accent)
             case .starting:
-                ProgressView().accessibilityLabel("正在启动")
+                ProgressView().accessibilityLabel(L("Starting"))
             case .shown:
-                Text("显示中").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text(L("Shown")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 2)

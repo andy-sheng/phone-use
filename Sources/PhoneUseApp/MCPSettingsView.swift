@@ -76,33 +76,33 @@ final class MCPClientInstaller: ObservableObject {
         switch client.integration {
         case .commandLine:
             guard let tool = tool(client) else {
-                return report("找不到 \(client.executableName ?? client.title) 命令。", for: client, failed: true)
+                return report(L("Cannot find the \(client.executableName ?? client.title) command."), for: client, failed: true)
             }
             states[client] = State(status: .working)
             _ = await CommandLineTools.run(tool, setup.removeArguments(client), path: path)
             let result = await CommandLineTools.run(tool, setup.addArguments(client), path: path)
             await check([client])
             if result.succeeded {
-                report("新开会话后即可使用 phone-use 工具。", for: client)
+                report(L("Start a new session to use the phone-use tools."), for: client)
             } else {
                 let detail = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
-                report("添加失败：\(detail.isEmpty ? "退出码 \(result.status)" : detail)", for: client, failed: true)
+                report(L("Could not add: \(detail.isEmpty ? L("exit code \(String(result.status))") : detail)"), for: client, failed: true)
             }
         case .configurationFile(let path):
             do {
                 try setup.install(client, in: home.appendingPathComponent(path))
                 await check([client])
                 report(client == .antigravity
-                       ? "新开会话后即可使用。如果看不到 phone-use 工具，请重启 Antigravity。"
-                       : "请在 \(client.title) 中确认启用 phone-use。", for: client)
+                       ? L("Start a new session to use it. If the phone-use tools do not appear, restart Antigravity.")
+                       : L("Confirm in \(client.title) that phone-use is enabled."), for: client)
             } catch {
-                report("写入失败：\(error.localizedDescription) 可使用下方 JSON 手动配置。", for: client, failed: true)
+                report(L("Could not write: \(error.localizedDescription) Use the JSON below to set it up yourself."), for: client, failed: true)
             }
         case .installLink(let path):
             if let link = setup.cursorInstallURL, open(link) {
-                report("请在 \(client.title) 中确认安装。", for: client)
+                report(L("Confirm the installation in \(client.title)."), for: client)
             } else {
-                report("无法打开 \(client.title)。可将下方 JSON 合并到 ~/\(path)。", for: client, failed: true)
+                report(L("Cannot open \(client.title). Merge the JSON below into ~/\(path)."), for: client, failed: true)
             }
         }
     }
@@ -168,7 +168,7 @@ struct MCPSettingsView: View {
                 Section {
                     if let clients = installer.clients {
                         if clients.isEmpty {
-                            Text("没有检测到支持一键添加的 AI 助手，可使用下方配置手动添加。")
+                            Text(L("No AI assistant that can be added with one click was found. Use the configuration below to add yours."))
                                 .foregroundStyle(.secondary)
                         }
                         ForEach(clients) { client in
@@ -182,32 +182,32 @@ struct MCPSettingsView: View {
                     } else {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text("正在检测已安装的 AI 助手…").foregroundStyle(.secondary)
+                            Text(L("Looking for installed AI assistants…")).foregroundStyle(.secondary)
                         }
                     }
                 } header: {
-                    Text("本机的 AI 助手")
+                    Text(L("AI Assistants on This Mac"))
                 } footer: {
-                    SectionFooter("添加后，助手可以通过 MCP 查看和操作已连接的设备。助手第一次调用工具时，PhoneUse 会在后台自动启动；新设备需要先在主窗口完成配对等准备。")
+                    SectionFooter(L("Once added, an assistant can view and control connected devices over MCP. PhoneUse starts in the background when the assistant first calls a tool. Pair and prepare new devices in the main window first."))
                 }
 
                 Section {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("MCP 服务")
+                            Text(L("MCP server"))
                             Text(setup.serverPath)
                                 .font(.caption.monospaced())
                                 .foregroundStyle(.secondary)
                                 .textSelection(.enabled)
                         }
                         Spacer()
-                        CopyButton("复制路径", value: setup.serverPath)
+                        CopyButton(L("Copy path"), value: setup.serverPath)
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text("JSON 配置")
+                            Text(L("JSON configuration"))
                             Spacer()
-                            CopyButton("复制 JSON 配置", value: setup.jsonConfiguration)
+                            CopyButton(L("Copy JSON configuration"), value: setup.jsonConfiguration)
                         }
                         Text(setup.jsonConfiguration)
                             .font(.caption.monospaced())
@@ -216,12 +216,12 @@ struct MCPSettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 } header: {
-                    Text("手动配置")
+                    Text(L("Manual Setup"))
                 } footer: {
-                    SectionFooter("其他支持 MCP 的客户端，可将 JSON 合并到它的 MCP 配置中，或把服务路径设为启动命令。")
+                    SectionFooter(L("For other MCP clients, merge the JSON into their MCP configuration, or use the server path as the launch command."))
                 }
             } else {
-                Label("找不到 phone-use-mcp，请重新安装 PhoneUse。", systemImage: "exclamationmark.triangle.fill")
+                Label(L("Cannot find phone-use-mcp. Reinstall PhoneUse."), systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
             }
         }
@@ -271,13 +271,13 @@ private struct ClientRow: View {
             status
             Menu {
                 if state.status == .added {
-                    Button("重新添加", action: add)
+                    Button(L("Add Again"), action: add)
                 }
                 if let command {
-                    Button("复制终端命令") { NSPasteboard.general.copy(command) }
+                    Button(L("Copy Terminal Command")) { NSPasteboard.general.copy(command) }
                 }
                 if let configuration {
-                    Button("在 Finder 中显示配置文件") {
+                    Button(L("Show Configuration File in Finder")) {
                         NSWorkspace.shared.activateFileViewerSelecting([configuration.resolvingSymlinksInPath()])
                     }
                     .disabled(!FileManager.default.fileExists(atPath: configuration.path))
@@ -288,7 +288,7 @@ private struct ClientRow: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .accessibilityLabel("\(client.title) 的更多操作")
+            .accessibilityLabel(L("More actions for \(client.title)"))
         }
     }
 
@@ -309,9 +309,9 @@ private struct ClientRow: View {
                 .foregroundStyle(state.failed ? .orange : .secondary)
                 .textSelection(.enabled)
         } else if state.status == .addedElsewhere {
-            Text("已添加，但指向其他位置的 PhoneUse").foregroundStyle(.orange)
+            Text(L("Added, but points to PhoneUse in another location")).foregroundStyle(.orange)
         } else {
-            Text(client.configurationPath.map { "~/\($0)" } ?? "命令行工具").foregroundStyle(.secondary)
+            Text(client.configurationPath.map { "~/\($0)" } ?? L("Command line tool")).foregroundStyle(.secondary)
         }
     }
 
@@ -320,19 +320,19 @@ private struct ClientRow: View {
         case .checking, .working:
             ProgressView()
                 .controlSize(.small)
-                .accessibilityLabel(state.status == .working ? "正在添加" : "正在检查")
+                .accessibilityLabel(state.status == .working ? L("Adding") : L("Checking"))
         case .notAdded:
-            Button("添加", action: add)
-                .accessibilityLabel("添加到 \(client.title)")
+            Button(L("Add"), action: add)
+                .accessibilityLabel(L("Add to \(client.title)"))
         case .addedElsewhere:
-            Button("更新", action: add)
-                .accessibilityLabel("更新 \(client.title) 的配置")
+            Button(L("Update"), action: add)
+                .accessibilityLabel(L("Update the configuration of \(client.title)"))
         case .added:
             HStack(spacing: 4) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(.green)
                     .accessibilityHidden(true)
-                Text("已添加").foregroundStyle(.secondary)
+                Text(L("Added")).foregroundStyle(.secondary)
             }
             .font(.callout)
         }
@@ -364,7 +364,7 @@ private struct CopyButton: View {
         }
         .buttonStyle(.borderless)
         .help(title)
-        .accessibilityLabel(copied ? "已复制" : title)
+        .accessibilityLabel(copied ? L("Copied") : title)
     }
 }
 
@@ -381,7 +381,7 @@ struct MCPSetupCommands: Commands {
 
     var body: some Commands {
         CommandGroup(after: .appSettings) {
-            Button("连接 AI 助手…") { openSettings() }
+            Button(L("Connect AI Assistants…")) { openSettings() }
         }
     }
 }

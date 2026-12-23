@@ -18,46 +18,46 @@ struct SimulatorActionsSection: View {
     @State private var failed = false
 
     var body: some View {
-        Section(device.isAndroid ? "开发者工具" : "模拟器工具") {
-            LabeledContent("截图状态栏") {
+        Section(device.isAndroid ? L("Developer Tools") : L("Simulator Tools")) {
+            LabeledContent(L("Screenshot status bar")) {
                 HStack {
-                    Button("设为 9:41") {
-                        run(.screenshotStatusBar, success: device.isAndroid ? "已进入演示模式：9:41、满电、满格信号" : "已应用 9:41 截图状态栏")
+                    Button(L("Set to 9:41")) {
+                        run(.screenshotStatusBar, success: device.isAndroid ? L("Demo mode is on: 9:41, full battery and full signal") : L("The 9:41 screenshot status bar is applied"))
                     }
-                    Button("恢复默认") {
-                        run(.clearStatusBar, success: "已清除状态栏覆盖")
+                    Button(L("Restore Default")) {
+                        run(.clearStatusBar, success: L("Status bar overrides are cleared"))
                     }
-                    .help(device.isAndroid ? "退出系统界面演示模式" : "清除这台模拟器的所有状态栏覆盖")
+                    .help(device.isAndroid ? L("Leave the system UI demo mode") : L("Clear every status bar override of this simulator"))
                 }
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Label("打开深链", systemImage: "link")
+                Label(L("Open Deep Link"), systemImage: "link")
                 HStack {
-                    TextField("链接", text: $url, prompt: Text(verbatim: "myapp://path"))
+                    TextField(L("Link"), text: $url, prompt: Text(verbatim: "myapp://path"))
                         .labelsHidden()
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(openLink)
-                    Button("打开", action: openLink)
+                    Button(L("Open"), action: openLink)
                         .disabled(trimmedURL.isEmpty)
                 }
             }
 
             if !device.isAndroid {
-                DisclosureGroup("模拟推送通知") {
+                DisclosureGroup(L("Simulate Push Notification")) {
                     VStack(alignment: .leading, spacing: 8) {
                         TextField("Bundle ID", text: $bundleID, prompt: Text(verbatim: "com.example.app"))
                             .textFieldStyle(.roundedBorder)
-                        Text("APNs JSON").font(.caption)
+                        Text(L("APNs JSON")).font(.caption)
                         TextEditor(text: $payload)
                             .font(.system(.body, design: .monospaced))
                             .autocorrectionDisabled()
-                            .accessibilityLabel("APNs JSON")
+                            .accessibilityLabel(L("APNs JSON"))
                             .frame(height: 96)
                             .border(.secondary.opacity(0.25))
-                        Button("发送通知") {
+                        Button(L("Send Notification")) {
                             run(.push(bundleID: bundleID.trimmingCharacters(in: .whitespacesAndNewlines),
-                                      payload: payload), success: "已向模拟器提交推送")
+                                      payload: payload), success: L("The push was sent to the simulator"))
                         }
                         .disabled(bundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                                   payload.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -83,8 +83,8 @@ struct SimulatorActionsSection: View {
 
     private func openLink() {
         guard !trimmedURL.isEmpty else { return }
-        run(.openURL(trimmedURL), success: device.isAndroid ? "链接已提交。如果设备询问用哪个应用打开，请在设备上选择。"
-            : "链接已提交。如果模拟器询问是否打开，请在模拟器中确认。")
+        run(.openURL(trimmedURL), success: device.isAndroid ? L("The link was sent. If the device asks which app should open it, choose one on the device.")
+            : L("The link was sent. If the simulator asks whether to open it, confirm in the simulator."))
     }
 
     private func run(_ action: SimulatorDeveloperAction, success: String) {

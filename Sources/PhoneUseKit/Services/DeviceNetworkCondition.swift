@@ -28,7 +28,7 @@ extension DeviceSummary {
 
     private func runNetworkCondition(_ method: String, profile: String? = nil) async throws -> DeviceNetworkCondition {
         guard platform == .ios, !isSimulator, isReady else {
-            throw DeviceHubError.capabilityUnavailable("Network Link requires a ready physical iPhone or iPad")
+            throw DeviceHubError.capabilityUnavailable(L("Network Link requires a ready physical iPhone or iPad"))
         }
         return try await DaemonClient.withClient {
             try await $0.networkCondition(method, udid: udid, profile: profile)

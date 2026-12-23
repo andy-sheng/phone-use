@@ -75,8 +75,9 @@ def check_input_permission(adb_path: str, serial: str) -> None:
     if "INJECT_EVENTS" in detail or "SecurityException" in detail:
         raise RpcError(
             "inputNotAllowed",
-            "Android 拒绝注入触摸或按键。请在开发者选项中开启“USB 调试（安全设置）”"
-            "（小米/红米等设备需单独开启），完成手机上的确认后重试；如系统要求，请重启手机。",
+            "Android refused to inject touches or keys. Turn on “USB debugging (Security settings)” in "
+            "Developer options (a separate switch on Xiaomi, Redmi and similar devices), confirm on the "
+            "phone and try again. Restart the phone if the system asks for it.",
         )
     if result.returncode:
         raise RpcError("inputCheckFailed", f"Cannot verify Android input permission: {detail[:2000] or 'ADB command failed'}")

@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.os.Environment
 import android.provider.MediaStore
+import cn.andysheng.phoneuse.mobile.R
+import cn.andysheng.phoneuse.mobile.string
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -29,10 +31,10 @@ object VideoSaver {
                 }
                 val resolver = context.contentResolver
                 val uri = resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
-                    ?: error("无法创建视频")
+                    ?: error(string(R.string.video_not_created))
                 try {
                     resolver.openOutputStream(uri)?.use { output -> file.inputStream().use { it.copyTo(output) } }
-                        ?: error("无法写入视频")
+                        ?: error(string(R.string.video_not_written))
                     resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
                 } catch (e: Exception) {
                     resolver.delete(uri, null, null)

@@ -16,7 +16,7 @@ public struct RemoteClientIdentity: Equatable, Sendable {
 /// Connecting and pairing from the client side.
 public enum RemoteClient {
     static let handshakeTimeout: Duration = .seconds(8)
-    public static let forgottenMessage = "这台 Mac 已不再接受本机，请移除后重新配对"
+    public static let forgottenMessage = L("This Mac no longer accepts this device. Remove it, then pair again")
 
     /// Direct endpoints for the addresses a host advertised, after any Bonjour endpoint and the
     /// address the user entered.
@@ -40,14 +40,14 @@ public enum RemoteClient {
     /// the Mac found over Bonjour; `nil` pairs with whichever Mac answers at an entered address.
     public static func pair(code: String, hostID: String?, identity: RemoteClientIdentity,
                             endpoints: [NWEndpoint]) async throws -> (host: RemoteHost, key: Data) {
-        guard RemotePairing.isValidCode(code) else { throw RemoteError.rejected("请输入 Mac 上显示的 4 位数字") }
+        guard RemotePairing.isValidCode(code) else { throw RemoteError.rejected(L("Enter the 4 digits shown on the Mac")) }
         let pairingKey = RemotePairing.key(code: code, hostID: hostID)
         let pairingIdentity = hostID == nil ? RemotePairing.directIdentity : RemotePairing.identity
         let connection: RemoteMessageConnection
         do {
             connection = try await connectFirst(endpoints, key: RemotePreSharedKey(identity: pairingIdentity, key: pairingKey))
         } catch let error as RemoteError where error.isHandshakeFailure {
-            throw RemoteError.rejected("配对码不正确，或 Mac 上的配对已结束")
+            throw RemoteError.rejected(L("The pairing code is wrong, or pairing on the Mac has ended"))
         }
         defer { connection.cancel() }
         let (nonce, _, hostID) = try await challenge(on: connection, expecting: hostID)
@@ -59,13 +59,13 @@ public enum RemoteClient {
         case let .paired(pairedHost, hostName, publicKey, port, addresses, hostModel):
             guard pairedHost == hostID, RemotePairing.isIdentifier(hostID), port > 0, addresses.count <= 16,
                   addresses.allSatisfy(RemotePairing.isAddress) else {
-                throw RemoteError.protocolViolation("配对结果无效")
+                throw RemoteError.protocolViolation(L("invalid pairing result"))
             }
             let key = try RemotePairing.clientKey(privateKey: exchange, peerPublicKey: publicKey, nonce: nonce, clientID: identity.clientID)
             return (RemoteHost(hostID: hostID, hostName: hostName, hostModel: RemoteMacKind.cleanModel(hostModel),
                                port: port, addresses: addresses), key)
         case .error(let message, _): throw RemoteError.rejected(message)
-        default: throw RemoteError.protocolViolation("配对时收到意外消息")
+        default: throw RemoteError.protocolViolation(L("unexpected message while pairing"))
         }
     }
 
@@ -90,7 +90,7 @@ public enum RemoteClient {
                     hostName: name.isEmpty ? hostName : name, port: port, addresses: addresses, model: hostModel),
                     features: Set(features))
             case .error(let message, _): throw RemoteError.rejected(message)
-            default: throw RemoteError.protocolViolation("连接时收到意外消息")
+            default: throw RemoteError.protocolViolation(L("unexpected message while connecting"))
             }
         } catch {
             connection.cancel()
@@ -102,19 +102,19 @@ public enum RemoteClient {
     private static func challenge(on connection: RemoteMessageConnection,
                                   expecting hostID: String?) async throws -> (Data, String, String) {
         guard case let .challenge(nonce, actualHost, hostName, version) = try await serverMessage(on: connection) else {
-            throw RemoteError.protocolViolation("缺少握手信息")
+            throw RemoteError.protocolViolation(L("missing handshake data"))
         }
-        guard hostID == nil || actualHost == hostID else { throw RemoteError.rejected("连接到了另一台 Mac，请重新配对") }
+        guard hostID == nil || actualHost == hostID else { throw RemoteError.rejected(L("Connected to a different Mac. Pair again")) }
         guard version == remoteProtocolVersion else {
-            throw RemoteError.rejected(version > remoteProtocolVersion ? "Mac 上的 PhoneUse 较新，请更新本机的 PhoneUse" : "请更新 Mac 上的 PhoneUse")
+            throw RemoteError.rejected(version > remoteProtocolVersion ? L("PhoneUse on the Mac is newer. Update PhoneUse on this device") : L("Update PhoneUse on the Mac"))
         }
-        guard nonce.count >= 16 else { throw RemoteError.protocolViolation("握手信息无效") }
+        guard nonce.count >= 16 else { throw RemoteError.protocolViolation(L("invalid handshake data")) }
         return (nonce, hostName, actualHost)
     }
 
     private static func serverMessage(on connection: RemoteMessageConnection) async throws -> ServerMessage {
         guard case .json(let data) = try await connection.receive(timeout: handshakeTimeout) else {
-            throw RemoteError.protocolViolation("握手时收到二进制数据")
+            throw RemoteError.protocolViolation(L("binary data during the handshake"))
         }
         return try RemoteCoding.decode(ServerMessage.self, from: data)
     }
@@ -123,7 +123,7 @@ public enum RemoteClient {
     /// A failed handshake outranks other errors: it says the key is wrong, not that the Mac is away.
     static func connectFirst(_ endpoints: [NWEndpoint], key: RemotePreSharedKey,
                              timeout: Duration = .seconds(6)) async throws -> RemoteMessageConnection {
-        guard !endpoints.isEmpty else { throw RemoteError.connectionFailed("没有可用的地址") }
+        guard !endpoints.isEmpty else { throw RemoteError.connectionFailed(L("no address is available")) }
         let deadline = ContinuousClock.now + timeout
         return try await withThrowingTaskGroup(of: RemoteMessageConnection.self) { group in
             for endpoint in endpoints {
@@ -181,7 +181,7 @@ extension RemoteClient {
                         let remote = connection.currentPath?.remoteEndpoint
                         once.run {
                             if let remote, case .hostPort = remote { continuation.resume(returning: remote) }
-                            else { continuation.resume(throwing: RemoteError.connectionFailed("无法解析 Mac 的地址")) }
+                            else { continuation.resume(throwing: RemoteError.connectionFailed(L("the Mac's address could not be resolved"))) }
                         }
                         connection.cancel()
                     case .waiting(let error), .failed(let error):

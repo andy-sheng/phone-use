@@ -4,12 +4,12 @@ import XCTest
 import PhoneUseKit
 
 final class OccupantFormatTests: XCTestCase {
-    func testRecentActivityReadsInChineseWhateverTheAppLocale() {
+    func testRecentActivityReadsAsATimeAgo() {
         let now = Date(timeIntervalSince1970: 10_000)
-        XCTAssertEqual(DeviceOccupant.ago(now, now: now), "刚刚")
-        XCTAssertEqual(DeviceOccupant.ago(now.addingTimeInterval(-8), now: now), "8 秒前")
-        XCTAssertEqual(DeviceOccupant.ago(now.addingTimeInterval(-185), now: now), "3 分钟前")
-        XCTAssertEqual(DeviceOccupant.ago(now.addingTimeInterval(-7300), now: now), "2 小时前")
-        XCTAssertEqual(DeviceOccupant.ago(now.addingTimeInterval(5), now: now), "刚刚", "clock skew never shows a negative age")
+        XCTAssertEqual(DeviceOccupant.ago(now, now: now), "just now")
+        XCTAssertEqual(DeviceOccupant.ago(now.addingTimeInterval(-8), now: now), "8 sec ago")
+        XCTAssertEqual(DeviceOccupant.ago(now.addingTimeInterval(-185), now: now), "3 min ago")
+        XCTAssertEqual(DeviceOccupant.ago(now.addingTimeInterval(-7300), now: now), "2 hr ago")
+        XCTAssertEqual(DeviceOccupant.ago(now.addingTimeInterval(5), now: now), "just now", "clock skew never shows a negative age")
     }
 }

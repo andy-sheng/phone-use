@@ -153,11 +153,11 @@ struct FloatingWindowsLayer: View {
             .gesture(drag, including: collapsed ? .none : .all)
             .transition(.move(edge: trailing ? .trailing : .leading))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("小窗已收起")
-            .accessibilityValue("\(count) 台")
+            .accessibilityLabel(L("Floating window tucked away"))
+            .accessibilityValue(L("\(count) devices"))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { deck.placement.stashed = false }
-            .accessibilityAction(named: "查看所有小窗") { showingSwitcher = true }
+            .accessibilityAction(named: L("Show All Floating Windows")) { showingSwitcher = true }
     }
 
     /// One window of the stack where it rests or follows the finger, sliding past `exit`, the
@@ -206,53 +206,53 @@ struct FloatingWindowsLayer: View {
     /// The top window reads as one button with its actions; the edges behind it are hidden.
     private func accessible(_ card: some View, screen: MacConnection.Screen, depth: Int, count: Int) -> some View {
         let id = screen.deviceID
-        let label = "\(screen.name)，小窗"
+        let label = L("\(screen.name), floating window")
         let value = accessibilityValue(screen, count: count)
-        let side = deck.placement.trailing ? "移到左侧" : "移到右侧"
+        let side = deck.placement.trailing ? L("Move to left side") : L("Move to right side")
         return card
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
             .accessibilityValue(value)
-            .accessibilityHint("轻点两下放大设备画面")
+            .accessibilityHint(L("Double-tap to enlarge the device screen"))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { connection.expand(id) }
-            .accessibilityAction(named: "查看所有小窗") { showingSwitcher = true }
+            .accessibilityAction(named: L("Show All Floating Windows")) { showingSwitcher = true }
             .accessibilityAction(named: side) { deck.placement.trailing.toggle() }
-            .accessibilityAction(named: "收至边缘") { deck.placement.stashed = true }
-            .accessibilityAction(named: "关闭这台画面") { connection.stopShowing(id) }
+            .accessibilityAction(named: L("Tuck to Edge")) { deck.placement.stashed = true }
+            .accessibilityAction(named: L("Close this screen")) { connection.stopShowing(id) }
             .accessibilityHidden(depth > 0)
     }
 
     private func accessibilityValue(_ screen: MacConnection.Screen, count: Int) -> String {
-        var parts = count > 1 ? ["共 \(count) 台"] : []
-        if connection.audioDeviceID == screen.deviceID { parts.append("正在播放声音") }
-        if screen.closedReason != nil { parts.append("画面已关闭") }
-        return parts.joined(separator: "，")
+        var parts = count > 1 ? [L("\(count) in all")] : []
+        if connection.audioDeviceID == screen.deviceID { parts.append(L("Playing sound")) }
+        if screen.closedReason != nil { parts.append(L("Screen closed")) }
+        return parts.joined(separator: L(", "))
     }
 
     @ViewBuilder
     private func actions(for screen: MacConnection.Screen, count: Int) -> some View {
         let id = screen.deviceID
-        Button("放大", systemImage: "arrow.up.left.and.arrow.down.right") { connection.expand(id) }
+        Button(L("Enlarge"), systemImage: "arrow.up.left.and.arrow.down.right") { connection.expand(id) }
         if connection.showsSeveral {
-            Button("设为主画面", systemImage: RemoteLayoutChoice.primary.symbol) {
+            Button(L("Make Main Screen"), systemImage: RemoteLayoutChoice.primary.symbol) {
                 connection.setLayout(.primary, primaryID: id)
             }
-            Button("等尺寸显示", systemImage: RemoteLayoutChoice.grid.symbol) {
+            Button(L("Show at Equal Size"), systemImage: RemoteLayoutChoice.grid.symbol) {
                 connection.setLayout(.grid, primaryID: id)
             }
         }
         if count > 1 {
-            Button("查看所有小窗", systemImage: "rectangle.stack") { showingSwitcher = true }
+            Button(L("Show All Floating Windows"), systemImage: "rectangle.stack") { showingSwitcher = true }
         }
-        Button("收至边缘", systemImage: deck.placement.trailing ? "arrow.right.to.line" : "arrow.left.to.line") {
+        Button(L("Tuck to Edge"), systemImage: deck.placement.trailing ? "arrow.right.to.line" : "arrow.left.to.line") {
             deck.placement.stashed = true
         }
         if screen.closedReason != nil {
-            Button("重新打开", systemImage: "arrow.clockwise") { connection.reopen(id) }
+            Button(L("Reopen"), systemImage: "arrow.clockwise") { connection.reopen(id) }
         }
         Section {
-            Button("关闭“\(screen.name)”的画面", systemImage: "xmark") { connection.stopShowing(id) }
+            Button(L("Close “\(screen.name)”"), systemImage: "xmark") { connection.stopShowing(id) }
         }
     }
 
@@ -506,16 +506,16 @@ private struct DeckSwitcher: View {
             Group {
                 if members.count >= 10 {
                     list(shown, top: members.first?.deviceID)
-                        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索设备")
+                        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L("Search Devices"))
                 } else {
                     list(shown, top: members.first?.deviceID)
                 }
             }
-            .navigationTitle("小窗 · \(members.count) 台")
+            .navigationTitle(L("Floating Windows · \(members.count)"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
+                    Button(L("Done")) { dismiss() }
                 }
             }
         }
@@ -567,9 +567,9 @@ private struct DeckSwitcherRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityValue(onTop ? "在最上层" : "")
-            .accessibilityHint("放到小窗最上层")
-            Button("放大") {
+            .accessibilityValue(onTop ? L("On top") : "")
+            .accessibilityHint(L("Brings it to the top of the floating window"))
+            Button(L("Enlarge")) {
                 done()
                 connection.expand(id)
             }
@@ -577,20 +577,20 @@ private struct DeckSwitcherRow: View {
             .controlSize(.small)
             Menu {
                 if connection.showsSeveral {
-                    Button("设为主画面", systemImage: RemoteLayoutChoice.primary.symbol) {
+                    Button(L("Make Main Screen"), systemImage: RemoteLayoutChoice.primary.symbol) {
                         done()
                         connection.setLayout(.primary, primaryID: id)
                     }
-                    Button("等尺寸显示", systemImage: RemoteLayoutChoice.grid.symbol) {
+                    Button(L("Show at Equal Size"), systemImage: RemoteLayoutChoice.grid.symbol) {
                         done()
                         connection.setLayout(.grid, primaryID: id)
                     }
                 }
                 if screen.closedReason != nil {
-                    Button("重新打开", systemImage: "arrow.clockwise") { connection.reopen(id) }
+                    Button(L("Reopen"), systemImage: "arrow.clockwise") { connection.reopen(id) }
                 }
                 Section {
-                    Button("关闭“\(screen.name)”的画面", systemImage: "xmark") { connection.stopShowing(id) }
+                    Button(L("Close “\(screen.name)”"), systemImage: "xmark") { connection.stopShowing(id) }
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -598,15 +598,15 @@ private struct DeckSwitcherRow: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel("\(screen.name)的更多操作")
+            .accessibilityLabel(L("More actions for \(screen.name)"))
             .systemMenuColors()
         }
     }
 
     private var detail: String? {
-        if screen.closedReason != nil { return "画面已关闭" }
-        if screen.isOpening { return "正在打开" }
-        if connection.audioDeviceID == screen.deviceID { return "正在播放声音" }
+        if screen.closedReason != nil { return L("Screen closed") }
+        if screen.isOpening { return L("Opening") }
+        if connection.audioDeviceID == screen.deviceID { return L("Playing sound") }
         return connection.occupant(of: screen.deviceID).map { $0.title }
     }
 }

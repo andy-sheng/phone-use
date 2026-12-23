@@ -36,7 +36,7 @@ enum CoreDeviceInvocation {
     static func output(of reply: XPCDictionary, feature: String) throws -> XPCValue {
         if let output = reply["CoreDevice.output"] { return output }
         let detail = reply["CoreDevice.error"]?["userInfo"]?["NSLocalizedDescription"]?.stringValue
-        throw DeviceHubError.serviceFailed("\(feature) failed: \(detail ?? "\(reply)")")
+        throw DeviceHubError.serviceFailed(L("\(feature) failed: \(detail ?? "\(reply)")"))
     }
 }
 
@@ -161,7 +161,7 @@ enum ScreenCapture {
         guard let data = output["image"]?.dataValue,
               let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-            throw DeviceHubError.serviceFailed("The screenshot could not be decoded")
+            throw DeviceHubError.serviceFailed(L("The screenshot could not be decoded"))
         }
         return image
     }
@@ -235,7 +235,7 @@ enum DisplayQuery {
             ?? candidates.first(where: { $0.primary })
             ?? candidates.first
         guard let chosen else {
-            throw DeviceHubError.serviceFailed("The device reported no primary display")
+            throw DeviceHubError.serviceFailed(L("The device reported no primary display"))
         }
         let isFoldable = candidates.count >= 2
         let minArea = candidates.map(\.area).min() ?? chosen.area

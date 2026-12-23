@@ -11,19 +11,19 @@ enum DeviceManagementAction: String, Identifiable {
 
     var title: String {
         switch self {
-        case .shutDown: "关机"
-        case .restart: "重启"
-        case .showInFinder: "在 Finder 中显示"
-        case .rename: "重命名"
-        case .erase: "抹掉所有内容和设置"
-        case .remove: "删除模拟器"
-        case .unpair: "取消 Xcode 配对"
-        case .collectSysdiagnose: "收集 sysdiagnose"
-        case .collectBugReport: "收集 bugreport"
-        case .carPlay: "CarPlay 模拟器"
-        case .hibernate: "休眠"
-        case .resume: "恢复"
-        case .deleteSnapshot: "删除快照"
+        case .shutDown: L("Shut Down")
+        case .restart: L("Restart")
+        case .showInFinder: L("Show in Finder")
+        case .rename: L("Rename")
+        case .erase: L("Erase All Content and Settings")
+        case .remove: L("Delete Simulator")
+        case .unpair: L("Unpair from Xcode")
+        case .collectSysdiagnose: L("Collect sysdiagnose")
+        case .collectBugReport: L("Collect Bug Report")
+        case .carPlay: L("CarPlay Simulator")
+        case .hibernate: L("Hibernate")
+        case .resume: L("Resume")
+        case .deleteSnapshot: L("Delete Snapshot")
         }
     }
 
@@ -63,7 +63,7 @@ struct DeviceManagementPrompt: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(request.action.title).font(.headline)
             if request.action == .rename {
-                TextField(request.device.isHibernated ? "快照名称" : "设备名称", text: $name)
+                TextField(request.device.isHibernated ? L("Snapshot name") : L("Device name"), text: $name)
             } else if request.action == .hibernate {
                 hibernation
             } else {
@@ -71,7 +71,7 @@ struct DeviceManagementPrompt: View {
             }
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(L("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(request.action.title, role: destructive ? .destructive : nil) {
                     dismiss()
                     submit(name)
@@ -93,26 +93,26 @@ struct DeviceManagementPrompt: View {
     private var hibernation: some View {
         let location = SimulatorSnapshots.location()
         Form {
-            TextField("快照名称", text: $name)
-            LabeledContent("保存到") {
+            TextField(L("Snapshot name"), text: $name)
+            LabeledContent(L("Save to")) {
                 Text(location?.directory.path ?? "—")
                     .lineLimit(2)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
             }
-            LabeledContent("预计释放") {
-                Text(dataSize.map { "系统盘约 \(SnapshotFormat.size($0))" } ?? "正在计算…")
+            LabeledContent(L("Space freed")) {
+                Text(dataSize.map { L("About \(SnapshotFormat.size($0)) on the startup disk") } ?? L("Calculating…"))
             }
         }
         .formStyle(.columns)
         Text(snapshot == nil
-             ? "将关机，保存它安装的 App 及其数据，然后删除这个模拟器。系统设置、钥匙串和照片不保存。之后可随时从侧边栏的“休眠”中恢复。"
-             : "将更新快照“\(snapshot!.name)”。新快照校验通过后才会替换上一版本，然后删除这个模拟器。")
+             ? L("This shuts down the simulator, saves its installed apps and their data, then deletes the simulator. System settings, the keychain and photos are not saved. You can resume it from Hibernated Simulators in the sidebar at any time.")
+             : L("This updates the snapshot “\(snapshot!.name)”. The new snapshot replaces the previous one only after it is verified, and the simulator is then deleted."))
             .font(.callout)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         if location?.isReachable == false {
-            Text("快照文件夹所在的磁盘未连接，请在设置中更改位置。")
+            Text(L("The disk with the snapshot folder is not connected. Choose another location in Settings."))
                 .font(.callout)
                 .foregroundStyle(.orange)
         }
@@ -123,12 +123,12 @@ struct DeviceManagementPrompt: View {
     private var message: String {
         let device = request.device.name
         return switch request.action {
-        case .erase: "将清除 \(device) 中的所有应用、数据和设置。"
-        case .remove: "将从这台 Mac 删除模拟器 \(device) 及其数据。"
-        case .deleteSnapshot: "将永久删除休眠的 \(device) 及快照中的 App 和数据。"
-        case .resume: "将从快照创建并启动 \(device)。"
-        case .unpair: "将解除 \(device) 与这台 Mac 在 Xcode 中的配对。"
-        case .restart: "\(device) 将立即重启，正在共享的屏幕会断开。"
+        case .erase: L("This erases all apps, data and settings on \(device).")
+        case .remove: L("This deletes the simulator \(device) and its data from this Mac.")
+        case .deleteSnapshot: L("This permanently deletes the hibernated \(device) and the apps and data in its snapshot.")
+        case .resume: L("This creates \(device) from its snapshot and starts it.")
+        case .unpair: L("This removes the Xcode pairing between \(device) and this Mac.")
+        case .restart: L("\(device) restarts immediately, and its shared screen disconnects.")
         default: device
         }
     }

@@ -5,7 +5,8 @@ let package = Package(
     name: "interop",
     platforms: [.macOS(.v15)],
     targets: [
-        .target(name: "PhoneUseRemote"),
+        // Without its translations the server's messages are in English.
+        .target(name: "PhoneUseRemote", exclude: ["Resources"]),
         .executableTarget(name: "interop", dependencies: ["PhoneUseRemote"]),
     ],
     swiftLanguageModes: [.v5]

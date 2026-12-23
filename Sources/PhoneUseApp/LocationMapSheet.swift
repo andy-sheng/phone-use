@@ -27,15 +27,15 @@ enum RoutePaceChoice: Hashable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .recorded1: "按记录时间"
-        case .recorded2: "按记录时间 ×2"
-        case .recorded5: "按记录时间 ×5"
-        case .recorded10: "按记录时间 ×10"
-        case .walking: "步行 5 km/h"
-        case .running: "跑步 10 km/h"
-        case .cycling: "骑行 18 km/h"
-        case .driving: "城市驾车 40 km/h"
-        case .highway: "高速 100 km/h"
+        case .recorded1: L("Recorded pace")
+        case .recorded2: L("Recorded pace ×2")
+        case .recorded5: L("Recorded pace ×5")
+        case .recorded10: L("Recorded pace ×10")
+        case .walking: L("Walking 5 km/h")
+        case .running: L("Running 10 km/h")
+        case .cycling: L("Cycling 18 km/h")
+        case .driving: L("City driving 40 km/h")
+        case .highway: L("Highway 100 km/h")
         }
     }
 
@@ -143,17 +143,17 @@ private struct LocationMapContent: View {
                     MapPolyline(coordinates: route.coordinates.map(\.onMap))
                         .stroke(.blue.opacity(0.75), lineWidth: 4)
                     if let first = route.coordinates.first {
-                        Marker("起点", systemImage: "flag", coordinate: first.onMap).tint(.green)
+                        Marker(L("Start"), systemImage: "flag", coordinate: first.onMap).tint(.green)
                     }
                     if let last = route.coordinates.last, route.points.count > 1 {
-                        Marker("终点", systemImage: "flag.checkered", coordinate: last.onMap).tint(.red)
+                        Marker(L("End"), systemImage: "flag.checkered", coordinate: last.onMap).tint(.red)
                     }
                 }
                 if let picked {
-                    Marker("选中位置", coordinate: picked.onMap)
+                    Marker(L("Selected location"), coordinate: picked.onMap)
                 }
                 if let position = player.position, player.isActive || player.state == .finished {
-                    Annotation("当前位置", coordinate: position.onMap) {
+                    Annotation(L("Current location"), coordinate: position.onMap) {
                         Circle()
                             .fill(.blue)
                             .stroke(.white, lineWidth: 3)
@@ -173,7 +173,7 @@ private struct LocationMapContent: View {
             }
         }
         .overlay(alignment: .top) {
-            Text("点按地图选择位置")
+            Text(L("Click the map to choose a location"))
                 .font(.caption)
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .background(.regularMaterial, in: Capsule())
@@ -186,8 +186,8 @@ private struct LocationMapContent: View {
     private var sidebar: some View {
         VStack(spacing: 0) {
             Form {
-                Section("搜索地点") {
-                    TextField("地点或地址", text: $query)
+                Section(L("Search Places")) {
+                    TextField(L("Place or address"), text: $query)
                         .onSubmit(search)
                     if searching { ProgressView().controlSize(.small) }
                     ForEach(Array(results.enumerated()), id: \.offset) { _, item in
@@ -196,7 +196,7 @@ private struct LocationMapContent: View {
                             select(ChinaMapDatum.geographicCoordinate(for: LocationCoordinate(coordinate)), center: true)
                         } label: {
                             VStack(alignment: .leading) {
-                                Text(item.name ?? "未命名地点")
+                                Text(item.name ?? L("Unnamed place"))
                                 Text(LocationCoordinate(Self.coordinate(of: item)).formatted)
                                     .font(.caption).foregroundStyle(.secondary)
                             }
@@ -205,22 +205,22 @@ private struct LocationMapContent: View {
                     }
                 }
                 Section {
-                    TextField("纬度", text: $latitude).onSubmit(applyTypedCoordinate)
-                    TextField("经度", text: $longitude).onSubmit(applyTypedCoordinate)
+                    TextField(L("Latitude"), text: $latitude).onSubmit(applyTypedCoordinate)
+                    TextField(L("Longitude"), text: $longitude).onSubmit(applyTypedCoordinate)
                     HStack {
-                        Button("模拟此位置") { simulatePicked() }
+                        Button(L("Simulate This Location")) { simulatePicked() }
                             .disabled(typedCoordinate == nil || busy)
-                        Button("恢复真实位置") { clear() }
+                        Button(L("Restore Real Location")) { clear() }
                             .disabled(busy)
                     }
                 } header: {
-                    Text("位置")
+                    Text(L("Location"))
                 } footer: {
-                    Text("WGS-84 坐标，与 GPS 和 GPX 一致。在中国大陆地图上选点时会自动换算地图偏移。")
+                    Text(L("WGS-84 coordinates, as in GPS and GPX. Locations picked on the map of mainland China are corrected for its offset automatically."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if hasPlayer {
-                    Section("GPX 轨迹") { routeControls }
+                    Section(L("GPX Route")) { routeControls }
                 }
                 if let message {
                     Section {
@@ -234,7 +234,7 @@ private struct LocationMapContent: View {
             Divider()
             HStack {
                 Spacer()
-                Button("完成") { dismiss() }
+                Button(L("Done")) { dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
             .padding(10)
@@ -243,20 +243,20 @@ private struct LocationMapContent: View {
 
     @ViewBuilder
     private var routeControls: some View {
-        Button(route == nil ? "打开 GPX 文件…" : "更换 GPX 文件…") { importing = true }
+        Button(route == nil ? L("Open GPX File…") : L("Change GPX File…")) { importing = true }
             .disabled(busy)
         if let route {
-            LabeledContent("轨迹", value: route.name ?? routeFile ?? "未命名")
-            LabeledContent("点数", value: "\(route.points.count)")
-            LabeledContent("长度", value: Self.distance(route.distance))
+            LabeledContent(L("Route"), value: route.name ?? routeFile ?? L("Unnamed"))
+            LabeledContent(L("Points"), value: "\(route.points.count)")
+            LabeledContent(L("Length"), value: Self.distance(route.distance))
             if let recorded = route.recordedDuration {
-                LabeledContent("记录时长", value: Self.time(recorded))
+                LabeledContent(L("Recorded time"), value: Self.time(recorded))
             }
-            Picker("速度", selection: $paceChoice) {
+            Picker(L("Speed"), selection: $paceChoice) {
                 ForEach(RoutePaceChoice.choices(for: route)) { Text($0.title).tag($0) }
             }
             .onChange(of: paceChoice) { _, choice in player.setPace(choice.pace) }
-            Toggle("循环播放", isOn: $loops)
+            Toggle(L("Loop"), isOn: $loops)
                 .onChange(of: loops) { _, loops in player.loops = loops }
             if player.timeline != nil {
                 Slider(value: Binding(get: { scrubbing ?? progress }, set: { scrubbing = $0 }), in: 0...1) { editing in
@@ -271,14 +271,14 @@ private struct LocationMapContent: View {
             HStack {
                 switch player.state {
                 case .playing:
-                    Button("暂停") { run { try await player.pause() } }
+                    Button(L("Pause")) { run { try await player.pause() } }
                 case .paused:
-                    Button("继续") { player.resume() }
+                    Button(L("Resume")) { player.resume() }
                 default:
-                    Button("开始播放") { play(route) }
+                    Button(L("Play")) { play(route) }
                         .disabled(busy)
                 }
-                Button("停止并恢复") { run { try await player.stop(clear: true) } }
+                Button(L("Stop and Restore")) { run { try await player.stop(clear: true) } }
                     .disabled(busy || player.timeline == nil)
             }
         }
@@ -291,10 +291,10 @@ private struct LocationMapContent: View {
     private var stateText: String {
         switch player.state {
         case .idle: ""
-        case .playing: "播放中"
-        case .paused: "已暂停"
-        case .finished: "已到终点"
-        case .failed(let reason): "已中断：\(reason)"
+        case .playing: L("Playing")
+        case .paused: L("Paused")
+        case .finished: L("Reached the end")
+        case .failed(let reason): L("Interrupted: \(reason)")
         }
     }
 
@@ -325,7 +325,7 @@ private struct LocationMapContent: View {
         guard let coordinate = typedCoordinate else { return }
         select(coordinate)
         message = nil
-        apply(DeviceSettings.Location(name: "地图选点 \(coordinate.formatted)",
+        apply(DeviceSettings.Location(name: L("Map location \(coordinate.formatted)"),
                                       kind: .coordinate(latitude: coordinate.latitude, longitude: coordinate.longitude)))
     }
 
@@ -381,10 +381,10 @@ private struct LocationMapContent: View {
             defer { searching = false }
             do {
                 results = Array(try await MKLocalSearch(request: request).start().mapItems.prefix(8))
-                if results.isEmpty { message = "没有找到“\(text)”" }
+                if results.isEmpty { message = L("No results for “\(text)”") }
             } catch {
                 results = []
-                message = "搜索失败：\(error.localizedDescription)"
+                message = L("Search failed: \(error.localizedDescription)")
             }
         }
     }
@@ -407,7 +407,7 @@ private struct LocationMapContent: View {
 
 private struct UnavailableSink: LocationSink {
     func set(_ coordinate: LocationCoordinate) async throws {
-        throw DeviceHubError.capabilityUnavailable("Route playback")
+        throw DeviceHubError.capabilityUnavailable(L("Route playback"))
     }
     func clear() async throws {}
 }

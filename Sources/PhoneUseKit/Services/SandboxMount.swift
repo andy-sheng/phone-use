@@ -19,7 +19,7 @@ public struct DeviceSandboxVolumes: SandboxVolumeAccess {
 
     public init(device: DeviceSummary) throws {
         guard device.isAndroid || !device.isSimulator else {
-            throw DeviceHubError.capabilityUnavailable("Finder sandbox mounting requires a physical iOS device or an authorized Android device")
+            throw DeviceHubError.capabilityUnavailable(L("Finder sandbox mounting requires a physical iOS device or an authorized Android device"))
         }
         guard device.isReady else { throw DeviceHubError.deviceNotReady(device.name) }
         self.device = device

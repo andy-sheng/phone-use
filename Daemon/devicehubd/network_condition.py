@@ -35,7 +35,7 @@ class NetworkCondition:
         groups = await service.list()
         group = next((item for item in groups if item["identifier"] == "SlowNetworkCondition"), None)
         if group is None:
-            raise RpcError("unsupported", "此设备未提供 Network Link 弱网模拟")
+            raise RpcError("unsupported", "This device does not offer Network Link conditions")
         profiles = [{"id": p["identifier"], "name": p["name"], "detail": p.get("description", "")}
                     for p in group.get("profiles", [])]
         active = group.get("activeProfile") or None
@@ -57,15 +57,15 @@ class NetworkCondition:
                         # The phone can end a condition itself. Reconcile our lease.
                         await self._release()
                         if method != "networkCondition":
-                            raise RpcError("conditionChanged", "设备状态已改变，请刷新后重试")
+                            raise RpcError("conditionChanged", "The device state has changed. Refresh and try again")
                     if method == "enableNetworkCondition":
                         profile = params.get("profile")
                         if profile not in [p["id"] for p in state["profiles"]]:
-                            raise RpcError("invalidParams", "此设备未提供所选网络档位")
+                            raise RpcError("invalidParams", "This device does not offer the chosen network profile")
                         if state["owned"] and state["activeProfile"] == profile:
                             return state
                         if state["inUse"]:
-                            raise RpcError("conditionInUse", "请先结束设备上正在运行的模拟条件")
+                            raise RpcError("conditionInUse", "End the simulated condition already running on the device first")
                         await service.set(profile)
                         self.owned_profile = profile
                         self.service = service
@@ -73,7 +73,7 @@ class NetworkCondition:
                         state = await self._snapshot(service)
                         if not state["owned"]:
                             await self._release()
-                            raise RpcError("conditionFailed", "设备未确认启用所选弱网档位")
+                            raise RpcError("conditionFailed", "The device did not confirm the chosen network profile")
                     elif method == "disableNetworkCondition" and state["owned"]:
                         # Never issue disableActiveCondition: it is global and could
                         # stop a condition Xcode enabled just after our status read.

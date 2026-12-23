@@ -16,18 +16,18 @@ public enum SimulatorDeveloperAction: Sendable {
             guard !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
                   let url = URL(string: value, encodingInvalidCharacters: false), let scheme = url.scheme,
                   !["http", "https"].contains(scheme.lowercased()) || url.host?.isEmpty == false else {
-                throw DeviceHubError.serviceFailed("Enter an absolute URL with a scheme, such as myapp://item/1.")
+                throw DeviceHubError.serviceFailed(L("Enter an absolute URL with a scheme, such as myapp://item/1."))
             }
         case .push(let bundleID, let payload):
             guard bundleID.wholeMatch(of: #/[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)*/#) != nil else {
-                throw DeviceHubError.serviceFailed("Enter the target application's bundle identifier.")
+                throw DeviceHubError.serviceFailed(L("Enter the target application's bundle identifier."))
             }
             guard payload.utf8.count <= 4096 else {
-                throw DeviceHubError.serviceFailed("The APNs JSON payload must be 4096 bytes or less.")
+                throw DeviceHubError.serviceFailed(L("The APNs JSON payload must be 4096 bytes or less."))
             }
             guard let object = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any],
                   object["aps"] is [String: Any] else {
-                throw DeviceHubError.serviceFailed("The APNs JSON payload must contain an aps dictionary.")
+                throw DeviceHubError.serviceFailed(L("The APNs JSON payload must contain an aps dictionary."))
             }
         }
     }
@@ -35,7 +35,7 @@ public enum SimulatorDeveloperAction: Sendable {
     public func run(on device: DeviceSummary) async throws {
         try validate()
         if device.isAndroid { return try await AndroidSettings(device: device).run(self) }
-        if device.isSimulator && !device.isReady { throw DeviceHubError.deviceNotReady("Start the simulator first.") }
+        if device.isSimulator && !device.isReady { throw DeviceHubError.deviceNotReady(L("Start the simulator first.")) }
         let (id, developer) = try SimulatorLifecycle.target(device)
         let arguments: [String]
         switch self {

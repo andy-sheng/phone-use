@@ -70,7 +70,7 @@ final class RemoteServerTests: XCTestCase {
             _ = try await RemoteClient.pair(code: wrong, hostID: nil, identity: identity, endpoints: [entered])
             XCTFail("A wrong code must not pair")
         } catch let error as RemoteError {
-            XCTAssertEqual(error, .rejected("配对码不正确，或 Mac 上的配对已结束"))
+            XCTAssertEqual(error, .rejected("The pairing code is wrong, or pairing on the Mac has ended"))
         }
         try await waitForRejectedCode(server, previousFailures: 0)
         XCTAssertEqual(server.pairing?.failures, 1, "A wrong code at an address counts like one over Bonjour")
@@ -144,7 +144,7 @@ final class RemoteServerTests: XCTestCase {
             _ = try await RemoteClient.pair(code: wrong, hostID: "host-1", identity: identity, endpoints: endpoints(server))
             XCTFail("A wrong code must not pair")
         } catch let error as RemoteError {
-            XCTAssertEqual(error, .rejected("配对码不正确，或 Mac 上的配对已结束"))
+            XCTAssertEqual(error, .rejected("The pairing code is wrong, or pairing on the Mac has ended"))
         }
         try await waitForRejectedCode(server, previousFailures: 0)
         XCTAssertEqual(server.pairing?.failures, 1)
@@ -178,7 +178,7 @@ final class RemoteServerTests: XCTestCase {
             _ = try await RemoteClient.pair(code: wrong, hostID: "host-1", identity: identity, endpoints: [service])
             XCTFail("A wrong code must not pair")
         } catch let error as RemoteError {
-            XCTAssertEqual(error, .rejected("配对码不正确，或 Mac 上的配对已结束"), "Not a timeout")
+            XCTAssertEqual(error, .rejected("The pairing code is wrong, or pairing on the Mac has ended"), "Not a timeout")
         }
         XCTAssertLessThan(ContinuousClock.now - started, .seconds(5))
         try await Task.sleep(for: .milliseconds(300))
@@ -200,7 +200,7 @@ final class RemoteServerTests: XCTestCase {
             _ = try await RemoteClient.pair(code: "12a4", hostID: "host-1", identity: identity, endpoints: endpoints(server))
             XCTFail("Malformed codes are refused locally")
         } catch let error as RemoteError {
-            XCTAssertEqual(error, .rejected("请输入 Mac 上显示的 4 位数字"))
+            XCTAssertEqual(error, .rejected("Enter the 4 digits shown on the Mac"))
         }
         XCTAssertTrue(server.clients.isEmpty)
     }
@@ -323,7 +323,7 @@ final class RemoteServerTests: XCTestCase {
             try await server.setFixedPort(busy)
             XCTFail("A busy port must be refused")
         } catch let error as RemoteError {
-            XCTAssertEqual(error, .rejected("端口 \(busy) 已被其他程序占用，请换一个端口"))
+            XCTAssertEqual(error, .rejected("Port \(busy) is used by another program. Choose a different port"))
         }
         do {
             try await server.setFixedPort(80)
@@ -347,7 +347,7 @@ final class RemoteServerTests: XCTestCase {
             try await fixed.start()
             XCTFail("A busy chosen port must not be swapped for another")
         } catch let error as RemoteError {
-            XCTAssertEqual(error, .rejected("端口 \(busy) 已被其他程序占用，请换一个端口"))
+            XCTAssertEqual(error, .rejected("Port \(busy) is used by another program. Choose a different port"))
         }
         XCTAssertFalse(fixed.isRunning)
         XCTAssertNil(fixed.port)

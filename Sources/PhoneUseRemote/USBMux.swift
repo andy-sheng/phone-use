@@ -32,16 +32,16 @@ enum USBMuxPacket {
 
     /// The payload length a header announces.
     static func payloadLength(header: Data) throws -> Int {
-        guard header.count == headerLength else { throw RemoteError.protocolViolation("usbmuxd 消息头无效") }
+        guard header.count == headerLength else { throw RemoteError.protocolViolation(L("invalid usbmuxd message header")) }
         let bytes = [UInt8](header.prefix(4))
         let length = Int(bytes[0]) | Int(bytes[1]) << 8 | Int(bytes[2]) << 16 | Int(bytes[3]) << 24
-        guard length >= headerLength, length <= maximumLength else { throw RemoteError.protocolViolation("usbmuxd 消息长度无效") }
+        guard length >= headerLength, length <= maximumLength else { throw RemoteError.protocolViolation(L("invalid usbmuxd message length")) }
         return length - headerLength
     }
 
     static func decode(payload: Data) throws -> [String: Any] {
         guard let plist = try? PropertyListSerialization.propertyList(from: payload, format: nil) as? [String: Any] else {
-            throw RemoteError.protocolViolation("usbmuxd 消息无效")
+            throw RemoteError.protocolViolation(L("invalid usbmuxd message"))
         }
         return plist
     }
@@ -95,7 +95,7 @@ public struct USBMuxDeviceSource: RemoteUSBDeviceSource {
                     while !Task.isCancelled {
                         let message = try await USBMuxPacket.read(from: connection)
                         if let result = USBMuxPacket.result(message) {
-                            guard result == USBMuxPacket.resultOK else { throw RemoteError.connectionFailed("usbmuxd 拒绝监听（\(result)）") }
+                            guard result == USBMuxPacket.resultOK else { throw RemoteError.connectionFailed(L("usbmuxd refused to listen (\(result))")) }
                         } else if let event = USBMuxPacket.event(message) {
                             continuation.yield(event)
                         }
@@ -131,7 +131,7 @@ public struct USBMuxDeviceSource: RemoteUSBDeviceSource {
             let result = USBMuxPacket.result(try await USBMuxPacket.read(from: connection))
             guard result == USBMuxPacket.resultOK else {
                 throw RemoteError.connectionFailed(result == USBMuxPacket.resultConnectionRefused
-                                                   ? "iPhone 或 iPad 上的 PhoneUse 未打开" : "usbmuxd 无法连接设备（\(result.map(String.init) ?? "?")）")
+                                                   ? L("PhoneUse is not open on the iPhone or iPad") : L("usbmuxd could not reach the device (\(result.map(String.init) ?? "?"))"))
             }
             var won = false
             settled.run { won = true }
