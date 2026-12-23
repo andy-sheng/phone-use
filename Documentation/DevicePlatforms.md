@@ -472,6 +472,31 @@ screen preview. Whole-device CPU is a share of all cores; process CPU is a share
   simulator's `launchd_sim`, CPU time over half a second (converted from Mach ticks) and
   physical footprint. Simulators have no memory total, battery or thermal data.
 
+## Crash reports and logs
+
+`DeviceSummary.crashReports()`, `crashReport(_:)` and `saveCrashReport(_:to:)` read the reports a
+device keeps; `startLogs()`, `readLogs()` and `stopLogs()` buffer its log. MCP exposes both. The
+daemon serves every platform, and none needs the screen preview. A bundle identifier resolves to
+the app's `.app` directory, which also matches its extensions and survives a reinstall.
+
+- **Physical iOS reports**: the worker lists the crash report service over AFC and orders the files
+  by the date in their name. The JSON header line tells the kind; memory reports are read in full
+  to learn which processes were ended. Reports never change, so the worker keeps what it read.
+  `pycrashreport` renders them, naming system frames from Xcode's device support files. The crash
+  mover service is not used: it took ten seconds per call on iOS 26.5 and moved nothing.
+- **Simulator reports**: written by the Mac to `~/Library/Logs/DiagnosticReports`; the coalition
+  name carries the simulator's identifier. macOS took about 13 seconds to write one.
+- **Android reports**: `dumpsys dropbox`. A vendor can turn DropBox off (it is empty on a nubia
+  NX732J with Android 15); the daemon then groups `logcat -b crash` into reports.
+- **Physical iOS logs**: `os_trace_relay`, unfiltered, about 1,000 lines a second on an idle iPhone
+  and 2,800 with debug lines. The service can filter only by pid, so the worker filters by path to
+  keep the first lines of a relaunched app. The debug flag is set only when debug or info is asked
+  for, because it makes every process emit both.
+- **Simulator logs**: `log stream` inside the simulator with a predicate. The session is ready once
+  it prints its header, up to three seconds after launch.
+- **Android logs**: `logcat` from the device's own clock, so nothing is lost while it starts. Lines
+  are matched by the package's uid, which stays the same across restarts.
+
 ## ADB selection
 
 `PHONEUSE_ADB` wins when set. Otherwise the daemon prefers a user-installed adb (PATH,

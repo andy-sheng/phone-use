@@ -28,6 +28,8 @@ from devicehubd import protocol
 from devicehubd.app_icons import AppIcons
 from devicehubd.ios_orientation import InterfaceOrientation
 from devicehubd.app_install import install_ipa, package_file
+from devicehubd.crash_reports import IOSCrashReports
+from devicehubd.device_logs import DeviceLogs, IOSLogSource
 from devicehubd.ios_accessibility import AccessibilityInspectorSession, accessibility_test
 from devicehubd.ios_ui import IOSUI, selector_from
 from devicehubd.keyboard import preview_keys
@@ -135,6 +137,8 @@ class Worker:
         self._app_icons: AppIcons | None = None
         self._orientation: InterfaceOrientation | None = None
         self._performance: IOSPerformanceMonitor | None = None
+        self._crash_reports: IOSCrashReports | None = None
+        self._logs: DeviceLogs | None = None
 
     async def emit(self, message: dict[str, Any]) -> None:
         async with self._out_lock:
@@ -492,6 +496,14 @@ class Worker:
                 if self._performance is None:
                     self._performance = IOSPerformanceMonitor(self.rsd)
                 result = await self._performance.sample()
+            elif method == "crashReports":
+                if self._crash_reports is None:
+                    self._crash_reports = IOSCrashReports(self.rsd)
+                result = await self._crash_reports.command(params)
+            elif method == "deviceLogs":
+                if self._logs is None:
+                    self._logs = DeviceLogs(IOSLogSource(self.rsd))
+                result = await self._logs.command(params)
             elif method == "trafficCapture":
                 if self._traffic is None:
                     self._traffic = TrafficCapture(self.udid)
@@ -516,6 +528,8 @@ class Worker:
             await asyncio.sleep(1)
 
     async def close(self) -> None:
+        if self._logs:
+            await self._logs.close()
         if self._performance:
             await self._performance.close()
         if self._orientation:

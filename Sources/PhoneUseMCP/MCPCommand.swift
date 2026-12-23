@@ -36,6 +36,7 @@ struct MCPCommand {
         case listSimulatorOptions, createSimulator(name: String?, deviceType: String, runtime: String)
         case management(MCPManagement, name: String?, directory: URL?)
         case settings(MCPSettingsCommand)
+        case diagnostics(MCPDiagnosticsCommand)
         case simulatorDeveloper(SimulatorDeveloperAction)
         case geometry(SimulatorGeometryChange)
         case touchPath([CGPoint], Duration)
@@ -252,6 +253,8 @@ struct MCPCommand {
             action = .stopRecording(id)
         case "screenshot": action = .screenshot
         case "get_performance": action = .performance
+        case _ where MCPDiagnosticsCommand.names.contains(name):
+            action = .diagnostics(try MCPDiagnosticsCommand(name, arguments))
         case "inspect_accessibility", "audit_accessibility", "navigate_accessibility",
              "voiceover_accessibility", "run_accessibility_regression":
             action = .accessibility(try MCPAccessibilityCommand(name, arguments))

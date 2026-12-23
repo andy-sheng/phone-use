@@ -121,6 +121,12 @@ PhoneUse 窗口右侧的“界面结构”页签会实时显示同一份 `descri
 | `stop_recording` | `recording_id` | 按开始时返回的 ID 停止录制，等待文件写完后返回 `local_path` |
 | `screenshot` | `device?` | JPEG 图像、尺寸、平台、坐标单位与原点 |
 | `get_performance` | `device?` | 一次性能采样：整机 CPU（含每核）、内存、帧率、电池、Android 热状态与前台应用，以及 CPU 占用最高的进程；iOS 真机另含 GPU 利用率。模拟器只统计其在 Mac 上的进程。平台未提供的字段省略，不打开屏幕预览 |
+| `list_crash_reports` | `device?`, `process?`, `kind?`, `limit?: 20` | 列出设备保留的崩溃、卡死（ANR）、内存终止（Jetsam）、资源超限和 panic 报告，新的在前，返回 `report_id` |
+| `read_crash_report` | `report_id`, `device?` | 以文本读取一份报告：异常、终止原因和崩溃线程的调用栈，最多 48 KiB |
+| `download_crash_report` | `report_id`, `destination`, `device?` | 将完整的原始报告保存到 Mac 上尚不存在的绝对路径，供符号化或分享 |
+| `start_device_logs` | `process?`, `level?`, `device?` | 开始缓存设备系统日志，返回 `log_id`；不包含此前的日志 |
+| `read_device_logs` | `log_id`, `after?: 0`, `contains?`, `level?`, `limit?: 100`, `device?` | 从游标处读取日志，下次传回 `next_cursor` |
+| `stop_device_logs` | `log_id`, `device?` | 停止并清空这份日志缓存 |
 | `describe_ui` | `device?`, `format?: outline/json` | 读取 Android 当前窗口、iOS 模拟器或 iOS 真机开发签名应用的 UI 树，默认返回简洁文本 |
 | `inspect_accessibility` | `device?`, `direction?: forward/backward`, `limit?: 1–50`, `include_value?`, `include_spoken?` | iOS 真机按无障碍焦点顺序批量检查元素，可选读取非安全字段的值和朗读文本，可能滚动页面 |
 | `audit_accessibility` | `device?`, `checks?: string[]`, `annotate_screenshot?` | iOS 真机运行当前页面的原生无障碍审计，返回问题详情、修复建议、解析后的区域、对比度及可选截图标注 |
@@ -199,6 +205,32 @@ PhoneUse 在读取钥匙串后，从系统界面快照确认空密码框和十�
 ### 应用沙箱文件
 
 对就绪的 Android 真机或模拟器，先调用 `list_apps`，选择 `containerAccessible: true` 的包名作为 `bundle_id`。随后可用 `list_sandbox_files` 浏览根目录或子目录、用 `read_sandbox_file` 读取最多 64 KiB 的 UTF-8 文本、用 `download_sandbox_file` 将单个文件保存到 Mac 上尚不存在的绝对路径。Android 使用当前用户授权的 ADB 和 `run-as`，iOS 使用 CoreDevice。两者都可以在设备预览关闭时读取。
+
+### 崩溃报告与设备日志
+
+支持 iPhone / iPad 真机、iOS 模拟器、Android 真机和模拟器，都不需要打开设备预览。
+
+应用闪退或卡死后，调用 `list_crash_reports`。`process` 可传 `list_apps` 返回的 Bundle ID 或包名，iOS 会同时匹配该应用的扩展；也可传 iOS 进程名，如 `SpringBoard`。新报告可能要等约 15 秒才出现。
+
+- `kind` 可取 `crash`、`hang`、`memory`、`resource`、`panic`、`other`。默认返回除 `other`（系统统计、stackshot 等）以外的全部类型。
+- iOS 应用因内存不足被系统结束时没有崩溃报告，只会出现在 `memory` 报告的 `killed` 中。`killed` 最多列出 10 个进程，传了 `process` 时只列匹配的进程。
+- `read_crash_report` 用 Mac 上 Xcode 保存的系统符号还原系统库的函数名。应用自身没有符号的栈帧只有偏移量，可用 `download_crash_report` 取得 `.ips` 后结合 dSYM 符号化。
+- Android 报告来自系统的 DropBox。有的厂商系统关闭了它，此时改读 `crash` 日志缓冲区，只包含崩溃，没有 ANR，设备重启后清空。
+
+查看日志时，先调用 `start_device_logs`，再复现问题，然后用 `read_device_logs` 读取：
+
+```json
+{"name":"start_device_logs","arguments":{"process":"com.example.shop"}}
+{"name":"read_device_logs","arguments":{"log_id":"…","contains":"timeout","level":"warning"}}
+```
+
+- 每行依次为时间（Mac 时区）、级别、`进程[pid]`、`subsystem:category`（Android 为 tag）和内容。
+- 级别从低到高为 `debug`、`info`、`notice`、`warning`、`error`、`fault`。`warning` 只有 Android 使用，`notice` 只有 iOS 使用。
+- `start_device_logs` 的 `level` 决定缓存哪些日志，Android 默认为 `debug`，iOS 默认为 `notice`。iOS 上选择 `debug` 或 `info` 会让设备上所有进程都输出这两级日志，日志量约为原来的三倍。
+- `read_device_logs` 的 `contains` 和 `level` 只筛选本次读取，可以从 0 重新读取同一份缓存并换用其他条件。
+- 指定应用后，应用重新启动也会继续记录，包括启动过程。Android 的系统应用（如“设置”）与其他系统进程共用 uid，会一并返回它们的日志。
+- iOS 的 `print()` 输出不进入系统日志，未标记为公开的参数显示为 `<private>`。
+- 每份缓存最多 20000 条，超出后丢弃最早的日志并计入 `dropped`。每台设备最多同时缓存 4 份。连续 10 分钟没有读取或设备断开后自动停止。
 
 ### 设备设置
 

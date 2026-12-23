@@ -34,6 +34,7 @@ struct MCPDeviceAccess: Sendable {
     var lockStatus: @Sendable (DeviceSummary) async -> DeviceLockStatus = { _ in DeviceLockStatus(.unknown) }
     var files: @Sendable (DeviceSummary) throws -> any DeviceFileAccess = { try DeviceFiles(device: $0) }
     var performance: @Sendable (DeviceSummary) async throws -> DevicePerformance = { try await $0.performance() }
+    var diagnostics = MCPDiagnosticsAccess()
     var accessibilityTest: @Sendable (String, DaemonClient.AccessibilityRequest) async throws -> Data = { id, request in
         try await DeviceHub.shared.daemon().accessibilityTest(id, request)
     }
@@ -249,6 +250,7 @@ extension MCPCommand {
             result["device"] = selected.udid
             return try mcpObject(result)
         case .settings(let command): return try await command.execute(selected)
+        case .diagnostics(let command): return try await command.execute(selected, access: access.diagnostics)
         case .performance:
             let sample = try await access.performance(selected)
             guard var output = try JSONSerialization.jsonObject(with: JSONEncoder().encode(sample)) as? [String: Any] else {

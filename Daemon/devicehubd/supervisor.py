@@ -48,9 +48,11 @@ from devicehubd.android_web_inspector import AndroidWebInspector
 from devicehubd.android_ui import DUMP_COMMAND, ui_tree
 from devicehubd.android_unlock import parse_identity, parse_keyguard, parse_screen_on
 from devicehubd.app_install import install_apk, package_file
+from devicehubd.crash_reports import AndroidCrashReports, SimulatorCrashReports
+from devicehubd.device_logs import AndroidLogSource, DeviceLogs, SimulatorLogSource
 from devicehubd.performance import ANDROID_SAMPLE_SCRIPT, parse_android_sample
 from devicehubd.protocol import RpcError
-from devicehubd.simulator import SIMULATOR, SimulatorAttachment, SimulatorDiscovery
+from devicehubd.simulator import PREFIX, SIMULATOR, SimulatorAttachment, SimulatorDiscovery
 from devicehubd.transports import (
     DISCOVERIES,
     ENDPOINTS_ENV,
@@ -284,6 +286,8 @@ class Supervisor:
         self.android = AndroidDiscovery()
         self.android_mounts: dict[str, android_sandbox.AndroidMounts] = {}
         self.android_inspectors: dict[str, AndroidWebInspector] = {}
+        # Android and simulator logs; a physical iPhone's are read by its worker.
+        self.device_logs: dict[str, DeviceLogs] = {}
         self._android_seen: dict[str, AndroidAttachment] = {}
         self._android_failures = 0
         self.simulators = SimulatorDiscovery()
@@ -367,6 +371,10 @@ class Supervisor:
             if udid not in android or android[udid].state != "device" or android[udid].serial != inspector.serial:
                 del self.android_inspectors[udid]
                 await inspector.close()
+        for udid in list(self.device_logs):
+            record = self.records.get(udid)
+            if record is None or record.state != "ready":
+                await self.device_logs.pop(udid).close()
         if changed:
             await self.broadcast()
 
@@ -990,10 +998,37 @@ class Supervisor:
         worker = await self._worker(record.udid)
         return await worker.call("performance", {}, timeout=20)
 
+    async def device_diagnostics(self, method: str, params: dict[str, Any]) -> Any:
+        """Crash reports and logs, for every platform."""
+        record = self._record(params.get("udid"))
+        params = {key: value for key, value in params.items() if key != "udid"}
+        if record.platform == "ios" and not record.is_simulator:
+            worker = await self._worker(record.udid)
+            return await worker.call(method, params, timeout=60)
+        serial = record.adb_serial
+        if record.state != "ready" or (record.platform == "android" and not serial):
+            raise RpcError("deviceNotReady", "The device is not ready")
+        identifier = record.udid.removeprefix(PREFIX)
+        try:
+            if method == "crashReports":
+                reports = SimulatorCrashReports(identifier) if record.is_simulator else AndroidCrashReports(self.android, serial)
+                return await reports.command(params)
+            logs = self.device_logs.get(record.udid)
+            if logs is None:
+                source = SimulatorLogSource(identifier) if record.is_simulator else AndroidLogSource(self.android, serial)
+                logs = self.device_logs[record.udid] = DeviceLogs(source)
+            return await logs.command(params)
+        except TimeoutError:
+            raise RpcError("timeout", "The device did not answer in time") from None
+        except (OSError, ConnectionError) as error:
+            raise RpcError("diagnosticsUnavailable", f"Cannot read the device's diagnostics: {error}") from None
+
     async def dispatch(self, method: str, params: dict[str, Any], writer: asyncio.StreamWriter) -> Any:
         udid = params.get("udid")
         if method == "devicePerformance":
             return await self.device_performance(udid)
+        if method in {"crashReports", "deviceLogs"}:
+            return await self.device_diagnostics(method, params)
         if method == "hello":
             return {"version": VERSION, "pid": os.getpid()}
         if method == "listDevices":
@@ -1156,9 +1191,11 @@ class Supervisor:
             await self.stop_wireless_pairing(self._wireless_owner)
         await asyncio.gather(*(worker.wait_closed() for worker in workers),
                              *(manager.close() for manager in self.android_mounts.values()),
-                             *(inspector.close() for inspector in self.android_inspectors.values()), return_exceptions=True)
+                             *(inspector.close() for inspector in self.android_inspectors.values()),
+                             *(logs.close() for logs in self.device_logs.values()), return_exceptions=True)
         self.android_mounts.clear()
         self.android_inspectors.clear()
+        self.device_logs.clear()
 
     def kill_workers(self) -> None:
         """Last resort on daemon exit, safe from any thread: never leave device workers orphaned."""

@@ -376,6 +376,40 @@ public actor DaemonClient {
         try await call("devicePerformance", ["udid": udid], as: DevicePerformance.self)
     }
 
+    func crashReports(_ udid: String, process: String?, kind: DeviceCrashReport.Kind?, limit: Int) async throws -> DeviceCrashReportList {
+        var params: [String: Any] = ["udid": udid, "action": "list", "limit": limit]
+        params["process"] = process
+        params["kind"] = kind?.rawValue
+        return try await call("crashReports", params, as: DeviceCrashReportList.self)
+    }
+
+    func crashReport(_ udid: String, id: String) async throws -> DeviceCrashReportText {
+        try await call("crashReports", ["udid": udid, "action": "read", "id": id], as: DeviceCrashReportText.self)
+    }
+
+    func saveCrashReport(_ udid: String, id: String, to destination: URL) async throws {
+        try await callIgnoringResult("crashReports", ["udid": udid, "action": "save", "id": id, "path": destination.path])
+    }
+
+    func startLogs(_ udid: String, process: String?, level: DeviceLogLevel?) async throws -> DeviceLogSession {
+        var params: [String: Any] = ["udid": udid, "action": "start"]
+        params["process"] = process
+        params["level"] = level?.rawValue
+        return try await call("deviceLogs", params, as: DeviceLogSession.self)
+    }
+
+    func readLogs(_ udid: String, sessionID: String, _ query: DeviceLogQuery) async throws -> DeviceLogPage {
+        var params: [String: Any] = ["udid": udid, "action": "read", "sessionID": sessionID,
+                                     "after": query.after, "limit": query.limit]
+        params["contains"] = query.contains
+        params["level"] = query.level?.rawValue
+        return try await call("deviceLogs", params, as: DeviceLogPage.self)
+    }
+
+    func stopLogs(_ udid: String, sessionID: String) async throws {
+        try await callIgnoringResult("deviceLogs", ["udid": udid, "action": "stop", "sessionID": sessionID])
+    }
+
     /// The device's accessibility audit settings, such as `REDUCE_MOTION` or `DYNAMIC_TYPE`.
     func accessibilitySettings(_ udid: String) async throws -> [String: Any] {
         try Self.settings(in: await rawCall("accessibilitySettings", ["udid": udid]))
