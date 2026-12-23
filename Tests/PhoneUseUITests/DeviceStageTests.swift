@@ -12,46 +12,120 @@ final class DeviceStageTests: XCTestCase {
         ]))
     }
 
+    private var defaults: UserDefaults!
+    private let suite = "DeviceStageTests.\(UUID().uuidString)"
+
+    override func setUp() async throws {
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    }
+
+    override func tearDown() async throws {
+        defaults.removePersistentDomain(forName: suite)
+    }
+
+    /// A model on this test's own groups, as a fresh launch would load them.
     private func model(_ ids: [String]) throws -> DeviceListModel {
-        let model = DeviceListModel(connectSession: { _ in XCTFail("The stage must not connect") })
+        let model = DeviceListModel(groupStore: DeviceGroupStore(defaults: defaults),
+                                    connectSession: { _ in XCTFail("The stage must not connect") })
         model.apply(try ids.map { try device($0) })
         return model
     }
 
-    func testSelectionShowsOneDeviceUntilSeveralAreStaged() throws {
+    func testADeviceShowsByItselfAndAGroupShowsAllOfItsDevices() throws {
         let model = try model(["a", "b", "c"])
         XCTAssertEqual(model.stage, ["a"], "Discovery selects and shows the first ready device")
-        model.selection = "b"
-        XCTAssertEqual(model.stage, ["b"], "Selecting elsewhere, such as from MCP, replaces a single device")
-        model.setStage(["a", "b"])
-        XCTAssertEqual(model.stage, ["b", "a"])
-        XCTAssertEqual(model.selection, "a", "A device added by itself takes control")
-        model.selection = "c"
-        XCTAssertEqual(model.stage, ["b", "a", "c"], "Selecting a device off a stage of several adds it")
-        model.setStage(["c"])
-        XCTAssertEqual(model.stage, ["c"], "Clicking a row shows that device alone")
-        XCTAssertEqual(model.selection, "c")
+        model.showDevice("b")
+        XCTAssertEqual(model.stage, ["b"])
+
+        let group = model.createGroup(deviceIDs: ["a", "b"])
+        XCTAssertEqual(model.shownGroupID, group, "A new group shows at once")
+        XCTAssertEqual(model.stage, ["a", "b"])
+        XCTAssertEqual(model.selection, "b", "The device in control stays in control")
+        XCTAssertEqual(model.groups.map(\.name), ["同屏 1"])
+
+        model.showDevice("b")
+        XCTAssertNil(model.shownGroupID)
+        XCTAssertEqual(model.stage, ["b"], "Clicking a device shows it alone even if the group had it")
+        XCTAssertEqual(model.groups.first?.deviceIDs, ["a", "b"], "Leaving a group does not change it")
+
+        model.showDevice("c")
+        model.showGroup(group)
+        XCTAssertEqual(model.selection, "a", "Without the device in control, a ready one takes over")
     }
 
-    func testRemovingTheDeviceInControlMovesControlToTheLastLeft() throws {
+    func testASelectionFromElsewhereNeverChangesTheGroup() throws {
         let model = try model(["a", "b", "c"])
-        model.setStage(["a", "b", "c"])
-        XCTAssertEqual(model.stage, ["a", "b", "c"])
-        XCTAssertEqual(model.selection, "a", "Control stays when several are added at once")
-        model.removeFromStage("a")
+        let group = model.createGroup(deviceIDs: ["a", "b"])
+        model.selection = "b"
+        XCTAssertEqual(model.shownGroupID, group, "An MCP client selecting a device of the group moves control to it")
+        model.selection = "c"
+        XCTAssertNil(model.shownGroupID, "One outside it shows by itself")
+        XCTAssertEqual(model.stage, ["c"])
+        XCTAssertEqual(model.groups.first?.deviceIDs, ["a", "b"])
+    }
+
+    func testGroupsAndTheirArrangementSurviveARelaunch() throws {
+        let first = try model(["a", "b", "c"])
+        let group = first.createGroup(name: "回归测试", deviceIDs: ["b", "a"])
+        let placement = StagePlacement(center: CGPoint(x: 120, y: -40), scale: 0.5)
+        first.setPlacements(["a": placement, "gone": placement], forGroup: group)
+
+        let second = try model(["a", "b", "c"])
+        XCTAssertEqual(second.groups, first.groups)
+        XCTAssertEqual(second.groups.first?.name, "回归测试")
+        XCTAssertEqual(second.groups.first?.deviceIDs, ["b", "a"])
+        XCTAssertEqual(second.groups.first?.placements, ["a": placement], "Only the group's own devices keep a place")
+        XCTAssertNil(second.shownGroupID, "A launch starts on a device")
+
+        second.deleteGroup(group)
+        XCTAssertEqual(try model(["a"]).groups, [])
+    }
+
+    func testChangingAShownGroupKeepsADeviceOfItInControl() throws {
+        let model = try model(["a", "b", "c"])
+        let group = model.createGroup(deviceIDs: ["a", "b"])
+        model.addDevices(["b", "c"], toGroup: group)
+        XCTAssertEqual(model.stage, ["a", "b", "c"], "A device is in a group once")
+        XCTAssertEqual(model.selection, "a", "Adding a device leaves control where it was")
+        model.removeDevice("a", fromGroup: group)
         XCTAssertEqual(model.stage, ["b", "c"])
-        XCTAssertEqual(model.selection, "c")
-        model.addToStage("a")
-        XCTAssertEqual(model.stage, ["b", "c", "a"])
-        XCTAssertEqual(model.selection, "a")
-        model.setStage([])
+        XCTAssertEqual(model.selection, "b")
+        model.updateGroup(group, name: "两台", deviceIDs: ["a", "c"])
+        XCTAssertEqual(model.stage, ["c", "a"], "Devices already in the group keep their order")
+        XCTAssertEqual(model.shownGroup?.name, "两台")
+
+        model.removeDevice("a", fromGroup: group)
+        model.removeDevice("c", fromGroup: group)
         XCTAssertEqual(model.stage, [])
         XCTAssertNil(model.selection)
+        model.apply(try ["a", "b"].map { try device($0) })
+        XCTAssertEqual(model.shownGroupID, group, "Discovery does not turn an empty group into a device")
+        model.deleteGroup(group)
+        XCTAssertEqual(model.stage, ["a"], "Deleting the shown group shows a device again")
     }
 
-    func testCycleControlWrapsAroundStagedDevices() throws {
+    func testDeletingAGroupKeepsItsDevices() throws {
+        let model = try model(["a", "b"])
+        let group = model.createGroup(deviceIDs: ["a", "b"])
+        model.selection = "b"
+        model.deleteGroup(group)
+        XCTAssertEqual(model.devices.map(\.id), ["a", "b"])
+        XCTAssertEqual(model.stage, ["b"], "The device in control stays")
+    }
+
+    func testANewGroupTakesTheFirstFreeName() throws {
+        let model = try model(["a", "b"])
+        let first = model.createGroup(deviceIDs: ["a", "b"])
+        model.createGroup(deviceIDs: ["a", "b"])
+        model.deleteGroup(first)
+        model.createGroup(deviceIDs: ["a", "b"])
+        XCTAssertEqual(model.groups.map(\.name), ["同屏 2", "同屏 1"])
+    }
+
+    func testCycleControlWrapsAroundTheGroupsListedDevices() throws {
         let model = try model(["a", "b", "c"])
-        model.setStage(["a", "b", "c"])
+        model.createGroup(deviceIDs: ["a", "unplugged", "b", "c"])
+        XCTAssertEqual(model.stagedDevices.map(\.id), ["a", "b", "c"])
         model.cycleControl(by: 1)
         XCTAssertEqual(model.selection, "b")
         model.cycleControl(by: 1)
@@ -59,19 +133,60 @@ final class DeviceStageTests: XCTestCase {
         XCTAssertEqual(model.selection, "a")
         model.cycleControl(by: -1)
         XCTAssertEqual(model.selection, "c")
-        XCTAssertEqual(model.stage, ["a", "b", "c"])
+        XCTAssertEqual(model.stage, ["a", "unplugged", "b", "c"])
     }
 
-    func testRemovedSimulatorLeavesTheStageAndItsSnapshotKeepsItsPlace() throws {
+    func testARemovedSimulatorLeavesEveryGroupAndItsSnapshotKeepsItsPlace() throws {
         let model = try model(["a", "b", "c"])
-        model.setStage(["a", "b", "c"])
+        let other = model.createGroup(deviceIDs: ["b", "c"])
+        let shown = model.createGroup(deviceIDs: ["a", "b", "c"])
+        let placement = StagePlacement(center: .zero, scale: 0.5)
+        model.setPlacements(["b": placement], forGroup: shown)
         model.selection = "b"
         model.didRemoveSimulator("b", replacement: "snapshot-b")
         XCTAssertEqual(model.stage, ["a", "snapshot-b", "c"])
+        XCTAssertEqual(model.shownGroup?.placements, ["snapshot-b": placement])
+        XCTAssertEqual(model.groups.first { $0.id == other }?.deviceIDs, ["snapshot-b", "c"])
         XCTAssertEqual(model.selection, "snapshot-b")
         model.didRemoveSimulator("snapshot-b")
         XCTAssertEqual(model.stage, ["a", "c"])
-        XCTAssertEqual(model.selection, "c")
+        XCTAssertEqual(model.groups.first { $0.id == other }?.deviceIDs, ["c"])
+        XCTAssertEqual(model.selection, "a")
+    }
+
+    func testClickingShowsOneRowAndCommandClickingDevicesPicksThem() {
+        let group = SidebarItem.group(UUID()), other = SidebarItem.group(UUID())
+        let a = SidebarItem.device("a"), b = SidebarItem.device("b")
+        XCTAssertEqual(SidebarChoice([b], replacing: [a]), .show(b))
+        XCTAssertEqual(SidebarChoice([group], replacing: [a]), .show(group))
+        XCTAssertEqual(SidebarChoice([a, b], replacing: [a]), .pick(["a", "b"]))
+        XCTAssertEqual(SidebarChoice([b], replacing: [a, b]), .show(b))
+        XCTAssertEqual(SidebarChoice([a, group], replacing: [group]), .show(a), "A group is not picked with a device")
+        XCTAssertEqual(SidebarChoice([a, b, group], replacing: [a, b]), .show(group))
+        XCTAssertEqual(SidebarChoice([group, other], replacing: [group]), .show(other))
+        XCTAssertEqual(SidebarChoice([], replacing: [a]), .nothing)
+    }
+
+    func testEachGroupKeepsItsOwnArrangement() throws {
+        let model = try model(["a", "b"])
+        let canvases = StageCanvases()
+        let size = CGSize(width: 1300, height: 760)
+        let tiles = ["a", "b"].map { StageCanvasTile(id: $0, frame: phone) }
+        let first = model.createGroup(deviceIDs: ["a", "b"])
+        let canvas = canvases.canvas(for: model.shownGroup, in: model)
+        canvas.didShow(tiles, chrome: chrome, in: size)
+        canvas.scale("b", by: 1.25)
+        XCTAssertEqual(model.shownGroup?.placements, canvas.placements, "Ending a change saves it with the group")
+        XCTAssertTrue(canvases.canvas(for: model.shownGroup, in: model) === canvas)
+
+        model.createGroup(deviceIDs: ["a", "b"])
+        XCTAssertFalse(canvases.canvas(for: model.shownGroup, in: model).isArrangedByUser)
+        model.showGroup(first)
+        XCTAssertTrue(canvases.canvas(for: model.shownGroup, in: model) === canvas)
+
+        model.removeDevice("b", fromGroup: first)
+        XCTAssertEqual(canvases.canvas(for: model.shownGroup, in: model).placements.keys.sorted(), ["a"],
+                       "A device taken out of the group loses its place")
     }
 
     func testLeavingTheStageEndsOnlyThatDevicesPreview() throws {
@@ -169,8 +284,8 @@ final class DeviceStageTests: XCTestCase {
         let crowded = canvas.layout(three, chrome: chrome, in: CGSize(width: 900, height: 800))["new"]!
         XCTAssertEqual(crowded.center, .zero, "Without room beside the others it starts at the stage's center")
 
-        canvas.keep(only: ["new"])
-        XCTAssertFalse(canvas.isArrangedByUser, "Once the placed devices leave, the stage tidies itself again")
+        canvas.hold(canvas.layout([two[1]], chrome: chrome, in: size))
+        XCTAssertNotNil(canvas.placements["d0"], "A device discovery lost for now keeps its place")
     }
 
     func testResizingAnEdgeScalesTheDeviceAndKeepsTheOppositeEdge() {

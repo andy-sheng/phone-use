@@ -6,6 +6,10 @@ import SwiftUI
 /// last geometry, should it come back.
 @MainActor
 final class StageScreens: ObservableObject {
+    /// Each device's frame in its own points, as its preview last reported.
+    @Published private(set) var frameSizes: [String: CGSize] = [:]
+    /// The staged devices whose preview is open or opening.
+    @Published private(set) var requested: Set<String> = []
     private var models: [String: ScreenModel] = [:]
     /// Stands in while nothing is selected.
     private let idle: ScreenModel
@@ -28,6 +32,14 @@ final class StageScreens: ObservableObject {
         models[deviceID]
     }
 
+    func setFrameSize(_ size: CGSize, for id: String) {
+        if frameSizes[id] != size { frameSizes[id] = size }
+    }
+
+    func setRequested(_ isRequested: Bool, for id: String) {
+        if requested.contains(id) != isRequested { requested.formSymmetricDifference([id]) }
+    }
+
     /// Ends the previews of devices no longer on the stage, so selecting one again waits for an
     /// explicit connection, as selection alone never opens a session.
     func endPreviews(except staged: Set<String>) {
@@ -38,14 +50,13 @@ final class StageScreens: ObservableObject {
 }
 
 /// Keeps one staged device's preview running and its lock state current, however the stage
-/// shows it, and reports the size of its frame. The device in control reads its lock state
-/// more often, for the unlock control.
+/// shows it, and reports the size of its frame and whether its preview is open. The device in
+/// control reads its lock state more often, for the unlock control.
 struct StageScreenRunner: View {
     let device: DeviceSummary
     @ObservedObject var screen: ScreenModel
     let isActive: Bool
-    /// The device frame's size in the device's own points, as it changes.
-    let reportFrame: (CGSize) -> Void
+    let screens: StageScreens
 
     /// The screen restarts only when the device changes, switches link or becomes (un)ready, not
     /// on every status update.
@@ -69,7 +80,11 @@ struct StageScreenRunner: View {
                 }
             }
             .onChange(of: screen.naturalFrameSize(for: device, live: screen.liveStream(for: device) != nil),
-                      initial: true) { _, size in reportFrame(size) }
+                      initial: true) { _, size in screens.setFrameSize(size, for: device.id) }
+            .onChange(of: screen.requestedDeviceID == device.id && screen.connectionError == nil, initial: true) { _, isRequested in
+                screens.setRequested(isRequested, for: device.id)
+            }
+            .onDisappear { screens.setRequested(false, for: device.id) }
             .accessibilityHidden(true)
     }
 }
@@ -122,7 +137,7 @@ struct StageCanvasTile: Equatable, Identifiable {
 
 /// Where a device's card sits on the free stage: its center, measured from the stage's center,
 /// and the scale of its device frame in view points per device point.
-struct StagePlacement: Equatable {
+struct StagePlacement: Codable, Equatable {
     var center: CGPoint
     var scale: CGFloat
 
@@ -260,22 +275,33 @@ enum StageArrangement {
 
 /// The free stage's arrangement. Devices stay tidy until the user moves or scales one; from
 /// then on each stays where the user put it, and a device that joins goes beside them.
-/// Tidying returns to the arrangement for however many devices there are.
+/// Tidying returns to the arrangement for however many devices there are. The group the stage
+/// shows keeps the arrangement, saved as each change ends.
 @MainActor
 final class StageCanvas: ObservableObject {
     /// Where the user put each device; empty while the stage keeps itself tidy.
-    @Published private(set) var placements: [String: StagePlacement] = [:]
-    /// Each device's frame in its own points, as its preview last reported.
-    @Published private(set) var frameSizes: [String: CGSize] = [:]
+    @Published private(set) var placements: [String: StagePlacement]
+    /// The arrangement last loaded or saved.
+    private(set) var saved: [String: StagePlacement]
+    private let save: ([String: StagePlacement]) -> Void
     /// Back to front.
     @Published private(set) var order: [String] = []
     /// The devices and stage last shown, for commands from the toolbar.
     private var shown: (tiles: [StageCanvasTile], size: CGSize, chrome: CGSize)?
 
+    init(placements: [String: StagePlacement] = [:], save: @escaping ([String: StagePlacement]) -> Void = { _ in }) {
+        self.placements = placements
+        saved = placements
+        self.save = save
+    }
+
     var isArrangedByUser: Bool { !placements.isEmpty }
 
-    func setFrameSize(_ size: CGSize, for id: String) {
-        if frameSizes[id] != size { frameSizes[id] = size }
+    /// Saves the arrangement once a drag or another change to it has ended.
+    func commit() {
+        guard placements != saved else { return }
+        saved = placements
+        save(placements)
     }
 
     /// Where every device shows on a stage of `size`.
@@ -320,20 +346,14 @@ final class StageCanvas: ObservableObject {
         shown = (tiles, size, chrome)
     }
 
-    /// Keeps every device where it shows now, so a change to one leaves the others in place.
+    /// Keeps every device where it shows now, so a change to one leaves the others in place. A
+    /// device discovery has lost for now keeps its own.
     func hold(_ layout: [String: StagePlacement]) {
-        placements = layout
+        placements.merge(layout) { $1 }
     }
 
     func place(_ id: String, at placement: StagePlacement) {
         placements[id] = placement
-    }
-
-    /// Forgets devices that left the stage. Once none the user placed remain, the stage tidies itself again.
-    func keep(only ids: [String]) {
-        let kept = Set(ids)
-        placements = placements.filter { kept.contains($0.key) }
-        order.removeAll { !kept.contains($0) }
     }
 
     func bringToFront(_ id: String) {
@@ -349,6 +369,7 @@ final class StageCanvas: ObservableObject {
     /// Returns to the tidy arrangement for however many devices there are.
     func tidy() {
         placements = [:]
+        commit()
     }
 
     /// Scales one device about its center, as the toolbar's zoom buttons do.
@@ -377,6 +398,27 @@ final class StageCanvas: ObservableObject {
         let card = placement.cardSize(frame: tile.frame, chrome: shown.chrome)
         place(id, at: StageArrangement.keepingVisible(placement, card: card, in: shown.size))
         bringToFront(id)
+        commit()
+    }
+}
+
+/// The free stage's arrangement for each group, so switching between groups leaves them as they were.
+@MainActor
+final class StageCanvases: ObservableObject {
+    private var canvases: [DeviceGroup.ID: StageCanvas] = [:]
+    /// Stands in while a single device shows.
+    private let idle = StageCanvas()
+
+    /// The group's canvas. One whose group changed elsewhere, such as by losing a device, starts
+    /// again from what the group has.
+    func canvas(for group: DeviceGroup?, in model: DeviceListModel) -> StageCanvas {
+        guard let group else { return idle }
+        if let canvas = canvases[group.id], canvas.saved == group.placements { return canvas }
+        let canvas = StageCanvas(placements: group.placements) { [weak model, id = group.id] in
+            model?.setPlacements($0, forGroup: id)
+        }
+        canvases[group.id] = canvas
+        return canvas
     }
 }
 
@@ -418,10 +460,11 @@ struct StageCanvasView<Card: View>: View {
             .onChange(of: StageCanvasSnapshot(tiles: tiles, size: size), initial: true) { _, snapshot in
                 canvas.didShow(snapshot.tiles, chrome: chrome, in: snapshot.size)
             }
-            .onChange(of: tiles.map(\.id)) { _, ids in
-                canvas.keep(only: ids)
+            .onChange(of: tiles.map(\.id)) {
                 // A device that joins the user's arrangement keeps the place it first showed in.
-                if canvas.isArrangedByUser { canvas.hold(canvas.layout(tiles, chrome: chrome, in: size)) }
+                guard canvas.isArrangedByUser else { return }
+                canvas.hold(canvas.layout(tiles, chrome: chrome, in: size))
+                canvas.commit()
             }
         }
         .onChange(of: selection, initial: true) { _, id in
@@ -445,7 +488,10 @@ struct StageCanvasView<Card: View>: View {
                 canvas.place(tile.id, at: StageArrangement.resized(start, frame: tile.frame, chrome: chrome,
                                                                    edge: edge, by: translation))
             },
-            end: { dragStart = nil })
+            end: {
+                dragStart = nil
+                canvas.commit()
+            })
     }
 
     /// The card's placement when the drag began. Starting a drag keeps every device where it
@@ -626,7 +672,7 @@ struct StageTile: View {
                 }
                 HStack(spacing: 4) {
                     TileButton(title: "单独显示", systemImage: "arrow.up.left.and.arrow.down.right", action: actions.enlarge)
-                    TileButton(title: "从画面移除", systemImage: "xmark", action: actions.remove)
+                    TileButton(title: "从同屏移除", systemImage: "xmark", action: actions.remove)
                 }
                 .opacity(isHovered ? 1 : 0)
             }

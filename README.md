@@ -16,7 +16,7 @@
 ## 功能
 
 - **设备**：[USB 与无线配对](Documentation/UserGuide.md#iphone--ipad-无线连接)、[经 Tailscale 远程连接](Documentation/UserGuide.md#远程连接tailscale)、[创建、休眠与恢复模拟器](Documentation/UserGuide.md#ios-模拟器)
-- **预览与操作**：[键盘输入、旋转、切换屏幕尺寸](Documentation/UserGuide.md#预览与操作)、录屏、[浏览器中预览和控制](Documentation/UserGuide.md#本地-web-视频预览)（H.264 / WebCodecs，目标 60 fps）
+- **预览与操作**：[键盘输入、旋转、切换屏幕尺寸](Documentation/UserGuide.md#预览与操作)、[多台设备同屏](Documentation/UserGuide.md#同屏多台设备一起显示)、录屏、[浏览器中预览和控制](Documentation/UserGuide.md#本地-web-视频预览)（H.264 / WebCodecs，目标 60 fps）
 - **AI 代理**：[读取 UI 树、截图、点按、输入、录屏](Documentation/MCP.md#工具)、[调试 iPhone 和 Android 上的网页](Documentation/MCP.md#调试-iphone-上的网页)、[iOS 无障碍检查](Documentation/MCP.md#ios-真机无障碍测试)
 - **开发调试**：[模拟定位与 GPX 回放](Documentation/UserGuide.md#模拟位置地图选点与-gpx)、[真机抓包与整机弱网](Documentation/UserGuide.md#iphone-和-ipad-网络)、[模拟器网络限速](Documentation/UserGuide.md#模拟器网络请求与限速)、[性能面板](Documentation/UserGuide.md#设备性能)、[崩溃报告与设备日志](Documentation/UserGuide.md#崩溃报告与设备日志)、[安装应用](Documentation/UserGuide.md#安装应用)、[在 Finder 中浏览应用沙箱](Documentation/UserGuide.md#应用沙箱文件)、模拟器 9:41 状态栏 / 深链 / 推送
 - **远程操控**：[在 iPhone 和 iPad 上查看并操作 Mac 连接的设备](Documentation/UserGuide.md#iphone-与-ipad-远程控制)，支持多设备同屏、画中画和录屏

@@ -15,13 +15,17 @@ public final class DeviceListModel: ObservableObject {
             if selection != oldValue {
                 selectionGeneration = UUID()
                 previewRequest = nil
-                keepSelectionOnStage()
+                leaveGroupWithoutSelection()
             }
         }
     }
-    /// The devices the window shows, in order; one entry is the usual single-device window. The
-    /// selection is always among them.
-    @Published public private(set) var stage: [DeviceSummary.ID] = []
+    /// The user's saved combinations of devices, in sidebar order.
+    @Published private(set) var groups: [DeviceGroup] {
+        didSet { if groups != oldValue { groupStore.save(groups) } }
+    }
+    /// The group the window shows; nil while it shows the selected device by itself.
+    @Published private(set) var shownGroupID: DeviceGroup.ID?
+    private let groupStore: DeviceGroupStore
     /// Agents or tasks driving each device, keyed by device ID. The app decides who occupies what.
     @Published public private(set) var occupants: [DeviceSummary.ID: DeviceOccupant] = [:]
     /// Ends an occupant's claim at the user's request; nil hides the release action.
@@ -71,8 +75,11 @@ public final class DeviceListModel: ObservableObject {
         })
     }
 
-    init(connectSession: @escaping @MainActor (DeviceSummary) async throws -> Void) {
+    init(groupStore: DeviceGroupStore = DeviceGroupStore(),
+         connectSession: @escaping @MainActor (DeviceSummary) async throws -> Void) {
         self.connectSession = connectSession
+        self.groupStore = groupStore
+        groups = groupStore.load()
         snapshotObserver = NotificationCenter.default.addObserver(
             forName: SimulatorSnapshots.didChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -138,49 +145,97 @@ public final class DeviceListModel: ObservableObject {
         devices.first { $0.id == selection }
     }
 
-    // MARK: Stage
+    // MARK: Groups and stage
+
+    var shownGroup: DeviceGroup? {
+        guard let shownGroupID else { return nil }
+        return groups.first { $0.id == shownGroupID }
+    }
+
+    /// The devices the window shows, in order: the shown group's, or the selected one.
+    var stage: [DeviceSummary.ID] {
+        shownGroup?.deviceIDs ?? selection.map { [$0] } ?? []
+    }
 
     /// The listed devices on the stage, in stage order. Devices discovery has lost keep their
     /// place and show again when they return.
-    var stagedDevices: [DeviceSummary] {
-        stage.compactMap { id in devices.first { $0.id == id } }
+    var stagedDevices: [DeviceSummary] { listedDevices(stage) }
+
+    func listedDevices(_ ids: [DeviceSummary.ID]) -> [DeviceSummary] {
+        ids.compactMap { id in devices.first { $0.id == id } }
     }
 
-    /// A selection made elsewhere, such as by an MCP client, shows that device alone, or joins
-    /// the others when several are on the stage.
-    private func keepSelectionOnStage() {
-        guard let selection else {
-            if stage.count <= 1 { stage = [] }
-            return
+    /// A selection made elsewhere, such as by an MCP client, moves control within the shown
+    /// group, or shows a device outside it by itself. It never changes the group.
+    private func leaveGroupWithoutSelection() {
+        guard let selection, let shownGroup, !shownGroup.deviceIDs.contains(selection) else { return }
+        shownGroupID = nil
+    }
+
+    /// Shows one device by itself, also when the shown group has it.
+    func showDevice(_ id: DeviceSummary.ID) {
+        if shownGroupID != nil { shownGroupID = nil }
+        if selection != id { selection = id }
+    }
+
+    /// Shows a group's devices together. The device in control stays in control if the group has it.
+    func showGroup(_ id: DeviceGroup.ID) {
+        guard let group = groups.first(where: { $0.id == id }) else { return }
+        if shownGroupID != id { shownGroupID = id }
+        keepControl(in: group)
+    }
+
+    private func keepControl(in group: DeviceGroup) {
+        if let selection, group.deviceIDs.contains(selection) { return }
+        let listed = listedDevices(group.deviceIDs)
+        selection = (listed.first(where: \.isReady) ?? listed.first)?.id ?? group.deviceIDs.first
+    }
+
+    /// Makes a group and shows it. Without a name it is called "同屏 N".
+    @discardableResult
+    func createGroup(name: String? = nil, deviceIDs: [DeviceSummary.ID]) -> DeviceGroup.ID {
+        let group = DeviceGroup(name: name ?? DeviceGroup.defaultName(among: groups), deviceIDs: deviceIDs)
+        groups.append(group)
+        showGroup(group.id)
+        return group.id
+    }
+
+    func updateGroup(_ id: DeviceGroup.ID, name: String, deviceIDs: [DeviceSummary.ID]) {
+        changeGroup(id) { group in
+            group.name = name
+            // Devices already there keep their order.
+            group.deviceIDs = group.deviceIDs.filter(deviceIDs.contains)
+                + deviceIDs.filter { !group.deviceIDs.contains($0) }
         }
-        guard !stage.contains(selection) else { return }
-        stage = stage.count > 1 ? stage + [selection] : [selection]
     }
 
-    /// Follows the sidebar's selection: clicking a row shows that device alone, ⌘-clicking adds
-    /// or removes one. A device added by itself takes control; otherwise control stays where it
-    /// was, or moves to the last device left.
-    func setStage(_ ids: Set<DeviceSummary.ID>) {
-        let kept = stage.filter(ids.contains)
-        let listed = devices.map(\.id).filter { ids.contains($0) && !kept.contains($0) }
-        let added = listed + ids.filter { !kept.contains($0) && !listed.contains($0) }.sorted()
-        let next = kept + added
-        let control: DeviceSummary.ID?
-        if added.count == 1 { control = added[0] }
-        else if let selection, next.contains(selection) { control = selection }
-        else { control = added.first ?? next.last }
-        if stage != next { stage = next }
-        if selection != control { selection = control }
+    func addDevices(_ ids: [DeviceSummary.ID], toGroup id: DeviceGroup.ID) {
+        changeGroup(id) { group in group.deviceIDs += ids.filter { !group.deviceIDs.contains($0) } }
     }
 
-    func addToStage(_ id: DeviceSummary.ID) {
-        guard !stage.contains(id) else { return }
-        setStage(Set(stage + [id]))
+    func removeDevice(_ deviceID: DeviceSummary.ID, fromGroup id: DeviceGroup.ID) {
+        changeGroup(id) { $0.deviceIDs.removeAll { $0 == deviceID } }
     }
 
-    func removeFromStage(_ id: DeviceSummary.ID) {
-        guard stage.contains(id) else { return }
-        setStage(Set(stage.filter { $0 != id }))
+    func setPlacements(_ placements: [DeviceSummary.ID: StagePlacement], forGroup id: DeviceGroup.ID) {
+        changeGroup(id) { $0.placements = placements }
+    }
+
+    /// Deletes only the group. While it shows, the device in control stays, by itself.
+    func deleteGroup(_ id: DeviceGroup.ID) {
+        if shownGroupID == id { shownGroupID = nil }
+        groups.removeAll { $0.id == id }
+        selectDefaultDevice()
+    }
+
+    private func changeGroup(_ id: DeviceGroup.ID, _ change: (inout DeviceGroup) -> Void) {
+        guard let index = groups.firstIndex(where: { $0.id == id }) else { return }
+        var group = groups[index]
+        change(&group)
+        group.placements = group.placements.filter { group.deviceIDs.contains($0.key) }
+        guard group != groups[index] else { return }
+        groups[index] = group
+        if shownGroupID == id { keepControl(in: group) }
     }
 
     /// Moves control to the next or previous device on the stage.
@@ -191,12 +246,34 @@ public final class DeviceListModel: ObservableObject {
         selection = staged[((index + offset) % staged.count + staged.count) % staged.count]
     }
 
-    /// A simulator that hibernated or resumed under a new identifier keeps its place.
-    func replaceOnStage(_ id: DeviceSummary.ID, with replacement: DeviceSummary.ID) {
-        if let index = stage.firstIndex(of: id) {
-            if stage.contains(replacement) { stage.remove(at: index) } else { stage[index] = replacement }
+    /// A simulator that hibernated or resumed under a new identifier keeps its place in every
+    /// group and, if it was selected, on the stage.
+    func replaceDevice(_ id: DeviceSummary.ID, with replacement: DeviceSummary.ID) {
+        guard id != replacement else { return }
+        groups = groups.map { group in
+            guard let index = group.deviceIDs.firstIndex(of: id) else { return group }
+            var group = group
+            if group.deviceIDs.contains(replacement) {
+                group.deviceIDs.remove(at: index)
+            } else {
+                group.deviceIDs[index] = replacement
+                group.placements[replacement] = group.placements[id]
+            }
+            group.placements[id] = nil
+            return group
         }
         if selection == id { selection = replacement }
+    }
+
+    /// Follows simulators resumed or hibernated again outside this window, such as by an MCP client.
+    private func followSnapshots(from previous: [SimulatorSnapshot], to current: [SimulatorSnapshot]) {
+        for snapshot in current {
+            if let resumed = snapshot.resumedDevice {
+                replaceDevice(snapshot.deviceID, with: resumed)
+            } else if let hibernated = previous.first(where: { $0.id == snapshot.id })?.resumedDevice {
+                replaceDevice(hibernated, with: snapshot.deviceID)
+            }
+        }
     }
 
     var availableDevices: [DeviceSummary] { devices.filter(\.isAvailable) }
@@ -223,27 +300,32 @@ public final class DeviceListModel: ObservableObject {
     func apply(_ update: [DeviceSummary]) {
         discovered = update.filter { !$0.isHibernated }
         let snapshots = SimulatorSnapshots.list()
-        if snapshots != self.snapshots { self.snapshots = snapshots }
+        if snapshots != self.snapshots {
+            followSnapshots(from: self.snapshots, to: snapshots)
+            self.snapshots = snapshots
+        }
         // Progress lives outside the device list, so the stage view needs a nudge on every change.
         objectWillChange.send()
         devices = SimulatorSnapshots.merging(discovered, snapshots: snapshots)
             .sorted { ($0.isAvailable ? 0 : 1, $0.name) < ($1.isAvailable ? 0 : 1, $1.name) }
-        // Keep an existing target through discovery gaps. MCP must not silently operate on a
-        // different device after the selected one disappears.
-        if selection == nil {
-            selection = devices.first(where: \.isReady)?.id ?? devices.first(where: \.isAttached)?.id
-                ?? devices.first(where: { !$0.isHibernated })?.id
-        }
+        selectDefaultDevice()
+    }
+
+    /// Keeps an existing target through discovery gaps: MCP must not silently operate on a
+    /// different device after the selected one disappears. An empty group shows without one.
+    private func selectDefaultDevice() {
+        guard selection == nil, shownGroup == nil else { return }
+        selection = devices.first(where: \.isReady)?.id ?? devices.first(where: \.isAttached)?.id
+            ?? devices.first(where: { !$0.isHibernated })?.id
     }
 
     /// A hibernated simulator's snapshot takes its place as `replacement`.
     func didRemoveSimulator(_ id: String, replacement: String? = nil) {
         if let replacement {
-            replaceOnStage(id, with: replacement)
+            replaceDevice(id, with: replacement)
         } else {
-            let wasSelected = selection == id
-            stage.removeAll { $0 == id }
-            if wasSelected { selection = stage.last }
+            for group in groups { removeDevice(id, fromGroup: group.id) }
+            if selection == id { selection = nil }
         }
         apply(discovered.filter { $0.id != id })
     }

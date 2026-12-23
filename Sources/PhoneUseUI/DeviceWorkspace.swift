@@ -59,7 +59,9 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
     /// One screen per device on the stage; the selected device's drives the toolbar, controls
     /// and side panel.
     @StateObject private var screens = StageScreens()
-    private let content: (ScreenModel, StageScreens) -> DeviceWorkspaceContent<Panel, CompactPanel>
+    /// Where each group's devices sit on the stage.
+    @StateObject private var canvases = StageCanvases()
+    private let content: (ScreenModel, StageScreens, StageCanvas) -> DeviceWorkspaceContent<Panel, CompactPanel>
 
     /// - Parameters:
     ///   - title: the window title while no device is selected.
@@ -89,8 +91,8 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
                      browseSandbox: ((DeviceSummary) -> Void)?,
                      panel: @escaping (WorkspaceTab, ScreenModel) -> Panel,
                      optionalCompactPanel compactPanel: ((ScreenModel) -> CompactPanel)?) {
-        content = { screen, screens in
-            DeviceWorkspaceContent(screen: screen, screens: screens, title: title, tabs: tabs,
+        content = { screen, screens, canvas in
+            DeviceWorkspaceContent(screen: screen, screens: screens, canvas: canvas, title: title, tabs: tabs,
                                    selectedTab: selectedTab, showsPanel: showsPanel,
                                    showPanelWindow: showPanelWindow, allowsInput: allowsInput,
                                    badgedTabs: badgedTabs, devicesWithPasscode: devicesWithPasscode,
@@ -100,7 +102,7 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
     }
 
     public var body: some View {
-        content(screens.model(for: model.selection), screens)
+        content(screens.model(for: model.selection), screens, canvases.canvas(for: model.shownGroup, in: model))
     }
 }
 
@@ -109,10 +111,16 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
     /// The device in control: the toolbar, controls and side panel act on it.
     @ObservedObject private var screen: ScreenModel
     private let screens: StageScreens
-    /// Shows the device in control by itself while several are on the stage.
+    /// Shows the device in control by itself while a group is on the stage.
     @State private var showsAlone = false
-    /// Where each of several devices sits on the stage.
-    @StateObject private var canvas = StageCanvas()
+    /// Where each of the shown group's devices sits on the stage.
+    @ObservedObject private var canvas: StageCanvas
+    /// Several devices ⌘-clicked in the sidebar, to be made into a group.
+    @State private var picked: Set<DeviceSummary.ID> = []
+    /// Briefly true once a click beside the rows cleared the list's selection, to restore it.
+    @State private var lostHighlight = false
+    @State private var groupEditor: DeviceGroupEditorRequest?
+    @State private var deletingGroup: DeviceGroup?
     @State private var search = ""
     @AppStorage("sidebar.platformFilter") private var platformFilter: PlatformFilter = .all
     @AppStorage("sidebar.showsUnavailable") private var showsUnavailable = true
@@ -152,7 +160,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
     private let panel: (WorkspaceTab, ScreenModel) -> Panel
     private let compactPanel: ((ScreenModel) -> CompactPanel)?
 
-    fileprivate init(screen: ScreenModel, screens: StageScreens, title: String, tabs: [WorkspaceTab],
+    fileprivate init(screen: ScreenModel, screens: StageScreens, canvas: StageCanvas, title: String, tabs: [WorkspaceTab],
                      selectedTab: Binding<String>, showsPanel: Binding<Bool>,
                      showPanelWindow: @escaping () -> Void, allowsInput: Bool, badgedTabs: Set<String>,
                      devicesWithPasscode: Set<String>, configurePasscode: ((DeviceSummary) -> Void)?,
@@ -162,6 +170,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                      compactPanel: ((ScreenModel) -> CompactPanel)?) {
         _screen = ObservedObject(wrappedValue: screen)
         self.screens = screens
+        _canvas = ObservedObject(wrappedValue: canvas)
         self.showPanelWindow = showPanelWindow
         self.title = title
         self.tabs = tabs
@@ -201,12 +210,23 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
         return "\(device.id)|\(device.connection)|\(device.state)|\(device.paired == true)"
     }
 
-    /// The system, how the device is connected and, while the screen streams, its frame rate.
+    /// The group's name while its devices show together, otherwise the device's.
+    private var windowTitle: String {
+        if showsGroup, let group = model.shownGroup { return group.name }
+        return model.selectedDevice?.name ?? title
+    }
+
+    /// Which device of a group is in control, or the system, how the device is connected and,
+    /// while the screen streams, its frame rate.
     private var windowSubtitle: String {
+        if showsGroup, let group = model.shownGroup {
+            return ["\(group.deviceIDs.count) 台设备", model.selectedDevice.map { "正在控制 \($0.name)" }]
+                .compactMap { $0 }.joined(separator: " · ")
+        }
         guard let device = model.selectedDevice else { return "" }
         let frameRate = liveStream == nil ? nil : screen.framesPerSecond.map { String(format: "%.0f fps", $0) }
-        let staged = stagedDevices.count > 1 ? "画面中 \(stagedDevices.count) 台" : nil
-        return [device.osDescription, device.connectionDescription, frameRate, staged].compactMap { $0 }.joined(separator: " · ")
+        return [device.osDescription, device.connectionDescription, frameRate, model.shownGroup?.name]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 
     private var isFiltering: Bool { platformFilter != .all || !showsUnavailable || !showsHibernated }
@@ -238,22 +258,26 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
     private enum StageMode {
         /// The device in control by itself.
         case single
-        /// Several devices placed freely in the full window.
+        /// A group's devices placed freely in the full window.
         case canvas
-        /// Several devices side by side in the compact window.
+        /// A group's devices side by side in the compact window.
         case row
     }
 
+    /// Whether the group's devices show together, rather than one device by itself.
+    private var showsGroup: Bool { model.shownGroup != nil && !showsAlone }
+    private var showsRow: Bool { showsGroup && !stagedDevices.isEmpty }
+
     private var stageMode: StageMode {
-        guard stagedDevices.count > 1, !showsAlone else { return .single }
-        return isCompact ? .row : .canvas
+        if isCompact { return showsRow ? .row : .single }
+        return showsGroup ? .canvas : .single
     }
 
     /// Each staged device with its frame in its own points, so all show at one scale.
     private var stageTiles: [StageCanvasTile] {
         stagedDevices.map { device in
             let tileScreen = screens.model(for: device.id)
-            let frame = canvas.frameSizes[device.id]
+            let frame = screens.frameSizes[device.id]
                 ?? tileScreen.naturalFrameSize(for: device, live: tileScreen.liveStream(for: device) != nil)
             return StageCanvasTile(id: device.id, frame: frame)
         }
@@ -264,9 +288,8 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
 
     /// What the compact window fits around: the device in control, or the row of devices.
     private var compactFit: CompactFit {
-        let row = stagedDevices.count > 1 && !showsAlone
-        return CompactFit(isRow: row,
-                          frameAspectRatio: row ? StageRow<EmptyView>.aspectRatio(of: rowTiles.map(\.frame)) : frameAspectRatio)
+        CompactFit(isRow: showsRow,
+                   frameAspectRatio: showsRow ? StageRow<EmptyView>.aspectRatio(of: rowTiles.map(\.frame)) : frameAspectRatio)
     }
 
     private struct CompactFit: Equatable {
@@ -301,8 +324,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
         .background {
             ForEach(stagedDevices) { device in
                 StageScreenRunner(device: device, screen: screens.model(for: device.id),
-                                  isActive: device.id == model.selection,
-                                  reportFrame: { canvas.setFrameSize($0, for: device.id) })
+                                  isActive: device.id == model.selection, screens: screens)
             }
         }
         .task {
@@ -327,6 +349,11 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             // Adding a device shows it without connecting; its screen opens when asked, as with one device.
             screens.endPreviews(except: Set(staged))
             showsAlone = false
+            picked = []
+        }
+        .onChange(of: model.shownGroupID) {
+            showsAlone = false
+            picked = []
         }
         .onChange(of: model.previewRequest, initial: true) { _, _ in
             if let device = model.consumePreviewRequest() {
@@ -340,6 +367,15 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                 search = ""
                 model.selection = id
             }
+        }
+        .sheet(item: $groupEditor) { DeviceGroupEditor($0) }
+        .confirmationDialog("要删除同屏“\(deletingGroup?.name ?? "")”吗？",
+                            isPresented: Binding(get: { deletingGroup != nil }, set: { if !$0 { deletingGroup = nil } }),
+                            presenting: deletingGroup) { group in
+            Button("删除同屏", role: .destructive) { model.deleteGroup(group.id) }
+            Button("取消", role: .cancel) {}
+        } message: { _ in
+            Text("只删除这个同屏和它的布局，其中的设备不受影响。")
         }
         .sheet(item: $installation) { AppInstallationSheet(request: $0) }
         .sheet(item: $managementPrompt) { request in
@@ -357,13 +393,99 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
 
     // MARK: Sidebar
 
-    /// The sidebar's selection is the stage: clicking shows one device, ⌘-clicking adds or removes one.
-    private var stageSelection: Binding<Set<DeviceSummary.ID>> {
-        Binding(get: { Set(model.stage) }, set: { model.setStage($0) })
+    /// A click shows one device or one group. ⌘- or ⇧-clicking devices only picks them, to make a group.
+    private var sidebarSelection: Binding<Set<SidebarItem>> {
+        Binding(get: {
+            if lostHighlight { return [] }
+            if picked.count > 1 { return Set(picked.map(SidebarItem.device)) }
+            if let group = model.shownGroupID { return [.group(group)] }
+            return Set(model.selection.map { [.device($0)] } ?? [])
+        }, set: { items in
+            switch SidebarChoice(items, replacing: sidebarSelection.wrappedValue) {
+            case .show(let item):
+                picked = []
+                switch item {
+                case .device(let id): model.showDevice(id)
+                case .group(let id): model.showGroup(id)
+                }
+            case .pick(let devices): picked = devices
+            case .nothing:
+                // The window still shows the same, so its row is highlighted again.
+                picked = []
+                lostHighlight = true
+            }
+        })
+    }
+
+    /// The picked devices in the order the sidebar lists them.
+    private var pickedInOrder: [DeviceSummary.ID] { model.devices.map(\.id).filter(picked.contains) }
+
+    private var matchingGroups: [DeviceGroup] {
+        let needle = search.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !needle.isEmpty else { return model.groups }
+        return model.groups.filter { group in
+            group.name.lowercased().contains(needle)
+                || model.listedDevices(group.deviceIDs).contains { $0.name.lowercased().contains(needle) }
+        }
+    }
+
+    @ViewBuilder
+    private var groupSection: some View {
+        let groups = matchingGroups
+        if !groups.isEmpty || search.isEmpty {
+            Section {
+                ForEach(groups) { group in
+                    DeviceGroupRow(group: group, devices: model.listedDevices(group.deviceIDs))
+                        .contextMenu {
+                            Button("编辑同屏…", systemImage: "pencil") { groupEditor = DeviceGroupEditorRequest(group: group) }
+                            Divider()
+                            Button("删除同屏…", systemImage: "trash", role: .destructive) { deletingGroup = group }
+                        }
+                }
+                if groups.isEmpty {
+                    Button { groupEditor = DeviceGroupEditorRequest() } label: {
+                        Label("新建同屏…", systemImage: "plus")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("把几台设备的屏幕放在一个画面里")
+                }
+            } header: {
+                HStack {
+                    Text("同屏")
+                    Spacer()
+                    if !groups.isEmpty {
+                        Button { groupEditor = DeviceGroupEditorRequest() } label: {
+                            Label("新建同屏", systemImage: "plus").labelStyle(.iconOnly)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("新建同屏")
+                        // In line with the rows' trailing text.
+                        .padding(.trailing, 12)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Offers to make a group of the devices picked with ⌘-click.
+    private var pickedBar: some View {
+        HStack {
+            Text("已选 \(picked.count) 台设备")
+                .font(.callout.weight(.semibold))
+            Spacer(minLength: 8)
+            Button("新建同屏") { model.createGroup(deviceIDs: pickedInOrder) }
+                .help("把所选设备放在一个画面里")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
     }
 
     private var sidebar: some View {
-        List(selection: stageSelection) {
+        List(selection: sidebarSelection) {
+            groupSection
             let available = matching(model.availableDevices)
             let unavailable = showsUnavailable ? matching(model.unavailableDevices) : []
             Section("Available") {
@@ -388,21 +510,11 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                 }
             }
         }
+        .onChange(of: lostHighlight) { lostHighlight = false }
         .searchable(text: $search, placement: .sidebar, prompt: "Search")
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
-                if stagedDevices.count > 1 {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("画面中 \(stagedDevices.count) 台设备")
-                            .font(.callout.weight(.semibold))
-                        Text("点按只看一台，⌘-点按添加或移除")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                }
+                if picked.count > 1 { pickedBar }
                 if let sidebarFooter { sidebarFooter }
             }
         }
@@ -410,6 +522,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             ToolbarItemGroup {
                 Menu {
                     Button("配对附近设备…") { showingPairing = true }
+                    Button("新建同屏…") { groupEditor = DeviceGroupEditorRequest(deviceIDs: pickedInOrder) }
                     Section("模拟器") {
                         ForEach(SimulatorCreationSheet.Family.allCases) { family in
                             Button(family.rawValue + "…", systemImage: family.icon) { newSimulatorFamily = family }
@@ -417,10 +530,10 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                         }
                     }
                 } label: {
-                    Label("添加设备", systemImage: "plus")
+                    Label("添加", systemImage: "plus")
                 }
                 .menuIndicator(.hidden)
-                .help("配对附近设备或创建模拟器")
+                .help("配对附近设备、新建同屏或创建模拟器")
                 Menu {
                     Picker("平台", selection: $platformFilter) {
                         Text("全部设备").tag(PlatformFilter.all)
@@ -452,29 +565,11 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             failed: previewRequested && rowScreen?.connectionError != nil
         ) : nil
         let occupant = model.occupants[device.id]
-        let staged = model.stage.contains(device.id)
-        let several = model.stage.count > 1
-        var stageButton: DeviceRow.StageButton?
-        if staged, several {
-            stageButton = .remove { model.removeFromStage(device.id) }
-        } else if !staged, !model.stage.isEmpty {
-            stageButton = .add { model.addToStage(device.id) }
-        }
         return DeviceRow(device: device, hasPasscode: devicesWithPasscode.contains(device.id), androidStatus: androidStatus,
-                         snapshot: model.snapshot(for: device), occupant: occupant,
-                         isInControl: several && model.selection == device.id, stageButton: stageButton)
+                         snapshot: model.snapshot(for: device), occupant: occupant)
             .contextMenu {
-                if staged {
-                    if several {
-                        Button("控制此设备", systemImage: "cursorarrow.click") { model.selection = device.id }
-                            .disabled(model.selection == device.id)
-                        Button("从画面移除", systemImage: "rectangle.badge.minus") { model.removeFromStage(device.id) }
-                        Divider()
-                    }
-                } else if !model.stage.isEmpty {
-                    Button("加入画面", systemImage: "rectangle.badge.plus") { model.addToStage(device.id) }
-                    Divider()
-                }
+                groupMenu(device)
+                Divider()
                 if occupant != nil, let release = model.releaseOccupant {
                     Button("清除使用提示", systemImage: "person.crop.circle.badge.xmark") { release(device.id) }
                     Divider()
@@ -496,11 +591,29 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             }
     }
 
+    /// Puts the device, or every picked device when it is one of them, in a group.
+    private func groupMenu(_ device: DeviceSummary) -> some View {
+        let isPicked = picked.count > 1 && picked.contains(device.id)
+        let ids = isPicked ? pickedInOrder : [device.id]
+        return Menu(isPicked ? "将所选 \(ids.count) 台添加到同屏" : "添加到同屏", systemImage: "ipad.and.iphone") {
+            ForEach(model.groups) { group in
+                Button(group.name) { model.addDevices(ids, toGroup: group.id) }
+                    .disabled(ids.allSatisfy(group.deviceIDs.contains))
+            }
+            if !model.groups.isEmpty { Divider() }
+            if isPicked {
+                Button("新建同屏") { model.createGroup(deviceIDs: ids) }
+            } else {
+                Button("新建同屏…") { groupEditor = DeviceGroupEditorRequest(deviceIDs: ids) }
+            }
+        }
+    }
+
     // MARK: Detail
 
     private var compactDetail: some View {
         let occupant = model.selectedDevice.flatMap { model.occupants[$0.id] }
-        return CompactDeviceWorkspace(title: model.selectedDevice?.name ?? title, subtitle: windowSubtitle,
+        return CompactDeviceWorkspace(title: windowTitle, subtitle: windowSubtitle,
                                       occupant: occupant, sidePanelPlacement: compactWindow.sidePanel) {
             compactToggle
             pinToggle
@@ -583,7 +696,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             }
         }
         .animation(.smooth(duration: 0.25), value: liveStream != nil)
-        .navigationTitle(model.selectedDevice?.name ?? title)
+        .navigationTitle(windowTitle)
         .navigationSubtitle(windowSubtitle)
         .toolbar { detailToolbar }
     }
@@ -597,8 +710,24 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
         }
     }
 
-    /// Several devices placed freely: tidy at one scale until the user drags or scales one.
+    /// A group's devices placed freely: tidy at one scale until the user drags or scales one.
+    @ViewBuilder
     private var canvasStage: some View {
+        if stagedDevices.isEmpty { emptyGroup } else { groupCanvas }
+    }
+
+    private var emptyGroup: some View {
+        ContentUnavailableView {
+            Label(model.stage.isEmpty ? "同屏中还没有设备" : "未找到同屏中的设备", systemImage: "ipad.and.iphone")
+        } description: {
+            Text(model.stage.isEmpty ? "选择几台设备，把它们的屏幕放在一个画面里。" : "连接设备后会自动显示。")
+        } actions: {
+            Button("编辑同屏…") { groupEditor = DeviceGroupEditorRequest(group: model.shownGroup) }
+                .glassButton()
+        }
+    }
+
+    private var groupCanvas: some View {
         StageCanvasView(canvas: canvas, tiles: stageTiles, selection: model.selection,
                         activate: { model.selection = $0 }) { id, drag in
             if let device = stagedDevices.first(where: { $0.id == id }) {
@@ -609,6 +738,8 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
         .padding(.top, 16)
         .padding(.bottom, 4)
         .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: model.stage)
+        // Another group is another stage; its devices do not slide over from this one's places.
+        .id(model.shownGroupID)
     }
 
     /// Several devices side by side in the compact window.
@@ -629,7 +760,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                          actions: StageTileActions(
                             activate: { model.selection = device.id },
                             enlarge: { showAlone(device) },
-                            remove: { model.removeFromStage(device.id) },
+                            remove: { if let group = model.shownGroupID { model.removeDevice(device.id, fromGroup: group) } },
                             connect: { requestPreview(device) },
                             cancel: { tileScreen.cancelConnection() }),
                          drag: drag)
@@ -716,8 +847,8 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
 
     @ToolbarContentBuilder
     private var detailToolbar: some ToolbarContent {
-        if !isCompact && stagedDevices.count > 1 {
-            ToolbarItem(placement: .primaryAction) {
+        if !isCompact && model.shownGroup != nil {
+            ToolbarItemGroup(placement: .primaryAction) {
                 if showsAlone {
                     Button {
                         withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { showsAlone = false }
@@ -728,6 +859,17 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                     .help("返回同时显示的 \(stagedDevices.count) 台设备 (Esc)")
                     .keyboardShortcut(.escape, modifiers: [])
                 } else {
+                    if !unconnectedDevices.isEmpty {
+                        Button { unconnectedDevices.forEach(requestPreview) } label: {
+                            Label("全部连接", systemImage: "play.fill")
+                                .labelStyle(.titleAndIcon)
+                        }
+                        .help("连接同屏中所有就绪的设备并加载画面")
+                    }
+                    Button { groupEditor = DeviceGroupEditorRequest(group: model.shownGroup) } label: {
+                        Label("编辑同屏", systemImage: "pencil")
+                    }
+                    .help("更改同屏的名称和设备")
                     Button(action: tidyStage) {
                         Label("整理布局", systemImage: "rectangle.3.group")
                             .labelStyle(.titleAndIcon)
@@ -942,6 +1084,11 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
         .disabled(isManagingSelection)
     }
 
+    /// The group's devices that could show their screen but wait to be connected.
+    private var unconnectedDevices: [DeviceSummary] {
+        stagedDevices.filter { $0.isReady && !screens.requested.contains($0.id) }
+    }
+
     private func requestPreview(_ device: DeviceSummary) {
         guard managingDevice?.device.id != device.id else { return }
         screens.model(for: device.id).requestConnection(to: device)
@@ -1047,8 +1194,8 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                     let wasStaged = model.stage.contains(device.id)
                     let result = try await SimulatorSnapshots.resume(device)
                     model.refreshSnapshots()
+                    model.replaceDevice(device.id, with: result.device)
                     if wasStaged || model.selection == nil {
-                        model.replaceOnStage(device.id, with: result.device)
                         if let resumed = await model.select(result.device) { requestPreview(resumed) }
                     }
                 case .deleteSnapshot:
@@ -1430,49 +1577,14 @@ private struct ControlBarButton: View {
 }
 
 private struct DeviceRow: View {
-    /// Shown while the pointer is over the row, for people who don't know ⌘-click.
-    enum StageButton {
-        case add(() -> Void)
-        case remove(() -> Void)
-    }
-
     let device: DeviceSummary
     let hasPasscode: Bool
     let androidStatus: AndroidSidebarStatus?
     var snapshot: SimulatorSnapshot?
     var occupant: DeviceOccupant?
-    /// The device in control among several on the stage.
-    var isInControl = false
-    var stageButton: StageButton?
-    @State private var isHovered = false
-    @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
-        content
-            .overlay(alignment: .topTrailing) {
-                if isHovered, let stageButton { stageControl(stageButton) }
-            }
-            .onHover { isHovered = $0 }
-            .tag(device.id)
-    }
-
-    private func stageControl(_ button: StageButton) -> some View {
-        let (title, image, action): (String, String, () -> Void) = switch button {
-        case .add(let action): ("添加到画面（⌘-点按）", "plus.circle.fill", action)
-        case .remove(let action): ("从画面移除（⌘-点按）", "minus.circle.fill", action)
-        }
-        return Button(action: action) {
-            Image(systemName: image)
-                .font(.system(size: 15))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(prominence == .increased ? Color.white : Color.primary)
-                .padding(2)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .help(title)
-        .accessibilityLabel(title)
-        .padding(.top, 3)
+        content.tag(SidebarItem.device(device.id))
     }
 
     private var content: some View {
@@ -1506,22 +1618,11 @@ private struct DeviceRow: View {
                             .help("已保存解锁密码")
                             .accessibilityLabel("已保存解锁密码")
                     }
-                    if isInControl {
-                        Text("控制中")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(prominence == .increased ? Color.white : Color.accentColor)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background((prominence == .increased ? Color.white : Color.accentColor).opacity(0.2), in: Capsule())
-                            .fixedSize()
-                    }
                     Spacer(minLength: 4)
                     Text(device.productVersion ?? "")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .fixedSize()
-                        // The stage button takes its place while the pointer is over the row.
-                        .opacity(isHovered && stageButton != nil ? 0 : 1)
                 }
                 Text(subtitle)
                     .font(.caption)
