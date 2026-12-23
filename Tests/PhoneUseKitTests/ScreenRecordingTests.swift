@@ -295,6 +295,33 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertEqual(SimulatorInput.button(.lock), .source(1))
     }
 
+    func testScreenshotHoldsSideButtonAndVolumeUpTogether() async throws {
+        let buttons = try HardwareButton.screenshot.iOSButtons(hasHomeButton: false)
+        XCTAssertEqual(buttons, [.lock, .volumeUp])
+        XCTAssertEqual(try HardwareButton.lock.iOSButtons(hasHomeButton: true), [.lock])
+        XCTAssertThrowsError(try HardwareButton.screenshot.iOSButtons(hasHomeButton: true))
+        // A longer hold brings up the power off and Emergency SOS sliders.
+        XCTAssertEqual(HardwareButton.screenshot.defaultHold, .milliseconds(100))
+        XCTAssertEqual(SimulatorInput.defaultHold(.screenshot), .milliseconds(100))
+
+        var events: [String] = []
+        try await HardwareButton.hold(buttons, for: .milliseconds(1)) { events.append("\($0.rawValue) \($1 ? "down" : "up")") }
+        XCTAssertEqual(events, ["lock down", "volume_up down", "volume_up up", "lock up"])
+    }
+
+    func testFailedPressReleasesEveryButtonThatMayBeDown() async {
+        struct Broken: Error {}
+        var events: [String] = []
+        do {
+            try await HardwareButton.hold([.lock, .volumeUp], for: .milliseconds(1)) { button, down in
+                events.append("\(button.rawValue) \(down ? "down" : "up")")
+                if button == .volumeUp, down { throw Broken() }
+            }
+            XCTFail("The failure was swallowed")
+        } catch { XCTAssertTrue(error is Broken) }
+        XCTAssertEqual(events, ["lock down", "volume_up down", "volume_up up", "lock up"])
+    }
+
     func testEdgeTouchesNameTheirStartingEdge() {
         // Checked on an iOS 26.5 iPhone: bottom goes Home, top opens Notification Center and
         // left navigates back; raw touchscreen reports starting on those edges do nothing.

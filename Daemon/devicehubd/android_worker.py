@@ -32,8 +32,10 @@ from devicehubd.protocol import RpcError
 
 logger = logging.getLogger("devicehubd.android")
 # "wake" is KEYCODE_WAKEUP: it turns a sleeping display on and, unlike Home or the power button,
-# does nothing when the display is on already. Home does not wake Android.
-KEYS = {"home": 3, "back": 4, "volume_up": 24, "volume_down": 25, "lock": 26, "app_switch": 187, "wake": 224}
+# does nothing when the display is on already. Home does not wake Android. "screenshot" is
+# KEYCODE_SYSRQ, the system screenshot key: unlike screencap it saves the picture on the device.
+KEYS = {"home": 3, "back": 4, "volume_up": 24, "volume_down": 25, "lock": 26, "screenshot": 120, "app_switch": 187,
+        "wake": 224}
 # USB HID usage -> Android KeyEvent.KEYCODE_* on the US keyboard.
 KEYBOARD_CODES = {
     **{usage: 29 + usage - 4 for usage in range(4, 30)},   # A–Z

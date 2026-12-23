@@ -422,7 +422,8 @@ class DeviceTests(unittest.TestCase):
         self.assertEqual(self.driver.calls, [])
 
     def test_buttons_launch_and_command_injection_rejected(self):
-        for button, key in [("home", 3), ("back", 4), ("app_switch", 187), ("lock", 26), ("wake", 224)]:
+        for button, key in [("home", 3), ("back", 4), ("app_switch", 187), ("lock", 26), ("wake", 224),
+                            ("screenshot", 120)]:
             self.device.command({"action": "press", "button": button})
             self.assertEqual(self.driver.calls[-2:], [("key_down", key), ("key_up", key)])
         self.device.command({"action": "launch", "bundleID": "com.example.app/.MainActivity"})

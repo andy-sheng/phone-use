@@ -324,9 +324,11 @@ final class AndroidDeviceTests: XCTestCase {
         let connection = try makeConnection(backend)
         try await connection.press(.back, duration: nil)
         try await connection.press(.home, duration: .milliseconds(500))
+        try await connection.press(.screenshot, duration: nil)
         let calls = await backend.calls
         XCTAssertEqual(calls[0].params, ["button": "back"])
         XCTAssertEqual(calls[1].params, ["button": "home", "durationMs": "500"])
+        XCTAssertEqual(calls[2].params, ["button": "screenshot"])
     }
 
     func testRotationStopsInputButStillAllowsRelease() async throws {

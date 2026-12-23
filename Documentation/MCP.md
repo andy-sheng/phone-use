@@ -392,9 +392,12 @@ iOS 真机由守护进程经已有设备连接调用 CoreDevice 剪贴板服务�
 手势根据实际屏幕尺寸计算。iOS 方向沿原生竖屏坐标轴；边缘手势的具体系统行为取决于 OS 和页面。
 暂不支持 pinch、双指旋转或多指手势。
 
-按钮名为 `home`、`lock`、`side-button`、`siri`、`volume-up`、`volume-down`、`back`、`recents`。
+按钮名为 `home`、`lock`、`side-button`、`siri`、`volume-up`、`volume-down`、`back`、`recents`、`screenshot`。
 `side-button` 映射到锁屏按钮，`recents` 映射到 Android 应用切换。
 `back/recents` 仅 Android 支持，`siri` 仅 iOS 支持；不支持的组合会在发送输入前拒绝。
+`screenshot` 触发设备自己的系统截屏：图片存入设备相册，应用会收到截屏通知（例如弹出截屏分享面板）。
+iPhone 和 iPad 同时按侧边键（顶部按钮）与音量加，Android 发送系统截屏键。只想查看画面时用 `screenshot` 工具，它不会触发这些行为。
+该按钮不接受 `duration`；带 Home 键的 iPhone、iPad 不支持，会在按键前拒绝。
 暂不提供 sim-use 的 Apple Pay 双击按钮。
 
 ## 调试 iPhone 上的网页

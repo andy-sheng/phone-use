@@ -34,7 +34,7 @@ enum SimulatorInput {
         switch button {
         case .home: .source(0)
         case .lock: .source(1)
-        case .back, .appSwitch: nil
+        case .back, .appSwitch, .screenshot: nil
         case .volumeUp, .volumeDown, .siri:
             button.usage.map { .usage(page: UInt32($0.page), code: UInt32($0.code)) }
         }
@@ -60,6 +60,7 @@ actor SimulatorDeviceConnection: DeviceConnection {
                                                    dropsPendingOnClose: true)
     nonisolated let display: SimulatorDisplay
     nonisolated let canRotate: Bool
+    private let hasHomeButton: Bool
     private let bridge: CoreSimulatorBridge
     private let identifier: String
     private var hid: AnyObject?
@@ -87,12 +88,13 @@ actor SimulatorDeviceConnection: DeviceConnection {
                                pointScale: bridge.pointScale(of: simulator))
         let connection = SimulatorDeviceConnection(bridge: bridge, identifier: device.deviceIdentifier,
                                                    hid: hid, modernInput: modernInput, display: display,
-                                                   canRotate: parsedOrientation != nil)
+                                                   canRotate: parsedOrientation != nil, hasHomeButton: bridge.hasHomeButton(simulator))
         return (connection, info)
     }
 
-    private init(bridge: CoreSimulatorBridge, identifier: String, hid: AnyObject?, modernInput: SimulatorHIDChannel?, display: SimulatorDisplay, canRotate: Bool) {
+    private init(bridge: CoreSimulatorBridge, identifier: String, hid: AnyObject?, modernInput: SimulatorHIDChannel?, display: SimulatorDisplay, canRotate: Bool, hasHomeButton: Bool) {
         self.bridge = bridge
+        self.hasHomeButton = hasHomeButton
         self.identifier = identifier
         self.hid = hid
         self.modernInput = modernInput
@@ -285,26 +287,23 @@ actor SimulatorDeviceConnection: DeviceConnection {
     // MARK: Buttons
 
     func press(_ button: HardwareButton, duration: Duration?) async throws {
+        let buttons = try button.iOSButtons(hasHomeButton: hasHomeButton)
+        let hold = duration ?? SimulatorInput.defaultHold(button)
+        guard buttons.allSatisfy({ SimulatorInput.button($0) != nil }) else {
+            throw DeviceHubError.capabilityUnavailable(L("\(button.rawValue) on iOS"))
+        }
         if let modernInput {
-            guard let usage = button.usage else { throw DeviceHubError.capabilityUnavailable("\(button.rawValue) on iOS") }
-            try await modernInput.button(page: usage.page, code: usage.code, down: true)
-            do { try await Task.sleep(for: duration ?? SimulatorInput.defaultHold(button)) }
-            catch { try? await modernInput.button(page: usage.page, code: usage.code, down: false); throw error }
-            try await modernInput.button(page: usage.page, code: usage.code, down: false)
+            try await HardwareButton.hold(buttons, for: hold) { button, down in
+                guard let usage = button.usage else { return }
+                try await modernInput.button(page: usage.page, code: usage.code, down: down)
+            }
             try await modernInput.drain()
             return
         }
-        guard let route = SimulatorInput.button(button) else {
-            throw DeviceHubError.capabilityUnavailable("\(button.rawValue) on iOS")
+        try await HardwareButton.hold(buttons, for: hold) { button, down in
+            guard let route = SimulatorInput.button(button) else { return }
+            try await sendButton(route, direction: down ? SimulatorInput.down : SimulatorInput.up)
         }
-        try await sendButton(route, direction: SimulatorInput.down)
-        do {
-            try await Task.sleep(for: duration ?? SimulatorInput.defaultHold(button))
-        } catch {
-            try? await sendButton(route, direction: SimulatorInput.up)
-            throw error
-        }
-        try await sendButton(route, direction: SimulatorInput.up)
     }
 
     private func sendButton(_ route: SimulatorInput.Button, direction: UInt32) async throws {

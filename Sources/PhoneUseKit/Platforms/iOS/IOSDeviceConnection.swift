@@ -12,6 +12,7 @@ final class IOSDeviceConnection: DeviceConnection, Sendable {
     private let channels: ServiceChannels
     private let displayState: OSAllocatedUnfairLock<PhysicalDisplay>
     private let touchServices: [String: UInt64]
+    private let hasHomeButton: Bool
 
     var currentDisplay: DisplayInfo { displayState.withLock { $0.display } }
     var activeDisplayID: Int { displayState.withLock { $0.displayID } }
@@ -119,8 +120,10 @@ final class IOSDeviceConnection: DeviceConnection, Sendable {
             : L("The current screen does not support that orientation, so nothing changed"))
     }
 
-    init(channels: ServiceChannels, display: PhysicalDisplay, touchServices: [String: UInt64] = [:]) {
+    init(channels: ServiceChannels, display: PhysicalDisplay, touchServices: [String: UInt64] = [:],
+         hasHomeButton: Bool = false) {
         self.channels = channels
+        self.hasHomeButton = hasHomeButton
         self.displayState = OSAllocatedUnfairLock(initialState: display)
         self.touchServices = touchServices
     }
@@ -136,7 +139,8 @@ final class IOSDeviceConnection: DeviceConnection, Sendable {
                timeout: .seconds(5), retriesTimeout: false) {
             touchServices = HIDReports.touchscreenServiceIDs(from: servicesReply)
         }
-        return (IOSDeviceConnection(channels: channels, display: active, touchServices: touchServices), active.display)
+        return (IOSDeviceConnection(channels: channels, display: active, touchServices: touchServices,
+                                    hasHomeButton: device.hasHomeButton), active.display)
     }
 
     func sendTouch(_ phase: TouchPhase, x: Double, y: Double) async throws {
@@ -202,16 +206,15 @@ final class IOSDeviceConnection: DeviceConnection, Sendable {
     // MARK: Buttons
 
     func press(_ button: HardwareButton, duration: Duration?) async throws {
-        guard let usage = button.usage else {
-            throw DeviceHubError.capabilityUnavailable("\(button.rawValue) on iOS")
+        let buttons = try button.iOSButtons(hasHomeButton: hasHomeButton)
+        guard buttons.allSatisfy({ $0.usage != nil }) else {
+            throw DeviceHubError.capabilityUnavailable(L("\(button.rawValue) on iOS"))
         }
-        try await channels.send(DeviceService.indigoHID, HIDReports.buttonMessage(page: usage.page, code: usage.code, down: true))
-        do { try await Task.sleep(for: duration ?? button.defaultHold) }
-        catch {
-            try? await channels.send(DeviceService.indigoHID, HIDReports.buttonMessage(page: usage.page, code: usage.code, down: false))
-            throw error
+        try await HardwareButton.hold(buttons, for: duration ?? button.defaultHold) { button, down in
+            guard let usage = button.usage else { return }
+            try await channels.send(DeviceService.indigoHID,
+                                    HIDReports.buttonMessage(page: usage.page, code: usage.code, down: down))
         }
-        try await channels.send(DeviceService.indigoHID, HIDReports.buttonMessage(page: usage.page, code: usage.code, down: false))
         // The device dispatches HID asynchronously; keep the channel alive through the release.
         try await Task.sleep(for: .milliseconds(100))
     }

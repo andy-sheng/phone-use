@@ -66,6 +66,13 @@ Physical iOS lock uses a 100 ms Consumer/Power press (page `0x0C`, usage `0x30`)
 verified on iPhone 16 / iOS 26.5. The old 500 ms hold invoked Siri instead of locking.
 Presses release their key even when the hold is cancelled.
 
+The `screenshot` button takes the device's own screenshot, unlike the screenshot command, which
+reads the screen from the Mac and which apps cannot notice. iOS holds Lock and Volume Up together
+for 100 ms, verified on iPhone 16 / iOS 26.5 and on iOS 18.3 and 27.0 simulators; Android sends
+`KEYCODE_SYSRQ`, verified on an Android 17 emulator. Models with a Home button use Lock and Home.
+An iPhone SE simulator (iOS 18.3) handled those as two separate presses and locked the screen in
+every order and timing tried, so the button is refused there before any input.
+
 Physical iOS touches are raw universal HID touchscreen reports, except a touch that starts
 within 1.5% of a screen edge (in native portrait coordinates). That whole gesture goes to the
 Indigo digitizer (`com.apple.coredevice.feature.remote.hid.digitizer`, `IndigoDigitizerEvent`)

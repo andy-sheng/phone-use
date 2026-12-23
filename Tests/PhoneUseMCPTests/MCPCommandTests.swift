@@ -537,6 +537,10 @@ final class MCPCommandTests: XCTestCase {
         XCTAssertEqual(session.calls.first, "tap 0.5,0.5")
         _ = try await result("button", ["button": "recents"], session: session)
         XCTAssertEqual(session.calls.last, "button app_switch")
+        _ = try await result("button", ["button": "screenshot"], session: session)
+        XCTAssertEqual(session.calls.last, "button screenshot")
+        XCTAssertThrowsError(try MCPCommand(name: "button", arguments: ["button": "screenshot", "duration": 2]),
+                             "holding the screenshot buttons brings up the power off slider")
         let bad = try await result("button", ["button": "siri"], session: session)
         XCTAssertEqual(bad["isError"] as? Bool, true)
         let ui = try await result("describe_ui", [:], session: session)

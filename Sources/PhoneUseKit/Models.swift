@@ -111,6 +111,17 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
     public var osDescription: String? { productVersion.map { "\(isAndroid ? "Android" : isPad ? "iPadOS" : "iOS") \($0)" } }
     public var isAndroid: Bool { platform == .android }
     public var isPad: Bool { !isAndroid && productType?.hasPrefix("iPad") == true }
+
+    /// Physical iPhones and iPads with a Home button that can run iOS 17 or later. A simulator reports
+    /// a model name as its product type, so its connection asks CoreSimulator instead.
+    var hasHomeButton: Bool { !isAndroid && productType.map(Self.homeButtonProducts.contains) == true }
+    private static let homeButtonProducts: Set<String> = [
+        "iPhone12,8", "iPhone14,6",                                         // iPhone SE (2nd, 3rd generation)
+        "iPad7,1", "iPad7,2", "iPad7,3", "iPad7,4",                         // iPad Pro 12.9 (2nd), 10.5
+        "iPad7,5", "iPad7,6", "iPad7,11", "iPad7,12",                       // iPad (6th, 7th)
+        "iPad11,1", "iPad11,2", "iPad11,3", "iPad11,4",                     // iPad mini (5th), Air (3rd)
+        "iPad11,6", "iPad11,7", "iPad12,1", "iPad12,2",                     // iPad (8th, 9th)
+    ]
     /// A book-style foldable iPhone, such as iPhone Duo (physical or simulator).
     public var isFoldablePhone: Bool {
         !isAndroid && modelName?.localizedCaseInsensitiveContains("Duo") == true
@@ -254,6 +265,9 @@ public enum HardwareButton: String, CaseIterable, Sendable {
     case siri
     case back
     case appSwitch = "app_switch"
+    /// The device's own screenshot, taken as if by hand: the picture goes to its photo library and
+    /// the foreground app is told. Reading the screen from the Mac does neither.
+    case screenshot
 
     var usage: (page: UInt64, code: UInt64)? {
         switch self {
@@ -262,16 +276,49 @@ public enum HardwareButton: String, CaseIterable, Sendable {
         case .volumeUp: (0x0C, 0xE9)
         case .volumeDown: (0x0C, 0xEA)
         case .siri: (0x0C, 0xCF)
-        case .back, .appSwitch: nil
+        case .back, .appSwitch, .screenshot: nil
         }
     }
 
-    /// iOS interprets a 500 ms Power hold as Siri. Lock uses a short press instead.
+    /// iOS interprets a 500 ms Power hold as Siri. Lock uses a short press instead, and so does the
+    /// screenshot, whose buttons bring up the power off and Emergency SOS sliders when held.
     var defaultHold: Duration {
         switch self {
-        case .lock: .milliseconds(100)
+        case .lock, .screenshot: .milliseconds(100)
         case .siri: .seconds(1)
         default: .milliseconds(60)
+        }
+    }
+
+    /// The physical buttons iOS needs held together for this one. Models with a Home button take a
+    /// screenshot with Lock and Home instead, but SpringBoard does not combine those two when they are
+    /// sent from the Mac: it locks the screen. Refuse rather than do that.
+    func iOSButtons(hasHomeButton: Bool) throws -> [HardwareButton] {
+        guard self == .screenshot else { return [self] }
+        guard !hasHomeButton else {
+            throw DeviceHubError.capabilityUnavailable(L("Screenshot button on devices with a Home button"))
+        }
+        return [.lock, .volumeUp]
+    }
+
+    /// Presses the buttons in order, holds them together and lets go in reverse. A failure or
+    /// cancellation still releases every button that may be down.
+    static func hold(_ buttons: [HardwareButton], for duration: Duration,
+                     send: (HardwareButton, _ down: Bool) async throws -> Void) async throws {
+        var held: [HardwareButton] = []
+        do {
+            for button in buttons {
+                held.append(button)
+                try await send(button, true)
+            }
+            try await Task.sleep(for: duration)
+            while let button = held.last {
+                try await send(button, false)
+                held.removeLast()
+            }
+        } catch {
+            for button in held.reversed() { try? await send(button, false) }
+            throw error
         }
     }
 }

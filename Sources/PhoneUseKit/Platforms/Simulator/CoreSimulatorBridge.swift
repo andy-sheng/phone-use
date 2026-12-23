@@ -136,6 +136,15 @@ final class CoreSimulatorBridge: @unchecked Sendable {
         return scale.isFinite && scale > 0 ? scale : 1
     }
 
+    /// The device type's `HomeButtonType` capability is 2 on models without a Home button.
+    func hasHomeButton(_ device: AnyObject) -> Bool {
+        guard let type = device.value(forKey: "deviceType") as? NSObject,
+              type.responds(to: NSSelectorFromString("capabilities")),
+              let capabilities = type.value(forKey: "capabilities") as? [String: Any] else { return false }
+        let values = capabilities["capabilities"] as? [String: Any] ?? capabilities
+        return (values["HomeButtonType"] as? NSNumber).map { $0.intValue != 2 } ?? false
+    }
+
     func modernInput(for device: AnyObject) async throws -> SimulatorHIDChannel? {
         let version = (NSClassFromString("SimDevice").map { Bundle(for: $0) })?.infoDictionary?["CFBundleVersion"] as? String
         Diagnostics.record("simulator.input_transport", ["core_simulator": version ?? "unknown", "transport": SimulatorInput.requiresModernHID(version: version) ? "dtuhid" : "indigo"])
