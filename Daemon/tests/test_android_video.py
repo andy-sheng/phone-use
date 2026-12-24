@@ -498,6 +498,13 @@ class RoutingTests(unittest.IsolatedAsyncioTestCase):
 
 
 class WorkerShutdownTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        # The worker runs inside the test process here, so its real forced exit would end the whole
+        # suite, with status 0, if other tests were still running when the deadline passed.
+        patcher = patch.object(android_worker, "exit_after")
+        self.exit_after = patcher.start()
+        self.addCleanup(patcher.stop)
+
     async def test_rpc_eof_cancels_pending_video_start_and_cleans_manager(self):
         loop = asyncio.get_running_loop()
         reader = None
@@ -531,6 +538,7 @@ class WorkerShutdownTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(canceled.is_set())
         manager.close.assert_awaited()
         device.close.assert_called_once()
+        self.exit_after.assert_called_once_with(android_worker.WORKER_EXIT_DEADLINE)
 
     async def test_worker_routes_audio_to_its_own_manager(self):
         loop = asyncio.get_running_loop()

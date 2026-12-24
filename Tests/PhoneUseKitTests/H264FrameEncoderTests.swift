@@ -106,6 +106,9 @@ final class H264FrameEncoderTests: XCTestCase {
         let avgMs = (seconds / 30.0) * 1000.0
         print(String(format: "[Bench] H264FrameEncoder 1290x2796->%dx%d: 30 frames in %.3fs (%.2f ms/frame, %.1f fps, %d B total)",
                      key.width, key.height, seconds, avgMs, 30.0 / max(seconds, 0.0001), totalBytes))
-        XCTAssertLessThan(avgMs, 16.0, "Hardware encoder should keep pace with 60 fps")
+        // GitHub's virtual Macs have measured anything from 12 to 22 ms for the same code, so there the
+        // limit only catches an encoder that is far too slow.
+        let onCI = ProcessInfo.processInfo.environment["CI"] == "true"
+        XCTAssertLessThan(avgMs, onCI ? 1000.0 / 30 : 16.0, "Hardware encoder should keep pace with \(onCI ? 30 : 60) fps")
     }
 }
