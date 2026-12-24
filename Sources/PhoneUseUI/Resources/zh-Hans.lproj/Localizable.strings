@@ -199,7 +199,6 @@
 "Hibernated %@ · Snapshot %@" = "休眠于 %@ · 快照 %@";
 "Hibernated on" = "休眠时间";
 "Hibernated Simulators" = "休眠";
-"Hide %@" = "隐藏%@";
 "Hide Side Panel" = "隐藏侧边面板";
 "Hide side panel (⌥⌘0)" = "隐藏侧边面板 (⌥⌘0)";
 "Hides after %lld min idle" = "空闲 %lld 分钟后隐藏";
@@ -378,7 +377,6 @@
 "Sets the display size as width × height with the device upright. It is restored when the preview disconnects." = "按设备竖直时的宽 × 高设置显示尺寸，断开预览后恢复。";
 "Share of all %lld cores of this Mac" = "占这台 Mac 全部 %lld 核的比例";
 "Shared files" = "共享文件";
-"Show %@" = "显示%@";
 "Show %@ window" = "显示%@窗口";
 "Show All %lld" = "显示全部 %lld 台";
 "Show Alone" = "单独显示";

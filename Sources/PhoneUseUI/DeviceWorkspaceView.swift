@@ -2,11 +2,11 @@ import AppKit
 import PhoneUseKit
 import SwiftUI
 
-/// The navigation sidebar, the device stage and a floating glass panel, all kept inside the window.
+/// The navigation sidebar, the device stage and the side panel, all kept inside the window.
 ///
-/// The panel floats over the stage's trailing or bottom edge instead of taking a split pane, so the
-/// stage background runs beneath it and shows through the glass. The stage's content is inset by the
-/// panel, so the device itself is never covered.
+/// The panel is a column as high as the window, opposite the sidebar and looking like it, or a glass
+/// card floating over the stage's bottom edge. Either way it lies over the stage rather than in a split
+/// pane, and the stage's content is inset by it, so the device itself is never covered.
 struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
     var isCompact = false
     var isResizingWindow = false
@@ -16,6 +16,8 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
     var panelAtBottom = false
     /// A wide tool, such as a web inspector, remembers its own width apart from the other panels.
     var widePanel = false
+    /// The button that shows and hides the panel, at the end of the title bar.
+    var panelToggle: AnyView?
     @ViewBuilder var sidebar: Sidebar
     @ViewBuilder var detail: Detail
     @ViewBuilder var panel: Panel
@@ -30,14 +32,14 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
 
     static var previewMinimumWidth: CGFloat { 300 }
     static var panelMinimumWidth: CGFloat { 340 }
-    /// Space between the floating panel and the edges of the stage.
+    /// Space between the card at the bottom and the edges of the stage.
     static var panelMargin: CGFloat { 10 }
     static var panelCornerRadius: CGFloat { 22 }
     // The native split view needs room for its platform-specific divider.
     private let dividerWidth = NSSplitView().dividerThickness
 
     private var detailMinimumWidth: CGFloat {
-        Self.previewMinimumWidth + (showsPanel && !panelAtBottom ? Self.panelMinimumWidth + 2 * Self.panelMargin : 0)
+        Self.previewMinimumWidth + (showsPanel && !panelAtBottom ? Self.panelMinimumWidth : 0)
     }
 
     private var storedPanelWidth: Double {
@@ -49,7 +51,7 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
 
     /// The stored width, limited so the stage always keeps its minimum width.
     private func panelWidth(in available: CGFloat) -> CGFloat {
-        let maximum = max(Self.panelMinimumWidth, available - Self.previewMinimumWidth - 2 * Self.panelMargin)
+        let maximum = max(Self.panelMinimumWidth, available - Self.previewMinimumWidth)
         return min(max(CGFloat(storedPanelWidth), Self.panelMinimumWidth), maximum)
     }
 
@@ -75,6 +77,8 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
         GeometryReader { window in
             NavigationSplitView(columnVisibility: $columns) {
                 sidebar
+                    .scrollContentBackground(.hidden)
+                    .background { ColumnGlass().ignoresSafeArea() }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                         if !isCompact && !isResizingWindow && width >= 220 { expandedSidebarWidth = width }
                     }
@@ -93,11 +97,16 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
                         detail
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .safeAreaPadding(panelAtBottom ? .bottom : .trailing,
-                                             showsPanel ? (panelAtBottom ? height : width) + 2 * Self.panelMargin : 0)
+                                             showsPanel ? (panelAtBottom ? height + 2 * Self.panelMargin : width) : 0)
                         if showsPanel {
-                            floatingPanel(width: width, height: height, available: available.size)
-                                .padding(Self.panelMargin)
+                            sidePanel(width: width, height: height, available: available.size)
+                                .padding(panelAtBottom ? Self.panelMargin : 0)
                                 .transition(.move(edge: panelAtBottom ? .bottom : .trailing).combined(with: .opacity))
+                        }
+                    }
+                    .background {
+                        if let panelToggle {
+                            TitlebarPanelSection(width: showsPanel && !panelAtBottom ? width : 0, content: panelToggle)
                         }
                     }
                 }
@@ -108,16 +117,24 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
 
     private func panelHeight(_ height: CGFloat, available: CGFloat) -> CGFloat {
         // Keep both the preview controls and the inspector usable when resizing the window.
-        min(max(180, height), max(0, available - 220 - 2 * Self.panelMargin))
+        min(max(220, height), max(0, available - 220 - 2 * Self.panelMargin))
     }
 
-    private func floatingPanel(width: CGFloat, height: CGFloat, available: CGSize) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Self.panelCornerRadius, style: .continuous)
+    private func sidePanel(width: CGFloat, height: CGFloat, available: CGSize) -> some View {
+        let card = RoundedRectangle(cornerRadius: panelAtBottom ? Self.panelCornerRadius : 0, style: .continuous)
         return panel
+            .scrollContentBackground(.hidden)
+            .padding(.top, panelAtBottom ? 6 : 0)
             .frame(width: panelAtBottom ? nil : width, height: panelAtBottom ? height : nil)
             .frame(maxWidth: panelAtBottom ? .infinity : nil, maxHeight: panelAtBottom ? nil : .infinity)
-            .clipShape(shape)
-            .glassSurface(in: shape)
+            .clipShape(card)
+            .background {
+                if panelAtBottom {
+                    Color.clear.glassSurface(in: card)
+                } else {
+                    ColumnGlass().ignoresSafeArea()
+                }
+            }
             .overlay(alignment: panelAtBottom ? .top : .leading) { resizeHandle(available: available) }
     }
 
@@ -152,6 +169,25 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
             )
             .accessibilityHidden(true)
     }
+}
+
+/// What both side columns lie on: glass that lets a little of the desktop through.
+private struct ColumnGlass: View {
+    var body: some View {
+        ColumnMaterial()
+            // On its own the material turns as bright as the desktop, too far from the stage beside it.
+            .overlay(Color(nsColor: .windowBackgroundColor).opacity(0.35))
+    }
+}
+
+private struct ColumnMaterial: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
 
 /// The floating device and its two rows of controls share one transparent window, with an

@@ -61,6 +61,36 @@ final class WorkspaceLayoutTests: XCTestCase {
         }
     }
 
+    /// The toolbar ends where the title bar's section above the panel starts, so its buttons never lie
+    /// over the panel. The compact window has no title bar and must not keep the section.
+    func testTitlebarSectionIsAsWideAsThePanelBesideTheStage() throws {
+        _ = NSApplication.shared
+        let panel = NSView()
+        var fixture = LayoutFixture(showsPanel: true, panelAtBottom: false, screenAspectRatio: 393.0 / 852.0,
+                                    sidebar: NSView(), panel: panel, screenLayer: CALayer(),
+                                    panelToggle: AnyView(Button("Panel") {}))
+        let host = NSHostingView(rootView: fixture)
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 920),
+                              styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+
+        func section(_ change: (inout LayoutFixture) -> Void) -> [CGFloat] {
+            change(&fixture)
+            host.rootView = fixture
+            layout(host)
+            return window.titlebarAccessoryViewControllers.map(\.view.frame.width)
+        }
+        let button = TitlebarAccessoryAnchor.contentWidth
+        XCTAssertEqual(try XCTUnwrap(section { _ in }.first), panel.frame.width, accuracy: 1)
+        XCTAssertEqual(section { $0.showsPanel = false }, [button])
+        XCTAssertEqual(section { $0.showsPanel = true; $0.panelAtBottom = true }, [button])
+        XCTAssertEqual(section { $0.isCompact = true }, [])
+        XCTAssertEqual(section { $0.isCompact = false; $0.panelAtBottom = false }.count, 1)
+    }
+
     private func checkResizing(screenAspectRatio: CGFloat, panelAtBottom: Bool = false) throws {
         _ = NSApplication.shared
         let sidebar = NSView()
@@ -86,7 +116,7 @@ final class WorkspaceLayoutTests: XCTestCase {
 
                     let splits = splitViews(in: host)
                     let context = "window=\(size), sidebar=\(sidebarWidth), panel=\(showsPanel), dividers=\(splits.map(\.dividerThickness))"
-                    // Only the sidebar is a split; the panel floats over the stage.
+                    // Only the sidebar is a split; the panel lies over the stage.
                     XCTAssertEqual(splits.count, 1, context)
                     for split in splits {
                         assertContained(split.convert(split.bounds, to: host), in: host.bounds, context)
@@ -119,6 +149,7 @@ final class WorkspaceLayoutTests: XCTestCase {
                             XCTAssertGreaterThanOrEqual(panelRect.height, 180, context)
                         } else {
                             XCTAssertLessThanOrEqual(screenRect.maxX, panelRect.minX, context)
+                            XCTAssertEqual(panelRect.maxX, host.bounds.maxX, accuracy: 1, context)
                         }
                     }
                 }
@@ -160,9 +191,12 @@ private struct LayoutFixture: View {
     let screenLayer: CALayer
     var lifetime = ViewLifetime()
     var widePanel = false
+    var isCompact = false
+    var panelToggle: AnyView?
 
     var body: some View {
-        DeviceWorkspaceView(showsPanel: showsPanel, panelAtBottom: panelAtBottom, widePanel: widePanel) {
+        DeviceWorkspaceView(isCompact: isCompact, showsPanel: showsPanel, panelAtBottom: panelAtBottom,
+                            widePanel: widePanel, panelToggle: panelToggle) {
             List { Text("NX732J") }
                 .background(LayoutProbe(view: sidebar))
         } detail: {

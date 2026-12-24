@@ -9,7 +9,7 @@ public struct WorkspaceTab: Identifiable, Hashable, Sendable {
         /// Beside a portrait device and beneath a landscape one, where the stage has room to spare,
         /// so a wide panel such as a web inspector leaves the device as large as possible.
         case besideDevice
-        /// Shown in its own window; the toolbar button brings that window forward.
+        /// Shown in its own window; choosing the tab brings that window forward.
         case window
     }
 
@@ -66,7 +66,7 @@ public struct DeviceWorkspace<Panel: View, CompactPanel: View>: View {
     /// - Parameters:
     ///   - title: the window title while no device is selected.
     ///   - allowsInput: false while something else drives the selected device, such as a task.
-    ///   - badgedTabs: tab IDs whose toolbar button shows an activity dot.
+    ///   - badgedTabs: tab IDs that show an activity dot, as does the toolbar button of a hidden panel.
     ///   - panel: the side panel's content for the selected tab.
     ///   - compactPanel: the content of a translucent panel the compact window can show beside
     ///     the device. A close button in it can use `dismissCompactPanel` from the environment.
@@ -248,6 +248,9 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
     }
 
     private var selectedPanel: WorkspaceTab? { tabs.first { $0.id == selectedTab } ?? tabs.first }
+    /// A tab in a window of its own leaves nothing to show beside the device.
+    private var isPanelShown: Bool { showsPanel && selectedPanel?.placement != .window }
+    private var isPanelAtBottom: Bool { selectedPanel?.placement == .besideDevice && frameAspectRatio > 1 }
 
     private var frameAspectRatio: CGFloat {
         screen.frameAspectRatio(for: model.selectedDevice, live: liveStream != nil)
@@ -304,9 +307,10 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
     public var body: some View {
         DeviceWorkspaceView(isCompact: isCompact, isResizingWindow: compactWindow.isResizing,
                             compactSidePanelWidth: compactWindow.sidePanel.width,
-                            showsPanel: showsPanel && !isCompact && selectedPanel?.placement != .window,
-                            panelAtBottom: selectedPanel?.placement == .besideDevice && frameAspectRatio > 1,
-                            widePanel: selectedPanel?.placement == .besideDevice) {
+                            showsPanel: isPanelShown && !isCompact,
+                            panelAtBottom: isPanelAtBottom,
+                            widePanel: selectedPanel?.placement == .besideDevice,
+                            panelToggle: AnyView(panelToggle)) {
             sidebar
         } detail: {
             if isCompact { compactDetail } else { detail }
@@ -906,17 +910,13 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
             groupSpacer
         }
 
+        ToolbarItem(placement: .primaryAction) { moreMenu }
+
+        groupSpacer
+
         ToolbarItemGroup(placement: .primaryAction) {
             compactToggle
             pinToggle
-            moreMenu
-        }
-
-        if !isCompact {
-            groupSpacer
-            ToolbarItemGroup(placement: .primaryAction) {
-                ForEach(tabs) { inspectorTabToggle($0) }
-            }
         }
     }
 
@@ -1525,46 +1525,36 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
         // with each page's view identity.
         VStack(spacing: 0) {
             if let tab = selectedPanel {
+                WorkspaceTabBar(tabs: tabs, selection: tab.id, badgedTabs: badgedTabs,
+                                maxWidth: isPanelAtBottom ? 640 : .infinity, select: selectTab)
+                // A page shorter than the panel must not draw the tabs away from the top.
                 panel(tab, screen)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// Selecting a tab shows the inspector; selecting the current tab again hides it.
-    @ViewBuilder private func inspectorTabToggle(_ tab: WorkspaceTab) -> some View {
-        if tab.placement == .window {
-            Button(action: showPanelWindow) { Label(tab.title, systemImage: tab.systemImage) }
-                .labelStyle(.iconOnly)
-                .help(L("Show \(tab.title) window"))
-        } else {
-            panelToggle(tab)
-        }
+    private func selectTab(_ tab: WorkspaceTab) {
+        if tab.placement == .window { return showPanelWindow() }
+        selectedTab = tab.id
+        withAnimation(.smooth(duration: 0.25)) { showsPanel = true }
     }
 
-    private func panelToggle(_ tab: WorkspaceTab) -> some View {
-        let isActive = showsPanel && selectedTab == tab.id
-        return Toggle(isOn: Binding(
-            get: { isActive },
-            set: { on in
-                if on {
-                    selectedTab = tab.id
-                    withAnimation(.smooth(duration: 0.25)) { showsPanel = true }
-                } else {
-                    withAnimation(.smooth(duration: 0.25)) { showsPanel = false }
-                }
-            }
-        )) {
-            Label(tab.title, systemImage: tab.systemImage)
-                .overlay(alignment: .topTrailing) {
-                    if badgedTabs.contains(tab.id) {
-                        Circle().fill(.orange).frame(width: 6, height: 6).offset(x: 4, y: -2)
-                    }
-                }
+    /// Shows the panel on the tab used last, or hides it. The tabs themselves are in the panel.
+    private var panelToggle: some View {
+        TitlebarButton(title: isPanelShown ? L("Hide Side Panel") : L("Show Side Panel"), systemImage: "sidebar.right",
+                       isBadged: !isPanelShown && !badgedTabs.isEmpty, action: togglePanel)
+            .help(isPanelShown ? L("Hide side panel (⌥⌘0)") : L("Show side panel (⌥⌘0)"))
+            .keyboardShortcut("0", modifiers: [.command, .option])
+    }
+
+    private func togglePanel() {
+        if isPanelShown {
+            withAnimation(.smooth(duration: 0.25)) { showsPanel = false }
+        } else if let tab = selectedPanel?.placement == .window ? tabs.first(where: { $0.placement != .window }) : selectedPanel {
+            selectTab(tab)
         }
-        .toggleStyle(.button)
-        .labelStyle(.iconOnly)
-        .help(isActive ? L("Hide \(tab.title)") : L("Show \(tab.title)"))
     }
 }
 

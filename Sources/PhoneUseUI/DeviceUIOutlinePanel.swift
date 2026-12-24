@@ -115,7 +115,7 @@ public struct DeviceUIOutlinePanel: View {
             .buttonStyle(.borderless)
             .padding(16)
             Divider()
-            content
+            content.frame(maxWidth: .infinity, maxHeight: .infinity)
             if let updatedAt = model.updatedAt {
                 Divider()
                 HStack {

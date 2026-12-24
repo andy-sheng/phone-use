@@ -194,6 +194,7 @@ private struct DeviceTrafficView: View {
             if traffic.flows.isEmpty {
                 ContentUnavailableView(L("No Connections"), systemImage: "network",
                                        description: Text(L("After you start capturing, new network activity on the device appears here live.")))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(visible) { DeviceTrafficRow(flow: $0) }
             }

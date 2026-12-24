@@ -60,12 +60,14 @@ struct WebInspectorPanel: View {
             }
             if device == nil {
                 ContentUnavailableView(L("Choose an iPhone, iPad or Android device that is ready"), systemImage: "safari")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if page == nil {
                 if pages.isEmpty && !busy && error == nil {
                     ContentUnavailableView(L("No Inspectable Pages"), systemImage: android ? "globe" : "safari",
                         description: Text(android
                             ? L("Open a web page in Chrome on the device, or an app with WebView debugging enabled, then refresh.")
                             : L("Turn on Web Inspector in Safari's advanced settings on the device, then open a web page and refresh.")))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     List(pages) { item in
                         Button { select(item) } label: {
@@ -76,7 +78,7 @@ struct WebInspectorPanel: View {
                                 if item.attached && !item.attached_here { Text(L("Another debugger is connected")).font(.caption) }
                             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(.plain).disabled(!selectable(item))
-                    }.listStyle(.plain)
+                    }.listStyle(.plain).scrollContentBackground(.hidden)
                 }
             } else if let device, let page, error == nil {
                 WebInspectorFrontend(device: device, pageID: page.id, chrome: usesChrome) { message in

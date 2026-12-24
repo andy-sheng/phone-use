@@ -126,7 +126,7 @@ public struct DevicePerformancePanel: View {
             .buttonStyle(.borderless)
             .padding(16)
             Divider()
-            content
+            content.frame(maxWidth: .infinity, maxHeight: .infinity)
             if let latest = model.latest {
                 Divider()
                 HStack {

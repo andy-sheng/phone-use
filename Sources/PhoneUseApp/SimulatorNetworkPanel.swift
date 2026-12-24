@@ -165,6 +165,7 @@ struct SimulatorNetworkPanel: View {
                 Divider()
                 if monitor.requests.isEmpty {
                     ContentUnavailableView(L("No Requests"), systemImage: "network", description: Text(L("Make a request to see completed transfers here.")))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     List(monitor.requests) { row in
                         VStack(alignment: .leading, spacing: 3) {
