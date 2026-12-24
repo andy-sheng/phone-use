@@ -39,7 +39,7 @@ enum WebInputCommand: Equatable {
         case "swipe": return try .swipe(coordinate(value.x), coordinate(value.y), coordinate(value.toX), coordinate(value.toY),
                                        milliseconds: duration(), aspect: aspect())
         case "press":
-            guard let name = value.button, let button = HardwareButton(rawValue: name), button != .siri else {
+            guard let name = value.button, let button = HardwareButton(rawValue: name) else {
                 throw DeviceHubError.serviceFailed("Unsupported button")
             }
             return .press(button)

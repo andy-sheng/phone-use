@@ -790,7 +790,8 @@ struct StageTile: View {
                 // Tiles leave no room around the frame, so its shadow would end at the scroll
                 // view's square edge; the card already sets the device apart.
                 DeviceScreenView(screen: screen, stream: live, allowsInput: allowsInput, isFocused: isActive,
-                                 frameStyle: frameStyle, isCompact: style == .bare, frameInsets: EdgeInsets()) {
+                                 frameStyle: frameStyle, buttons: device.buttons, isCompact: style == .bare,
+                                 frameInsets: EdgeInsets()) {
                     standby()
                 }
                 .environment(\.showsDeviceFrameShadow, false)

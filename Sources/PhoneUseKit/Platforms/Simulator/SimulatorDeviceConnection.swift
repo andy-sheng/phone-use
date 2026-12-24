@@ -34,15 +34,15 @@ enum SimulatorInput {
         switch button {
         case .home: .source(0)
         case .lock: .source(1)
-        case .back, .appSwitch, .screenshot: nil
-        case .volumeUp, .volumeDown, .siri:
+        case .back, .appSwitch, .cameraControl, .screenshot: nil
+        case .volumeUp, .volumeDown, .siri, .action:
             button.usage.map { .usage(page: UInt32($0.page), code: UInt32($0.code)) }
         }
     }
 
     /// A long side-button hold is a different gesture on the simulator; a short press locks.
-    static func defaultHold(_ button: HardwareButton) -> Duration {
-        button == .siri ? .seconds(1) : .milliseconds(100)
+    static func defaultHold(_ buttons: [HardwareButton]) -> Duration {
+        max(HardwareButton.defaultHold(buttons), .milliseconds(100))
     }
 
     static func coordinate(_ value: Double) throws -> Double {
@@ -286,10 +286,10 @@ actor SimulatorDeviceConnection: DeviceConnection {
 
     // MARK: Buttons
 
-    func press(_ button: HardwareButton, duration: Duration?) async throws {
-        let buttons = try button.iOSButtons(hasHomeButton: hasHomeButton)
-        let hold = duration ?? SimulatorInput.defaultHold(button)
-        guard buttons.allSatisfy({ SimulatorInput.button($0) != nil }) else {
+    func press(_ buttons: [HardwareButton], duration: Duration?) async throws {
+        let buttons = try HardwareButton.iOSButtons(buttons, duration: duration, hasHomeButton: hasHomeButton)
+        let hold = duration ?? SimulatorInput.defaultHold(buttons)
+        if let button = buttons.first(where: { SimulatorInput.button($0) == nil }) {
             throw DeviceHubError.capabilityUnavailable(L("\(button.rawValue) on iOS"))
         }
         if let modernInput {

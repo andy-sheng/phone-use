@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="action_button">操作按钮</string>
     <string name="active_ago">%1$s操作</string>
     <string name="add">添加</string>
     <string name="add_all">全部添加（%1$s 台）</string>
@@ -22,6 +23,7 @@
     <string name="back">返回</string>
     <string name="back_to_device_list">返回设备列表</string>
     <string name="bring_to_top_hint">放到小窗最上层</string>
+    <string name="camera_control">相机控制</string>
     <string name="cancel">取消</string>
     <string name="cannot_connect">无法连接</string>
     <string name="cannot_control_this_device">这就是正在使用的这台%1$s，可以查看画面，但不能在这里操控它自己</string>
@@ -232,6 +234,7 @@
     <string name="screen_closed">画面已关闭</string>
     <string name="screen_off">屏幕已关闭</string>
     <string name="screenshot">截图</string>
+    <string name="screenshot_on_device">在设备上截屏</string>
     <string name="screenshot_save_failed">保存截图失败：%1$s</string>
     <string name="screenshot_saved_to_gallery">截图已存入相册</string>
     <string name="search_again">重新查找</string>
@@ -253,6 +256,7 @@
     <plurals name="simulators_not_running">
         <item quantity="other">Mac 上有 %1$d 台模拟器未运行</item>
     </plurals>
+    <string name="siri">Siri</string>
     <string name="sound">声音</string>
     <string name="sound_requires_android_11">转发声音需要 Android 11 或更高版本</string>
     <string name="sound_unsupported">暂不支持播放这台设备的声音</string>

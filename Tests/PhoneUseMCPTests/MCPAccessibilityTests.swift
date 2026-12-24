@@ -65,7 +65,7 @@ private final class A11yTestSession: MCPDeviceSession, @unchecked Sendable {
     func swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, duration: Duration) async throws {
         record("swipe \(fromX),\(fromY)->\(toX),\(toY)")
     }
-    func press(_ button: HardwareButton, duration: Duration?) async throws { record("button \(button.rawValue)") }
+    func press(_ buttons: [HardwareButton], duration: Duration?) async throws { record("button \(buttons.map(\.rawValue).joined(separator: "+"))") }
     func launchApp(bundleID: String) async throws { record("launch \(bundleID)") }
     func uiTree() async throws -> UITree {
         try JSONDecoder().decode(UITree.self, from: Data(#"{"elements":[],"truncated":false,"coordinateSpace":"unavailable"}"#.utf8))

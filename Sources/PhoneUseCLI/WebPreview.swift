@@ -88,7 +88,7 @@ final class WebPreviewServer {
     private let deviceID: String
     private let streamKind: String
     private let controlToken = UUID().uuidString + UUID().uuidString
-    private let isAndroid: Bool
+    private let buttons: [HardwareButton]
     private let performInput: (WebInputCommand) async throws -> Void
     private var inputBusy = false
     private var inputTask: Task<Void, Never>?
@@ -151,13 +151,13 @@ final class WebPreviewServer {
         }
     }
 
-    init(port: UInt16, deviceName: String, deviceID: String, streamKind: String, isAndroid: Bool = false,
+    init(port: UInt16, deviceName: String, deviceID: String, streamKind: String, buttons: [HardwareButton],
          performInput: @escaping (WebInputCommand) async throws -> Void) throws {
         self.port = port
         self.deviceName = deviceName
         self.deviceID = deviceID
         self.streamKind = streamKind
-        self.isAndroid = isAndroid
+        self.buttons = buttons
         self.performInput = performInput
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
@@ -268,7 +268,8 @@ final class WebPreviewServer {
         switch request.path {
         case "/":
             reply(id, type: "text/html; charset=utf-8", body: Data(Self.page.replacingOccurrences(of: "CONTROL_TOKEN", with: controlToken)
-                .replacingOccurrences(of: "ANDROID_HIDDEN", with: isAndroid ? "" : "hidden").utf8))
+                .replacingOccurrences(of: "ANDROID_HIDDEN", with: buttons.contains(.back) ? "" : "hidden")
+                .replacingOccurrences(of: "MORE_BUTTONS", with: Self.moreButtons(buttons)).utf8))
         case "/stream.mjpeg":
             client.streaming = true
             send(Data("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=\(WebPreviewHTTP.boundary)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".utf8) + (latestJPEG.isEmpty ? Data() : WebPreviewHTTP.frame(latestJPEG)), to: id, close: false)
@@ -348,7 +349,7 @@ func serveWebPreview(deviceQuery: String?, port: UInt16) async throws {
     }
     defer { stream.stop() }
     let server = try WebPreviewServer(port: port, deviceName: device.name, deviceID: device.udid, streamKind: stream.kind.rawValue,
-        isAndroid: device.isAndroid) { command in try await command.execute(on: session) }
+        buttons: device.buttons) { command in try await command.execute(on: session) }
     defer { server.stop() }
     var streamError: String?
     stream.onError = { streamError = $0; server.stop() }

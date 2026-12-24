@@ -205,12 +205,12 @@ final class IOSDeviceConnection: DeviceConnection, Sendable {
 
     // MARK: Buttons
 
-    func press(_ button: HardwareButton, duration: Duration?) async throws {
-        let buttons = try button.iOSButtons(hasHomeButton: hasHomeButton)
-        guard buttons.allSatisfy({ $0.usage != nil }) else {
+    func press(_ buttons: [HardwareButton], duration: Duration?) async throws {
+        let buttons = try HardwareButton.iOSButtons(buttons, duration: duration, hasHomeButton: hasHomeButton)
+        if let button = buttons.first(where: { $0.usage == nil }) {
             throw DeviceHubError.capabilityUnavailable(L("\(button.rawValue) on iOS"))
         }
-        try await HardwareButton.hold(buttons, for: duration ?? button.defaultHold) { button, down in
+        try await HardwareButton.hold(buttons, for: duration ?? HardwareButton.defaultHold(buttons)) { button, down in
             guard let usage = button.usage else { return }
             try await channels.send(DeviceService.indigoHID,
                                     HIDReports.buttonMessage(page: usage.page, code: usage.code, down: down))

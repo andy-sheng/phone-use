@@ -112,8 +112,35 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
     public var isAndroid: Bool { platform == .android }
     public var isPad: Bool { !isAndroid && productType?.hasPrefix("iPad") == true }
 
-    /// Physical iPhones and iPads with a Home button that can run iOS 17 or later. A simulator reports
-    /// a model name as its product type, so its connection asks CoreSimulator instead.
+    /// The buttons this model has, in the order they are offered to agents and in every interface.
+    public var buttons: [HardwareButton] {
+        if isAndroid { return [.back, .home, .appSwitch, .volumeUp, .volumeDown, .lock, .screenshot] }
+        var buttons: [HardwareButton] = [.home, .lock, .volumeUp, .volumeDown]
+        if hasActionButton { buttons.append(.action) }
+        if hasCameraControl { buttons.append(.cameraControl) }
+        buttons.append(.siri)
+        if !hasHomeButton { buttons.append(.screenshot) }
+        return buttons
+    }
+
+    /// The first number of `iPhone17,3`. A simulator reports the model's name as its product type.
+    private var iPhoneGeneration: Int {
+        guard !isAndroid, let productType else { return 0 }
+        let identifier = Self.marketingNames.first { $0.value == productType }?.key ?? productType
+        guard identifier.hasPrefix("iPhone") else { return 0 }
+        return Int(identifier.dropFirst("iPhone".count).prefix(while: \.isNumber)) ?? 0
+    }
+
+    /// iPhone 15 Pro and later, except iPhone Duo. Both follow Apple's tech specs, and a model newer
+    /// than those listed here is taken to have the button.
+    private var hasActionButton: Bool { iPhoneGeneration >= 16 && !isFoldablePhone }
+    /// iPhone 16 and later, except the e models. Simulators ignore it.
+    private var hasCameraControl: Bool {
+        iPhoneGeneration >= 17 && !["iPhone 16e", "iPhone 17e"].contains(modelName) && !isSimulator && !isHibernated
+    }
+
+    /// iPhones and iPads with a Home button that can run iOS 17 or later. The connection to a simulator
+    /// asks CoreSimulator instead, which knows every model.
     var hasHomeButton: Bool { !isAndroid && productType.map(Self.homeButtonProducts.contains) == true }
     private static let homeButtonProducts: Set<String> = [
         "iPhone12,8", "iPhone14,6",                                         // iPhone SE (2nd, 3rd generation)
@@ -121,6 +148,9 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
         "iPad7,5", "iPad7,6", "iPad7,11", "iPad7,12",                       // iPad (6th, 7th)
         "iPad11,1", "iPad11,2", "iPad11,3", "iPad11,4",                     // iPad mini (5th), Air (3rd)
         "iPad11,6", "iPad11,7", "iPad12,1", "iPad12,2",                     // iPad (8th, 9th)
+        "iPhone SE 2nd generation", "iPhone SE 3rd generation",             // the same as simulators
+        "iPad 7th generation", "iPad 8th generation", "iPad 9th generation",
+        "iPad mini 5th generation", "iPad Air 3rd generation",
     ]
     /// A book-style foldable iPhone, such as iPhone Duo (physical or simulator).
     public var isFoldablePhone: Bool {
@@ -265,6 +295,11 @@ public enum HardwareButton: String, CaseIterable, Sendable {
     case siri
     case back
     case appSwitch = "app_switch"
+    /// iPhone's Action button.
+    case action
+    /// iPhone's Camera Control, pressed all the way down. On a phone lying still iOS asks for a second
+    /// press before it opens the camera.
+    case cameraControl = "camera_control"
     /// The device's own screenshot, taken as if by hand: the picture goes to its photo library and
     /// the foreground app is told. Reading the screen from the Mac does neither.
     case screenshot
@@ -276,29 +311,56 @@ public enum HardwareButton: String, CaseIterable, Sendable {
         case .volumeUp: (0x0C, 0xE9)
         case .volumeDown: (0x0C, 0xEA)
         case .siri: (0x0C, 0xCF)
+        case .action: (0x0B, 0x2D)
+        case .cameraControl: (0x90, 0x21)
         case .back, .appSwitch, .screenshot: nil
         }
     }
 
-    /// iOS interprets a 500 ms Power hold as Siri. Lock uses a short press instead, and so does the
-    /// screenshot, whose buttons bring up the power off and Emergency SOS sliders when held.
+    /// iOS interprets a 500 ms Power hold as Siri. Lock uses a short press instead, and so do
+    /// combinations: Lock and Volume Up take a screenshot, and bring up the power off slider when held.
     var defaultHold: Duration {
         switch self {
         case .lock, .screenshot: .milliseconds(100)
         case .siri: .seconds(1)
+        // iOS runs the action after 400 ms; a shorter press only shows what the button is set to.
+        case .action: .milliseconds(600)
         default: .milliseconds(60)
         }
     }
 
-    /// The physical buttons iOS needs held together for this one. Models with a Home button take a
-    /// screenshot with Lock and Home instead, but SpringBoard does not combine those two when they are
-    /// sent from the Mac: it locks the screen. Refuse rather than do that.
-    func iOSButtons(hasHomeButton: Bool) throws -> [HardwareButton] {
-        guard self == .screenshot else { return [self] }
-        guard !hasHomeButton else {
+    static func defaultHold(_ buttons: [HardwareButton]) -> Duration {
+        buttons.count == 1 ? buttons[0].defaultHold : .milliseconds(100)
+    }
+
+    /// iPhone starts the Emergency SOS countdown when the side button and a volume button stay down
+    /// after the power off slider appears, and then places the call.
+    static let longestSOSHold: Duration = .seconds(3)
+
+    /// A press is one button or several different ones held together. Screenshot stands for a whole
+    /// combination with its own timing, so it takes neither other buttons nor a duration.
+    public static func check(_ buttons: [HardwareButton], duration: Duration?) throws {
+        guard !buttons.isEmpty, Set(buttons).count == buttons.count else {
+            throw DeviceHubError.serviceFailed(L("Buttons pressed together must be different"))
+        }
+        guard !buttons.contains(.screenshot) || buttons.count == 1 && duration == nil else {
+            throw DeviceHubError.serviceFailed(L("The screenshot button takes no other buttons and no duration"))
+        }
+    }
+
+    /// The physical buttons iOS needs held together. Models with a Home button take a screenshot with
+    /// Lock and Home, but SpringBoard does not combine those two when they are sent from the Mac: it
+    /// locks the screen. Refuse rather than do that.
+    static func iOSButtons(_ buttons: [HardwareButton], duration: Duration?, hasHomeButton: Bool) throws -> [HardwareButton] {
+        let isHomeScreenshot = buttons == [.screenshot] || Set(buttons).isSuperset(of: [.lock, .home])
+        guard !hasHomeButton || !isHomeScreenshot else {
             throw DeviceHubError.capabilityUnavailable(L("Screenshot button on devices with a Home button"))
         }
-        return [.lock, .volumeUp]
+        if buttons.contains(.lock), buttons.contains(.volumeUp) || buttons.contains(.volumeDown),
+           let duration, duration > longestSOSHold {
+            throw DeviceHubError.serviceFailed(L("Hold Lock and a volume button for at most 3 seconds. iPhone calls emergency services when they stay down"))
+        }
+        return buttons == [.screenshot] ? [.lock, .volumeUp] : buttons
     }
 
     /// Presses the buttons in order, holds them together and lets go in reverse. A failure or

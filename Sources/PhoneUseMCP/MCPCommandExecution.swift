@@ -19,7 +19,7 @@ protocol MCPDeviceSession: Sendable {
     func tap(x: Double, y: Double) async throws
     func longPress(x: Double, y: Double, duration: Duration) async throws
     func swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, duration: Duration) async throws
-    func press(_ button: HardwareButton, duration: Duration?) async throws
+    func press(_ buttons: [HardwareButton], duration: Duration?) async throws
     func launchApp(bundleID: String) async throws
     func uiTree() async throws -> UITree
     func activate(_ selector: UISelector) async throws
@@ -210,7 +210,7 @@ extension MCPCommand {
         if !device.isAndroid { capabilities.append("voiceover_accessibility") }
         if !device.isAndroid && !device.isSimulator { capabilities += ["inspect_accessibility", "audit_accessibility", "navigate_accessibility"] }
         capabilities.append("type_text")
-        return row.merging(["capabilities": capabilities, "selected": device.udid == selection,
+        return row.merging(["capabilities": capabilities, "buttons": device.buttons.map(\.mcpName), "selected": device.udid == selection,
             "ui_scope": device.isAndroid ? "active window accessibility" : device.isSimulator ? "accessibility" : "development-signed foreground app (get-task-allow=true); no element geometry",
             "coordinate_unit": device.isAndroid ? "pixels" : "points"]) { _, new in new }
     }
@@ -392,9 +392,9 @@ extension MCPCommand {
         switch action {
         case .tap(let x, let y, _), .longPress(let x, let y, _): _ = try point(x, y)
         case .swipe(let x1, let y1, let x2, let y2, _): _ = try point(x1, y1); _ = try point(x2, y2)
-        case .button(let button, _):
-            if selected.isAndroid && button == .siri || !selected.isAndroid && (button == .back || button == .appSwitch) {
-                throw ToolFailure(message: "Button \(button.rawValue) is unavailable on \(selected.platform.rawValue). back/recents are Android-only; siri is iOS-only.")
+        case .button(let buttons, _):
+            if let button = buttons.first(where: { !selected.buttons.contains($0) }) {
+                throw ToolFailure(message: "\(selected.name) has no \(button.mcpName) button. It has \(selected.buttons.map(\.mcpName).joined(separator: ", ")).")
             }
         default: break
         }
@@ -430,9 +430,9 @@ extension MCPCommand {
             let s = preset.stroke
             try await session.swipe(fromX: s.fromX, fromY: s.fromY, toX: s.toX, toY: s.toY, duration: duration)
             summary = "Gesture input sent: \(preset.rawValue)."
-        case .button(let button, let duration):
-            try await session.press(button, duration: duration)
-            summary = "Button input sent: \(button.rawValue)."
+        case .button(let buttons, let duration):
+            try await session.press(buttons, duration: duration)
+            summary = "Button input sent: \(buttons.map(\.mcpName).joined(separator: " + "))."
         case .launchApp(let bundleID):
             try await session.launchApp(bundleID: bundleID)
             summary = "Launch request sent for \(bundleID)."

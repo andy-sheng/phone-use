@@ -138,7 +138,7 @@ PhoneUse 窗口右侧的“界面结构”页签会实时显示同一份 `descri
 | `touch_path` | `points, duration?, return_screen?` | 单指沿多个坐标连续拖动，全程一次按下和抬起 |
 | `swipe` | `start_x, start_y, end_x, end_y, duration?` | 单指拖动，默认 **0.3 秒** |
 | `gesture` | `preset, duration?` | 四个滚动和四个边缘手势；滚动默认 **0.5 秒**，边缘默认 **0.3 秒** |
-| `button` | `button, duration?` | 硬件按钮，可指定按住时长 |
+| `button` | `button` 或 `buttons`，`duration?` | 硬件按钮或组合键，可指定按住时长 |
 | `install_app` | `path` 或 `url` | 选择 Mac 上的绝对路径或 HTTP(S) 直链。iOS 真机使用签名 IPA，Android 使用单个 APK。iOS 模拟器使用本地 .app 或顶层包含一个模拟器版 .app 的网络 ZIP。成功后返回目标设备标识、包文件名和 `installed: true`。 |
 | `launch_app` | `bundle_id` | iOS bundle ID 或 Android 包名/activity，启动或重新启动已安装的应用；正在运行的应用会先结束再启动（Android 使用 `am force-stop`） |
 | `type_text` | `text`，可选元素选择器 | 所有设备支持 Unicode。Android 和 iOS 真机经设备剪贴板整段粘贴，模拟器的 US 键盘文本逐键输入；指定选择器时先激活文本框（Android 先点击该控件） |
@@ -392,12 +392,25 @@ iOS 真机由守护进程经已有设备连接调用 CoreDevice 剪贴板服务�
 手势根据实际屏幕尺寸计算。iOS 方向沿原生竖屏坐标轴；边缘手势的具体系统行为取决于 OS 和页面。
 暂不支持 pinch、双指旋转或多指手势。
 
-按钮名为 `home`、`lock`、`side-button`、`siri`、`volume-up`、`volume-down`、`back`、`recents`、`screenshot`。
-`side-button` 映射到锁屏按钮，`recents` 映射到 Android 应用切换。
-`back/recents` 仅 Android 支持，`siri` 仅 iOS 支持；不支持的组合会在发送输入前拒绝。
+`list_devices` 的 `buttons` 列出每台设备实际有的按钮，按它选择即可；设备没有的按钮会在发送输入前拒绝，并在错误里列出可用的按钮。
+
+| 按钮 | 作用 | 适用设备 |
+| --- | --- | --- |
+| `home`、`lock`、`volume-up`、`volume-down` | 主屏幕、锁屏 / 唤醒、音量 | 全部；`side-button` 等同 `lock` |
+| `back`、`recents` | 返回、应用切换 | Android |
+| `siri` | 唤起 Siri | iPhone、iPad |
+| `action` | 操作按钮，默认按住 0.6 秒以执行用户为它设置的功能（例如切换静音） | iPhone 15 Pro 及之后的机型，iPhone Duo 除外 |
+| `camera-control` | 相机控制（拍照键）：打开相机，在相机中按下快门 | iPhone 16 及之后的真机，16e、17e 除外；模拟器不响应，因此不列出 |
+| `screenshot` | 设备自己的系统截屏 | Android，以及没有 Home 键的 iPhone、iPad |
+
+`action` 少于 0.4 秒的短按只显示当前设置，不执行。手机静置时第一次按 `camera-control` 可能只提示「再次按下打开相机」，再按一次才会打开。
 `screenshot` 触发设备自己的系统截屏：图片存入设备相册，应用会收到截屏通知（例如弹出截屏分享面板）。
 iPhone 和 iPad 同时按侧边键（顶部按钮）与音量加，Android 发送系统截屏键。只想查看画面时用 `screenshot` 工具，它不会触发这些行为。
 该按钮不接受 `duration`；带 Home 键的 iPhone、iPad 不支持，会在按键前拒绝。
+组合键用 `buttons` 代替 `button`，至少两个且不重复，例如 iPhone 截屏是 `["side-button", "volume-up"]`，Android 截屏是 `["side-button", "volume-down"]`。
+按给出的顺序按下，一起按住，再按相反顺序松开；默认 iOS 按住 0.1 秒，Android 0.6 秒。`screenshot` 本身就是组合键，不能放进 `buttons`。
+iPhone 的侧边键加任一音量键按住 2 秒会出现关机滑块，之后可能需要输入密码解锁；超过 3 秒会被拒绝，因为继续按住会拨打紧急求助电话。
+带 Home 键的 iPhone、iPad 会把锁屏键加 Home 键当成两次单独按键并锁屏，因此这个组合也会被拒绝。
 暂不提供 sim-use 的 Apple Pay 双击按钮。
 
 ## 调试 iPhone 上的网页

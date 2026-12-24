@@ -11,6 +11,8 @@ struct DeviceScreenView<Standby: View>: View {
     /// moves control to it, so no touch or key reaches it.
     var isFocused = true
     var frameStyle = DeviceFrameStyle.iPhone
+    /// The hardware buttons the device has. Clicking one on the frame presses it.
+    var buttons: [HardwareButton] = []
     /// Screen points per view point, or nil to fit the window.
     var zoom: CGFloat?
     /// Reports the scale that fits the current window, so zooming can start from it.
@@ -162,7 +164,10 @@ struct DeviceScreenView<Standby: View>: View {
         let edgeInput = stream != nil && acceptsTouches && !screen.isScreenOff
         return DeviceFrame(screenAspectRatio: screen.aspectRatio, style: frameStyle,
                            orientation: screen.frameOrientation, screenCutouts: screen.screenCutouts,
-                           onEdgeTouch: edgeInput ? { phase, point in screen.touch(phase, at: point) } : nil) {
+                           onEdgeTouch: edgeInput ? { phase, point in screen.touch(phase, at: point) } : nil,
+                           buttons: buttons,
+                           // The side button also turns a dark display back on, so these outlast touches.
+                           onPress: stream != nil && allowsInput && isFocused ? { screen.press($0) } : nil) {
             if let stream {
                 liveSurface(stream)
             } else {
@@ -405,34 +410,54 @@ enum DeviceFrameStyle {
         let edge: Edge
         let start: CGFloat
         let length: CGFloat
+        /// What it presses. A rocker lists its ends from the top down.
+        let presses: [HardwareButton]
+        /// Whether it lies level with the band instead of standing out of it.
+        var isFlush = false
+
+        /// The part of the button that presses one of `presses`.
+        func part(_ index: Int) -> SideButton {
+            let share = length / CGFloat(presses.count)
+            return SideButton(edge: edge, start: start + share * CGFloat(index), length: share, presses: [presses[index]])
+        }
     }
 
     var sideButtons: [SideButton] {
         switch self {
         case .iPhone:
-            [.init(edge: .leading, start: 0.17, length: 0.045),
-             .init(edge: .leading, start: 0.25, length: 0.08),
-             .init(edge: .leading, start: 0.35, length: 0.08),
-             .init(edge: .trailing, start: 0.28, length: 0.12)]
+            // The first is the mute switch on models without an Action button. Camera Control is
+            // drawn only on models that have it.
+            [.init(edge: .leading, start: 0.17, length: 0.045, presses: [.action]),
+             .init(edge: .leading, start: 0.25, length: 0.08, presses: [.volumeUp]),
+             .init(edge: .leading, start: 0.35, length: 0.08, presses: [.volumeDown]),
+             .init(edge: .trailing, start: 0.28, length: 0.12, presses: [.lock]),
+             .init(edge: .trailing, start: 0.57, length: 0.1, presses: [.cameraControl], isFlush: true)]
         case .iPad:
-            [.init(edge: .top, start: 0.78, length: 0.08),
-             .init(edge: .trailing, start: 0.07, length: 0.05),
-             .init(edge: .trailing, start: 0.13, length: 0.05)]
+            [.init(edge: .top, start: 0.78, length: 0.08, presses: [.lock]),
+             .init(edge: .trailing, start: 0.07, length: 0.05, presses: [.volumeUp]),
+             .init(edge: .trailing, start: 0.13, length: 0.05, presses: [.volumeDown])]
         case .android:
-            [.init(edge: .trailing, start: 0.2, length: 0.1),
-             .init(edge: .trailing, start: 0.34, length: 0.065)]
+            [.init(edge: .trailing, start: 0.2, length: 0.1, presses: [.volumeUp, .volumeDown]),
+             .init(edge: .trailing, start: 0.34, length: 0.065, presses: [.lock])]
         case .foldableCover:
             // Simulator's phone15 chrome: both volume buttons on top, the side button opposite the hinge.
-            [.init(edge: .top, start: 0.46, length: 0.13),
-             .init(edge: .top, start: 0.615, length: 0.13),
-             .init(edge: .trailing, start: 0.285, length: 0.16)]
+            [.init(edge: .top, start: 0.46, length: 0.13, presses: [.volumeDown]),
+             .init(edge: .top, start: 0.615, length: 0.13, presses: [.volumeUp]),
+             .init(edge: .trailing, start: 0.285, length: 0.16, presses: [.lock])]
         case .foldableInner:
             // The same buttons on the open device, whose top edge is this panel's leading edge
             // and whose side button edge is its top.
-            [.init(edge: .leading, start: 0.13, length: 0.065),
-             .init(edge: .leading, start: 0.205, length: 0.065),
-             .init(edge: .top, start: 0.285, length: 0.16)]
+            [.init(edge: .leading, start: 0.13, length: 0.065, presses: [.volumeUp]),
+             .init(edge: .leading, start: 0.205, length: 0.065, presses: [.volumeDown]),
+             .init(edge: .top, start: 0.285, length: 0.16, presses: [.lock])]
         case .resizableScene: []
+        }
+    }
+
+    /// Each of `buttons` that has a place on the frame, with where it is.
+    func pressableParts(of buttons: [HardwareButton]) -> [(button: HardwareButton, shape: SideButton)] {
+        sideButtons.flatMap { shape in
+            shape.presses.enumerated().filter { buttons.contains($0.element) }.map { ($0.element, shape.part($0.offset)) }
         }
     }
 }
@@ -457,7 +482,12 @@ struct DeviceFrame<Content: View>: View {
     /// Receives drags that start on the bezel, so system edge gestures (Home, Back, Control
     /// Center) don't need to begin on the screen's outermost pixel.
     var onEdgeTouch: ((TouchPhase, CGPoint) -> Void)?
+    /// The buttons the device has. The frame shows Camera Control only with it here.
+    var buttons: [HardwareButton] = []
+    /// Presses a button that was clicked on the frame, or nil to only draw them.
+    var onPress: ((HardwareButton) -> Void)?
     @ViewBuilder var content: Content
+    @State private var hoveredButton: HardwareButton?
     @GestureState private var isEdgeDragging = false
     /// The last point sent for the bezel drag in progress.
     @State private var edgeTouch: CGPoint?
@@ -477,10 +507,12 @@ struct DeviceFrame<Content: View>: View {
                                                style: .continuous)
             ZStack {
                 // Drawn first, so only the part standing out of the band shows.
-                ForEach(Array(style.sideButtons.enumerated()), id: \.offset) { _, button in
-                    let rect = buttonRect(button, in: size, thickness: max(shortSide * style.buttonFraction, 2))
+                ForEach(Array(shownButtons.enumerated()), id: \.offset) { _, button in
+                    let thickness = max(shortSide * style.buttonFraction, 2)
+                    let rect = buttonRect(button, in: size, thickness: button.isFlush ? thickness * 0.4 : thickness)
+                    let lit = hoveredButton.map(button.presses.contains) == true ? 0.3 : 0
                     RoundedRectangle(cornerRadius: min(rect.width, rect.height) / 2)
-                        .fill(LinearGradient(colors: [Color(white: 0.34), Color(white: 0.2)],
+                        .fill(LinearGradient(colors: [Color(white: 0.34 + lit), Color(white: 0.2 + lit)],
                                              startPoint: .top, endPoint: .bottom))
                         .frame(width: rect.width, height: rect.height)
                         .position(x: rect.midX, y: rect.midY)
@@ -515,6 +547,25 @@ struct DeviceFrame<Content: View>: View {
                         .contentShape(outer)
                         .gesture(edgeDrag(in: size, onTouch: onEdgeTouch))
                 }
+                if let onPress {
+                    ForEach(style.pressableParts(of: buttons), id: \.button) { part in
+                        let rect = pressRect(part.shape, in: size, bezel: bezel)
+                        Color.clear
+                            .frame(width: rect.width, height: rect.height)
+                            .contentShape(Rectangle())
+                            .onHover { inside in
+                                if inside { hoveredButton = part.button }
+                                else if hoveredButton == part.button { hoveredButton = nil }
+                            }
+                            .help(part.button.title)
+                            .onTapGesture { onPress(part.button) }
+                            // A drag from here is still one from the bezel.
+                            .gesture(onEdgeTouch.map { edgeDrag(in: size, onTouch: $0) })
+                            .position(x: rect.midX, y: rect.midY)
+                    }
+                    // The control bar has all of these under the same names.
+                    .accessibilityHidden(true)
+                }
                 content
                     .overlay {
                         if screenDimming > 0 {
@@ -531,6 +582,7 @@ struct DeviceFrame<Content: View>: View {
                     .clipShape(screen)
                     .padding(bezel)
             }
+            .coordinateSpace(.named(Self.space))
         }
         .aspectRatio(style.outerAspectRatio(screenAspectRatio: screenAspectRatio), contentMode: .fit)
         .onChange(of: isEdgeDragging) { _, dragging in
@@ -543,7 +595,7 @@ struct DeviceFrame<Content: View>: View {
 
     /// A plain click on the bezel does nothing; a drag starts at the nearest screen edge.
     private func edgeDrag(in size: CGSize, onTouch: @escaping (TouchPhase, CGPoint) -> Void) -> some Gesture {
-        DragGesture(minimumDistance: 3, coordinateSpace: .local)
+        DragGesture(minimumDistance: 3, coordinateSpace: .named(Self.space))
             .updating($isEdgeDragging) { _, dragging, _ in dragging = true }
             .onChanged { drag in
                 if edgeTouch == nil {
@@ -565,17 +617,33 @@ struct DeviceFrame<Content: View>: View {
         orientation ?? (size.width > size.height ? .landscapeRight : .portrait)
     }
 
+    private static var space: String { "deviceFrame" }
+
+    private var shownButtons: [DeviceFrameStyle.SideButton] {
+        style.sideButtons.filter { $0.presses != [.cameraControl] || buttons.contains(.cameraControl) }
+    }
+
+    /// Where a click presses the button: wider than it looks, from outside the frame to the screen.
+    private func pressRect(_ button: DeviceFrameStyle.SideButton, in size: CGSize, bezel: CGFloat) -> CGRect {
+        buttonRect(button, in: size, outside: 10, inside: bezel)
+    }
+
     /// The button's rectangle in frame coordinates. Positions are given for the upright device
     /// and turn with it when the screen is landscape.
     private func buttonRect(_ button: DeviceFrameStyle.SideButton, in size: CGSize, thickness: CGFloat) -> CGRect {
+        // Reaches under the band, so the button meets the frame without a gap.
+        buttonRect(button, in: size, outside: thickness, inside: thickness)
+    }
+
+    private func buttonRect(_ button: DeviceFrameStyle.SideButton, in size: CGSize,
+                            outside: CGFloat, inside: CGFloat) -> CGRect {
         let width = min(size.width, size.height)
         let height = max(size.width, size.height)
-        // Reaches under the band, so the button meets the frame without a gap.
-        let depth = thickness * 2
+        let depth = outside + inside
         let upright: CGRect = switch button.edge {
-        case .leading: CGRect(x: -thickness, y: button.start * height, width: depth, height: button.length * height)
-        case .trailing: CGRect(x: width - thickness, y: button.start * height, width: depth, height: button.length * height)
-        case .top: CGRect(x: button.start * width, y: -thickness, width: button.length * width, height: depth)
+        case .leading: CGRect(x: -outside, y: button.start * height, width: depth, height: button.length * height)
+        case .trailing: CGRect(x: width - inside, y: button.start * height, width: depth, height: button.length * height)
+        case .top: CGRect(x: button.start * width, y: -outside, width: button.length * width, height: depth)
         }
         return turned(upright, in: size)
     }

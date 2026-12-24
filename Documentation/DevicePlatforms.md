@@ -71,7 +71,28 @@ reads the screen from the Mac and which apps cannot notice. iOS holds Lock and V
 for 100 ms, verified on iPhone 16 / iOS 26.5 and on iOS 18.3 and 27.0 simulators; Android sends
 `KEYCODE_SYSRQ`, verified on an Android 17 emulator. Models with a Home button use Lock and Home.
 An iPhone SE simulator (iOS 18.3) handled those as two separate presses and locked the screen in
-every order and timing tried, so the button is refused there before any input.
+every order and timing tried, so both the button and that combination are refused there before any input.
+
+Buttons can be held together (`phone-use press lock+volume_up [ms]`, `buttons` over MCP). They go
+down in the given order and come up in reverse, and a failed or cancelled hold releases them all.
+iOS holds them for 100 ms by default, Android for 600 ms because its screenshot combination needs
+500 ms up to Android 11. On iOS, Lock with a volume button brings up the power off slider about a
+second in (iOS 18.3 and 27.0 simulators, 2.5 s hold). A real iPhone goes on to the Emergency SOS
+countdown and call, so holds over 3 s are refused before any input. On an Android 17 emulator Lock
+with Volume Down takes a screenshot and Lock with Volume Up opens the power menu; neither changes
+the volume or turns the screen off.
+
+The Action button is Telephony page usage `0x0B/0x2D` and Camera Control is `0x90/0x21`.
+SpringBoard runs the Action button's function only after 0.4 s and shows its current setting for a
+shorter press, so it is held for 600 ms by default. Both were verified on iPhone 16 / iOS 26.5: two
+Action presses switched silent mode and back, and Camera Control opened the camera on its second
+press, after a prompt that a phone lying still shows first. Taking a picture with it was not tried. The Action button also works on an iOS
+27.0 simulator; Camera Control does nothing on simulators, so they do not offer it.
+
+`DeviceSummary.buttons` is the one list of what a model has. `list_devices`, the Mac control bar and
+device frame, the web preview and the remote apps all read it, and `DeviceSession` refuses any other
+button before input. It goes by the iPhone's model number and takes a model newer than the ones known
+to have both buttons.
 
 Physical iOS touches are raw universal HID touchscreen reports, except a touch that starts
 within 1.5% of a screen edge (in native portrait coordinates). That whole gesture goes to the
@@ -260,7 +281,7 @@ service, with a bounded liveness round trip before accepting input. A lookup or 
 alone is insufficient: modern guests can silently drop the legacy Indigo channel. Older
 CoreSimulator versions use `SimDeviceLegacyHIDClient` with the Indigo messages Simulator.app builds: single-finger mouse
 events on the touchscreen target, Home and side-button event sources, and consumer-page usages
-for volume and Siri. Back and app switch remain Android-only. Apps launch with
+for volume, Siri and the Action button. Back and app switch remain Android-only. Apps launch with
 `simctl launch --terminate-running-process`.
 
 The preview layer shows the main display's framebuffer IOSurface and refreshes on each damage

@@ -23,7 +23,9 @@ usage: phone-use [--device <name|udid|android:serial|simulator:udid>] <command>
   tap <x> <y>                      normalized 0...1 coordinates
   swipe <x1> <y1> <x2> <y2> [ms]
   longpress <x> <y> [ms]
-  press <\(HardwareButton.allCases.map(\.rawValue).joined(separator: "|"))>
+  press <button>[+<button>...] [ms]
+                                   hold buttons together with +, as in lock+volume_up:
+                                   \(HardwareButton.allCases.map(\.rawValue).joined(separator: ", "))
   screenshot <file.png>
   install <package-path|http(s)-url>
   launch <bundle-id|package-name>
@@ -196,11 +198,14 @@ func run() async throws {
         let ms = arguments.count > 3 ? Int(number(3)) : 800
         try await hub.session(for: deviceQuery).longPress(x: number(1), y: number(2), duration: .milliseconds(ms))
     case "press":
-        guard let button = HardwareButton(rawValue: argument(1)) else {
+        let names = argument(1).split(separator: "+", omittingEmptySubsequences: false)
+        let buttons = names.compactMap { HardwareButton(rawValue: String($0)) }
+        guard buttons.count == names.count else {
             print(usage)
             exit(2)
         }
-        try await hub.session(for: deviceQuery).press(button)
+        let hold: Duration? = arguments.count > 2 ? .milliseconds(Int(number(2))) : nil
+        try await hub.session(for: deviceQuery).press(buttons, duration: hold)
     case "screenshot":
         let path = argument(1)
         let session = try await hub.session(for: deviceQuery)

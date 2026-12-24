@@ -99,14 +99,11 @@ final class FeedRemoteScreen: RemoteScreen {
     var device: DeviceSummary { feed.device }
 
     var capabilities: RemoteDeviceCapabilities {
-        let buttons: [HardwareButton] = device.isAndroid
-            ? [.back, .home, .appSwitch, .volumeUp, .volumeDown, .lock]
-            : [.home, .lock, .volumeUp, .volumeDown]
         // Every platform takes hardware keys and pasted text, including iOS before 27.
         // scrcpy captures sound from Android 11; an unknown version is tried and reports why it failed.
         let audio = device.isAndroid && (device.osMajorVersion == 0 || device.osMajorVersion >= 11)
         // Android video starts on a sleeping display and shows it once it wakes; Home does not wake it.
-        return RemoteDeviceCapabilities(buttons: buttons.map(\.rawValue), canRotate: feed.canRotate, keyboard: true,
+        return RemoteDeviceCapabilities(buttons: device.buttons.map(\.rawValue), canRotate: feed.canRotate, keyboard: true,
                                         keyboardUnavailableReason: nil, clipboard: true, audio: audio,
                                         wake: device.isAndroid)
     }

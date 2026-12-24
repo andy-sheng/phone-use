@@ -66,7 +66,7 @@ private final class TestSession: MCPDeviceSession, @unchecked Sendable {
     func swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, duration: Duration) async throws {
         append("swipe \(fromX),\(fromY) \(toX),\(toY) \(duration)")
     }
-    func press(_ button: HardwareButton, duration: Duration?) async throws { append("button \(button.rawValue)") }
+    func press(_ buttons: [HardwareButton], duration: Duration?) async throws { append("button \(buttons.map(\.rawValue).joined(separator: "+"))") }
     func launchApp(bundleID: String) async throws { append("launch \(bundleID)") }
     func uiTree() async throws -> UITree {
         append("tree")
@@ -541,8 +541,21 @@ final class MCPCommandTests: XCTestCase {
         XCTAssertEqual(session.calls.last, "button screenshot")
         XCTAssertThrowsError(try MCPCommand(name: "button", arguments: ["button": "screenshot", "duration": 2]),
                              "holding the screenshot buttons brings up the power off slider")
+        _ = try await result("button", ["buttons": ["side-button", "volume-down"]], session: session)
+        XCTAssertEqual(session.calls.last, "button lock+volume_down")
+        for arguments: [String: Any] in [[:], ["button": "lock", "buttons": ["lock", "home"]], ["buttons": ["lock"]],
+                                         ["buttons": ["lock", "side-button"]], ["buttons": ["lock", 1]],
+                                         ["buttons": ["lock", "camera"]], ["buttons": ["screenshot", "home"]]] {
+            XCTAssertThrowsError(try MCPCommand(name: "button", arguments: arguments), "\(arguments)")
+        }
+        let calls = session.calls.count
+        let foreign = try await result("button", ["buttons": ["lock", "siri"]], session: session)
+        XCTAssertEqual(foreign["isError"] as? Bool, true)
+        XCTAssertEqual(session.calls.count, calls, "a combination is refused before any of its buttons is pressed")
         let bad = try await result("button", ["button": "siri"], session: session)
         XCTAssertEqual(bad["isError"] as? Bool, true)
+        XCTAssertEqual((bad["content"] as? [[String: Any]])?.first?["text"] as? String,
+                       "iPhone has no siri button. It has back, home, recents, volume-up, volume-down, lock, screenshot.")
         let ui = try await result("describe_ui", [:], session: session)
         XCTAssertNil(ui["isError"])
         XCTAssertEqual(session.calls.last, "tree")
@@ -550,6 +563,8 @@ final class MCPCommandTests: XCTestCase {
         let rows = (list["structuredContent"] as? [String: Any])?["devices"] as? [[String: Any]]
         let capabilities = try XCTUnwrap(rows?.first?["capabilities"] as? [String])
         XCTAssertTrue(capabilities.contains("describe_ui"))
+        XCTAssertEqual(rows?.first?["buttons"] as? [String],
+                       ["back", "home", "recents", "volume-up", "volume-down", "lock", "screenshot"])
         XCTAssertTrue(capabilities.contains("element_targeting"))
         XCTAssertTrue(capabilities.contains("start_recording"))
         XCTAssertTrue(capabilities.contains("type_text"))

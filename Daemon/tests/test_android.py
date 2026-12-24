@@ -489,6 +489,23 @@ class DeviceTests(unittest.TestCase):
         self.assertEqual(self.driver.calls, [("key_down", 24), ("key_up", 24)])
         self.assertEqual(self.device.held_keys, set())
 
+    def test_combined_keys_are_held_together(self):
+        self.device.command({"action": "press", "button": "lock+volume_down", "durationMs": "20"})
+        self.assertEqual(self.driver.calls, [("key_down", 26), ("key_down", 25), ("key_up", 25), ("key_up", 26)])
+        self.assertEqual(self.device.held_keys, set())
+        self.driver.calls.clear()
+        for button in ("lock+siri", "lock+lock", "lock+", "+"):
+            with self.subTest(button=button), self.assertRaises(RpcError):
+                self.device.command({"action": "press", "button": button})
+        self.assertEqual(self.driver.calls, [])
+
+    def test_combined_keys_are_released_when_the_hold_is_cut_short(self):
+        with patch.object(self.device, "_pause", side_effect=RpcError("disconnected", "closing")):
+            with self.assertRaises(RpcError):
+                self.device.command({"action": "press", "button": "lock+volume_down"})
+        self.assertEqual(sorted(self.driver.calls[-2:]), [("key_up", 25), ("key_up", 26)])
+        self.assertEqual(self.device.held_keys, set())
+
     def test_release_is_allowed_after_timeout(self):
         self.device.command({"action": "touch", "phase": "began", "x": "0", "y": "0"})
         self.driver.fail = "capture-timeout"

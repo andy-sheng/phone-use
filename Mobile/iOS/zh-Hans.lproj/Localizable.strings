@@ -15,6 +15,7 @@
 "%lld simulators on the Mac are not running" = "Mac 上有 %lld 台模拟器未运行";
 ", " = "、";
 "4-digit pairing code" = "4 位配对码";
+"Action Button" = "操作按钮";
 "Active %@" = "%@操作";
 "Add" = "添加";
 "Add All (%lld)" = "全部添加（%lld 台）";
@@ -34,6 +35,7 @@
 "Back" = "返回";
 "Back to Device List" = "返回设备列表";
 "Brings it to the top of the floating window" = "放到小窗最上层";
+"Camera Control" = "相机控制";
 "Cancel" = "取消";
 "Cannot Look for Macs on the Local Network" = "无法查找局域网中的 Mac";
 "Cannot look for Macs on the local network. %@" = "无法搜索局域网中的 Mac。%@";
@@ -257,6 +259,7 @@
 "Stop" = "停止录屏";
 "Stop Recording" = "停止录屏";
 "Switch Stage Style" = "切换舞台样式";
+"Take Screenshot on Device" = "在设备上截屏";
 "The %@ clipboard has no text" = "%@ 剪贴板中没有文字";
 "The clipboard of %@ has no text" = "%@ 的剪贴板中没有文字";
 "The connection to %@ was lost" = "与 %@ 的连接已断开";

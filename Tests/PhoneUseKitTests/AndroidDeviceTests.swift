@@ -199,7 +199,7 @@ final class AndroidDeviceTests: XCTestCase {
         try await connection.sendTouch(.began, x: 0.5, y: 0.5)
         try await connection.sendTouch(.ended, x: 0.5, y: 0.5)
         try await connection.swipe(fromX: 0, fromY: 0, toX: 1, toY: 1, duration: .milliseconds(100))
-        try await connection.press(.home, duration: nil)
+        try await connection.press([.home], duration: nil)
         await connection.close()
         let calls = await backend.calls
         XCTAssertEqual(calls.map(\.action), ["touch", "touch", "swipe", "press", "release"])
@@ -314,7 +314,10 @@ final class AndroidDeviceTests: XCTestCase {
                 XCTFail("Invalid duration accepted")
             } catch {}
         }
-        do { try await connection.press(.siri, duration: nil); XCTFail("Siri accepted on Android") } catch {}
+        do { try await connection.press([.siri], duration: nil); XCTFail("Siri accepted on Android") } catch {}
+        do { try await connection.press([.lock, .siri], duration: nil); XCTFail("Siri accepted on Android") } catch {}
+        do { try await connection.press([.action], duration: nil); XCTFail("Action button accepted on Android") } catch {}
+        do { try await connection.press([.cameraControl], duration: nil); XCTFail("Camera Control accepted on Android") } catch {}
         let calls = await backend.calls
         XCTAssertTrue(calls.isEmpty)
     }
@@ -322,13 +325,15 @@ final class AndroidDeviceTests: XCTestCase {
     func testDefaultButtonPressDoesNotRequireKeyDownSupport() async throws {
         let backend = FakeAndroidBackend()
         let connection = try makeConnection(backend)
-        try await connection.press(.back, duration: nil)
-        try await connection.press(.home, duration: .milliseconds(500))
-        try await connection.press(.screenshot, duration: nil)
+        try await connection.press([.back], duration: nil)
+        try await connection.press([.home], duration: .milliseconds(500))
+        try await connection.press([.screenshot], duration: nil)
+        try await connection.press([.lock, .volumeDown], duration: nil)
         let calls = await backend.calls
         XCTAssertEqual(calls[0].params, ["button": "back"])
         XCTAssertEqual(calls[1].params, ["button": "home", "durationMs": "500"])
         XCTAssertEqual(calls[2].params, ["button": "screenshot"])
+        XCTAssertEqual(calls[3].params, ["button": "lock+volume_down"])
     }
 
     func testRotationStopsInputButStillAllowsRelease() async throws {

@@ -36,6 +36,8 @@ logger = logging.getLogger("devicehubd.android")
 # KEYCODE_SYSRQ, the system screenshot key: unlike screencap it saves the picture on the device.
 KEYS = {"home": 3, "back": 4, "volume_up": 24, "volume_down": 25, "lock": 26, "screenshot": 120, "app_switch": 187,
         "wake": 224}
+# Up to Android 11 the screenshot combination acts only once its keys have been down for 500 ms.
+COMBINATION_HOLD = 0.6
 # USB HID usage -> Android KeyEvent.KEYCODE_* on the US keyboard.
 KEYBOARD_CODES = {
     **{usage: 29 + usage - 4 for usage in range(4, 30)},   # A–Z
@@ -533,17 +535,22 @@ class AndroidDevice:
                 self._send_touch(ACTION_MOVE, point)
 
     def _press(self, params: dict[str, str], owner: str) -> None:
-        key = KEYS.get(params.get("button", ""))
-        if key is None:
+        """Buttons joined with "+" go down in order, are held together and come up in reverse."""
+        keys = [KEYS.get(name) for name in params.get("button", "").split("+")]
+        if None in keys or len(set(keys)) != len(keys):
             raise RpcError("unsupported", "Unsupported Android hardware button")
-        duration = self._number(params, "durationMs", 1, 30_000) if "durationMs" in params else None
+        hold = COMBINATION_HOLD if len(keys) > 1 else 0
+        if "durationMs" in params:
+            hold = self._number(params, "durationMs", 1, 30_000) / 1000
         self._check_input()
-        self.held_keys.add(key)
-        self.driver.key(KEY_DOWN, key)
-        if duration is not None:
-            self._pause(duration / 1000)
-        self.driver.key(KEY_UP, key)
-        self.held_keys.discard(key)
+        for key in keys:
+            self.held_keys.add(key)
+            self.driver.key(KEY_DOWN, key)
+        if hold:
+            self._pause(hold)
+        for key in reversed(keys):
+            self.driver.key(KEY_UP, key)
+            self.held_keys.discard(key)
 
     def _stroke(self, code: int, meta: int = 0) -> None:
         self.held_keys.add(code)

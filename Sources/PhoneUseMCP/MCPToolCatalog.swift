@@ -4,7 +4,7 @@ import PhoneUseKit
 /// Public names follow sim-use's cross-platform verbs. Older PhoneUse names remain callable.
 enum MCPToolCatalog {
     static let aliases = ["get_screen": "screenshot", "press_button": "button", "ui": "describe_ui", "snapshot_ui": "describe_ui"]
-    static let buttonNames = ["home", "lock", "side-button", "siri", "volume-up", "volume-down", "back", "recents", "screenshot"]
+    static let buttonNames = HardwareButton.allCases.map(\.mcpName) + ["side-button"]
 
     static let definitions: [[String: Any]] = {
         let device: [String: Any] = ["type": "string", "minLength": 1,
@@ -246,8 +246,12 @@ enum MCPToolCatalog {
             tool("gesture", "Perform a single-finger preset using the actual screen size. scroll-up moves content UP (page DOWN); other directions name finger movement. Edge gestures may open system UI depending on the OS. duration defaults to 0.5 seconds for scrolls, 0.3 for edges. iOS directions use native portrait coordinates." + observe,
                  fields(["preset": ["type": "string", "enum": MCPGesture.allCases.map(\.rawValue)],
                          "duration": duration]), required: ["preset"]),
-            tool("button", "Press a hardware button. side-button maps to lock; recents is Android app switch. back/recents are Android-only and siri is iOS-only. screenshot takes the device's own system screenshot (side button and volume up on iPhone; unavailable on models with a Home button), which saves a picture to its photo library and triggers the app's screenshot handling, such as a share panel; to only see the screen, use the screenshot tool instead. Optional hold duration is in seconds and does not apply to screenshot." + observe,
-                 fields(["button": ["type": "string", "enum": buttonNames], "duration": duration]), required: ["button"]),
+            tool("button", "Press a hardware button of the device, or hold several together with buttons, such as [\"side-button\", \"volume-up\"] for an iPhone screenshot or [\"side-button\", \"volume-down\"] for an Android one. They go down in the given order and come up in reverse. side-button maps to lock; recents is Android app switch. list_devices names the buttons each device has under buttons. action is iPhone's Action button and runs what the user assigned to it, such as switching silent mode; with a duration under 0.4 it only shows that setting. camera-control is iPhone's camera button: it opens the camera, on a phone lying still only when pressed a second time, and is the shutter there. screenshot takes the device's own system screenshot (side button and volume up on iPhone; unavailable on models with a Home button), which saves a picture to its photo library and triggers the app's screenshot handling, such as a share panel; to only see the screen, use the screenshot tool instead. Optional hold duration is in seconds and does not apply to screenshot. On iOS, side-button with a volume button brings up the power off slider when held for 2 seconds; more than 3 is refused because iPhone then calls emergency services." + observe,
+                 fields(["button": ["type": "string", "enum": buttonNames],
+                         "buttons": ["type": "array", "minItems": 2, "uniqueItems": true,
+                                     "items": ["type": "string", "enum": buttonNames.filter { $0 != "screenshot" }],
+                                     "description": "Buttons to hold together, in the order they go down. Use instead of button."],
+                         "duration": duration]), oneOf: [["button"], ["buttons"]]),
             tool("install_app", "Install an application from a Mac file or HTTP(S) download link on the selected ready device. Supply a signed IPA for physical iOS or a single APK for Android. iOS Simulator accepts a local Simulator-built .app or a download ZIP with one top-level Simulator-built .app. An existing app may be updated.",
                  ["device": device, "path": ["type": "string", "minLength": 1, "description": "Absolute package path on the Mac running PhoneUse."],
                   "url": ["type": "string", "format": "uri", "description": "Direct HTTP(S) package download link."]],
@@ -259,4 +263,18 @@ enum MCPToolCatalog {
         ]
     }()
 
+}
+
+extension HardwareButton {
+    /// The name agents use, spelled like the other buttons and tools of the MCP server.
+    var mcpName: String {
+        self == .appSwitch ? "recents" : rawValue.replacingOccurrences(of: "_", with: "-")
+    }
+
+    /// Also takes `side-button` and the raw names of older clients.
+    init?(mcpName: String) {
+        let name = mcpName == "side-button" ? Self.lock.mcpName : mcpName
+        guard let button = Self.allCases.first(where: { $0.mcpName == name || $0.rawValue == name }) else { return nil }
+        self = button
+    }
 }

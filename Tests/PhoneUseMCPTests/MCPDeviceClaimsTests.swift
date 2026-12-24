@@ -42,7 +42,7 @@ private final class TapSession: MCPDeviceSession, @unchecked Sendable {
     func tap(x: Double, y: Double) async throws { taps.value += 1 }
     func longPress(x: Double, y: Double, duration: Duration) async throws {}
     func swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, duration: Duration) async throws {}
-    func press(_ button: HardwareButton, duration: Duration?) async throws {}
+    func press(_ buttons: [HardwareButton], duration: Duration?) async throws {}
     func launchApp(bundleID: String) async throws {}
     func uiTree() async throws -> UITree { throw DeviceHubError.connectionClosed }
     func activate(_ selector: UISelector) async throws {}

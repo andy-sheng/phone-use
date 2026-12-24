@@ -819,7 +819,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                                     cancel: { managementTask?.cancel() })
             } else if showsDeviceFrame {
                 DeviceScreenView(screen: screen, stream: liveStream, allowsInput: allowsInput,
-                                 frameStyle: frameStyle(for: device), zoom: zoom,
+                                 frameStyle: frameStyle(for: device), buttons: device.buttons, zoom: zoom,
                                  onFitScale: { fitScale = $0 }, isCompact: isCompact,
                                  compactWindow: isCompact ? compactWindow : nil) {
                     DeviceStandbyView(device: device,
@@ -1376,6 +1376,32 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                 .disabled(busy)
             ControlBarButton(L("Volume down"), systemImage: "speaker.wave.1") { screen.press(.volumeDown) }
             ControlBarButton(L("Volume up"), systemImage: "speaker.wave.3") { screen.press(.volumeUp) }
+            moreButtonsMenu
+        }
+    }
+
+    /// The buttons that are pressed only now and then, as far as this model has them.
+    @ViewBuilder
+    private var moreButtonsMenu: some View {
+        let items = (model.selectedDevice?.buttons ?? []).compactMap { button in button.menuSymbol.map { (button, $0) } }
+        if !items.isEmpty {
+            Menu {
+                ForEach(items, id: \.0) { button, symbol in
+                    Button(button.title, systemImage: symbol) { screen.press(button) }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .medium))
+                    .frame(width: 36, height: 32)
+                    .contentShape(Capsule())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(L("More buttons"))
+            .accessibilityLabel(L("More buttons"))
+            .accessibilityIdentifier("device.moreButtons")
         }
     }
 
@@ -1539,6 +1565,35 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
         .toggleStyle(.button)
         .labelStyle(.iconOnly)
         .help(isActive ? L("Hide \(tab.title)") : L("Show \(tab.title)"))
+    }
+}
+
+extension HardwareButton {
+    /// What it does, for its tooltip or menu item.
+    var title: String {
+        switch self {
+        case .home: L("Home")
+        case .back: L("Back")
+        case .appSwitch: L("Recent apps")
+        case .lock: L("Lock screen")
+        case .volumeUp: L("Volume up")
+        case .volumeDown: L("Volume down")
+        case .action: L("Action button")
+        case .cameraControl: L("Camera Control")
+        case .siri: "Siri"
+        case .screenshot: L("Take a screenshot on the device")
+        }
+    }
+
+    /// Its symbol in the control bar's menu, or nil for a button with a place of its own on the bar.
+    fileprivate var menuSymbol: String? {
+        switch self {
+        case .home, .back, .appSwitch, .lock, .volumeUp, .volumeDown: nil
+        case .action: "button.programmable"
+        case .cameraControl: "camera"
+        case .siri: "siri"
+        case .screenshot: "photo.badge.arrow.down"
+        }
     }
 }
 

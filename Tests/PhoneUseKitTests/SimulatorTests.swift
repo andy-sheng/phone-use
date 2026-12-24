@@ -105,8 +105,8 @@ final class SimulatorTests: XCTestCase {
         XCTAssertNil(SimulatorInput.button(.back))
         XCTAssertNil(SimulatorInput.button(.appSwitch))
         // A long side-button hold does not lock the simulator.
-        XCTAssertEqual(SimulatorInput.defaultHold(.lock), .milliseconds(100))
-        XCTAssertEqual(SimulatorInput.defaultHold(.siri), .seconds(1))
+        XCTAssertEqual(SimulatorInput.defaultHold([.lock]), .milliseconds(100))
+        XCTAssertEqual(SimulatorInput.defaultHold([.siri]), .seconds(1))
     }
 
     func testCoordinatesOutsideTheScreenAreRejected() {

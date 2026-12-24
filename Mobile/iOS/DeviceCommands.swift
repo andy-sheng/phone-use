@@ -67,6 +67,10 @@ struct DeviceCommands: Commands {
                 press(L("Lock"), "lock", "l", .command)
                 press(L("Volume Up"), "volume_up")
                 press(L("Volume Down"), "volume_down")
+                press(L("Action Button"), "action")
+                press(L("Camera Control"), "camera_control")
+                press("Siri", "siri")
+                press(L("Take Screenshot on Device"), "screenshot")
             }
             Section {
                 command(L("Rotate Left"), .rotate(.left), enabled: screen?.canRotate == true)

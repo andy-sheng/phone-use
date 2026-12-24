@@ -9,7 +9,8 @@ protocol DeviceConnection: Sendable {
     func tap(x: Double, y: Double) async throws
     func longPress(x: Double, y: Double, duration: Duration) async throws
     func swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, duration: Duration) async throws
-    func press(_ button: HardwareButton, duration: Duration?) async throws
+    /// Several buttons go down in order, are held together and come up in reverse.
+    func press(_ buttons: [HardwareButton], duration: Duration?) async throws
     func screenshot() async throws -> CGImage
     func launchApp(bundleID: String) async throws
     func uiTree() async throws -> UITree

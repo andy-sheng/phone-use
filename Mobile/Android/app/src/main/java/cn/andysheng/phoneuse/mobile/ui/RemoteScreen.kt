@@ -65,12 +65,16 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardHide
 import androidx.compose.material.icons.outlined.LibraryAdd
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.NightsStay
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.ScreenRotation
+import androidx.compose.material.icons.outlined.Screenshot
 import androidx.compose.material.icons.outlined.SignalWifiStatusbarConnectedNoInternet4
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -130,6 +134,10 @@ private val hardwareButtons = listOf(
     Button("volume_up", R.string.volume_up, Icons.AutoMirrored.Outlined.VolumeUp),
     Button("volume_down", R.string.volume_down, Icons.AutoMirrored.Outlined.VolumeDown),
     Button("lock", R.string.lock, Icons.Outlined.Lock),
+    Button("action", R.string.action_button, Icons.Outlined.TouchApp),
+    Button("camera_control", R.string.camera_control, Icons.Outlined.PhotoCamera),
+    Button("siri", R.string.siri, Icons.Outlined.Mic),
+    Button("screenshot", R.string.screenshot_on_device, Icons.Outlined.Screenshot),
 )
 
 private const val FULL_SCREEN_KEY = "remoteScreenFullScreen"

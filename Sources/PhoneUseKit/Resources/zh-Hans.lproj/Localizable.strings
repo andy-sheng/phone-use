@@ -6,6 +6,8 @@
 "%@ is not ready (%@)" = "%@ 尚未就绪（%@）";
 "%@ is not running (%@). Open %@ first." = "%@ 未运行（%@），请先打开 %@。";
 "%@ needs about %@ free to hold the snapshot; it has %@." = "保存快照需要 %@ 有约 %@ 可用空间，目前只有 %@。";
+"%@ on %@" = "%2$@ 上的 %1$@";
+"%@ on Android" = "Android 上的 %@";
 "%@ on iOS" = "iOS 上的 %@";
 "%@: %@" = "%@：%@";
 "%lld shared snapshot files are missing from %@, such as %@." = "%2$@ 中缺少 %1$lld 个快照共享文件，例如 %3$@。";
@@ -34,6 +36,7 @@
 "Another text input is in progress on this simulator" = "此模拟器上正在进行另一次文字输入";
 "app resizing on this simulator" = "在此模拟器上调整 App 尺寸";
 "Audio" = "声音";
+"Buttons pressed together must be different" = "同时按下的按键不能重复";
 "camera access for USB screen capture was denied" = "USB 画面采集（相机权限被拒绝）";
 "Cannot browse the sandbox of %@. Check list_apps containerAccessible, unlock the device, and confirm Xcode recognizes it. %@" = "无法浏览 %@ 的沙箱。请确认 list_apps 中的 containerAccessible，解锁设备，并确认 Xcode 能识别它。%@";
 "Cannot determine the device passcode state" = "无法确定设备是否设有密码";
@@ -68,6 +71,7 @@
 "Forwarding sound requires Android 11 or later" = "转发声音需要 Android 11 或更高版本";
 "Hibernated" = "已休眠";
 "Hibernating this device" = "休眠此设备";
+"Hold Lock and a volume button for at most 3 seconds. iPhone calls emergency services when they stay down" = "锁屏键和音量键最多同时按住 3 秒。按住更久，iPhone 会拨打紧急求助电话";
 "Install the iOS %@ simulator runtime (%@) in Xcode > Settings > Components, then resume again." = "请在“Xcode › 设置 › 组件”中安装 iOS %@ 模拟器运行时（%@），然后重新恢复。";
 "Invalid GPX file: %@" = "GPX 文件格式无效：%@";
 "iOS Simulator (install Xcode and select it with xcode-select)" = "iOS 模拟器（请安装 Xcode，并用 xcode-select 选择它）";
@@ -165,6 +169,7 @@
 "The resizable app session has ended" = "调整应用尺寸的会话已结束";
 "The screen recording was not saved" = "录屏未保存";
 "The screen recording was not saved." = "录屏未保存。";
+"The screenshot button takes no other buttons and no duration" = "截屏键不能与其他按键同时按，也不能指定时长";
 "The screenshot could not be decoded" = "无法解码截图";
 "The selected simulator model and runtime are unavailable or incompatible." = "所选的模拟器机型和系统版本不可用或不兼容。";
 "the session has already completed its handshake" = "会话中不应再次握手";

@@ -169,10 +169,12 @@ actor AndroidDeviceConnection: DeviceConnection {
                                          "durationMs": Self.milliseconds(duration)])
     }
 
-    func press(_ button: HardwareButton, duration: Duration?) async throws {
-        guard button != .siri else { throw DeviceHubError.capabilityUnavailable("Siri on Android") }
+    func press(_ buttons: [HardwareButton], duration: Duration?) async throws {
+        if let button = buttons.first(where: { [.siri, .action, .cameraControl].contains($0) }) {
+            throw DeviceHubError.capabilityUnavailable(L("\(button.rawValue) on Android"))
+        }
         try requireOpen()
-        var params = ["button": button.rawValue]
+        var params = ["button": buttons.map(\.rawValue).joined(separator: "+")]
         if let duration { params["durationMs"] = try Self.milliseconds(duration) }
         _ = try await request("press", params)
     }

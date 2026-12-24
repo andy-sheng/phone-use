@@ -1030,6 +1030,10 @@ struct RemoteScreenView: View {
         (name: "volume_up", title: L("Volume Up"), symbol: "speaker.wave.3"),
         (name: "volume_down", title: L("Volume Down"), symbol: "speaker.wave.1"),
         (name: "lock", title: L("Lock"), symbol: "lock"),
+        (name: "action", title: L("Action Button"), symbol: "button.programmable"),
+        (name: "camera_control", title: L("Camera Control"), symbol: "camera"),
+        (name: "siri", title: "Siri", symbol: "siri"),
+        (name: "screenshot", title: L("Take Screenshot on Device"), symbol: "photo.badge.arrow.down"),
     ]
 }
 

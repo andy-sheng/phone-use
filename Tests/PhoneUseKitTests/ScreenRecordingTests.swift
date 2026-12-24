@@ -296,17 +296,35 @@ final class ScreenRecordingTests: XCTestCase {
     }
 
     func testScreenshotHoldsSideButtonAndVolumeUpTogether() async throws {
-        let buttons = try HardwareButton.screenshot.iOSButtons(hasHomeButton: false)
+        let buttons = try HardwareButton.iOSButtons([.screenshot], duration: nil, hasHomeButton: false)
         XCTAssertEqual(buttons, [.lock, .volumeUp])
-        XCTAssertEqual(try HardwareButton.lock.iOSButtons(hasHomeButton: true), [.lock])
-        XCTAssertThrowsError(try HardwareButton.screenshot.iOSButtons(hasHomeButton: true))
+        XCTAssertEqual(try HardwareButton.iOSButtons([.lock], duration: nil, hasHomeButton: true), [.lock])
+        for refused: [HardwareButton] in [[.screenshot], [.lock, .home], [.home, .lock]] {
+            XCTAssertThrowsError(try HardwareButton.iOSButtons(refused, duration: nil, hasHomeButton: true))
+        }
         // A longer hold brings up the power off and Emergency SOS sliders.
-        XCTAssertEqual(HardwareButton.screenshot.defaultHold, .milliseconds(100))
-        XCTAssertEqual(SimulatorInput.defaultHold(.screenshot), .milliseconds(100))
+        XCTAssertEqual(HardwareButton.defaultHold(buttons), .milliseconds(100))
+        XCTAssertEqual(SimulatorInput.defaultHold(buttons), .milliseconds(100))
 
         var events: [String] = []
         try await HardwareButton.hold(buttons, for: .milliseconds(1)) { events.append("\($0.rawValue) \($1 ? "down" : "up")") }
         XCTAssertEqual(events, ["lock down", "volume_up down", "volume_up up", "lock up"])
+    }
+
+    func testCombinationsAreCheckedBeforeAnyButtonIsPressed() throws {
+        XCTAssertNoThrow(try HardwareButton.check([.lock, .volumeUp, .volumeDown], duration: .seconds(1)))
+        XCTAssertThrowsError(try HardwareButton.check([], duration: nil))
+        XCTAssertThrowsError(try HardwareButton.check([.lock, .lock], duration: nil))
+        XCTAssertThrowsError(try HardwareButton.check([.screenshot, .home], duration: nil))
+        XCTAssertThrowsError(try HardwareButton.check([.screenshot], duration: .seconds(1)))
+
+        // iPhone places an emergency call when the side button and a volume button stay down.
+        for volume in [HardwareButton.volumeUp, .volumeDown] {
+            XCTAssertNoThrow(try HardwareButton.iOSButtons([volume, .lock], duration: .seconds(3), hasHomeButton: false))
+            XCTAssertThrowsError(try HardwareButton.iOSButtons([volume, .lock], duration: .seconds(3.1), hasHomeButton: false))
+        }
+        XCTAssertNoThrow(try HardwareButton.iOSButtons([.volumeUp, .volumeDown], duration: .seconds(10), hasHomeButton: false))
+        XCTAssertNoThrow(try HardwareButton.iOSButtons([.lock], duration: .seconds(10), hasHomeButton: false))
     }
 
     func testFailedPressReleasesEveryButtonThatMayBeDown() async {

@@ -24,6 +24,7 @@
 "Accept the Allow USB debugging prompt on the device." = "在设备上的“允许 USB 调试”提示中点“允许”。";
 "Accept the Allow USB debugging prompt on the device. You can select Always allow from this computer." = "在设备上的“允许 USB 调试”提示中点“允许”，可以勾选“始终允许使用这台计算机进行调试”。";
 "Accessible" = "可访问";
+"Action button" = "操作按钮";
 "Active %@" = "%@操作";
 "Actual Size" = "实际大小";
 "Actual size (⌘1)" = "实际大小 (⌘1)";
@@ -59,6 +60,7 @@
 "Build" = "内部版本";
 "Bundle identifier, e.g. com.apple.Preferences" = "Bundle ID，例如 com.apple.Preferences";
 "Calculating…" = "正在计算…";
+"Camera Control" = "相机控制";
 "Cancel" = "取消";
 "Cannot eject the volume. Close any files that are in use first.\n%@" = "无法弹出卷，请先关闭正在使用的文件。\n%@";
 "Cannot list the apps. %@\n%@" = "无法获取应用。%@\n%@";
@@ -193,6 +195,7 @@
 "Hide side panel (⌥⌘0)" = "隐藏侧边面板 (⌥⌘0)";
 "Hides after %lld min idle" = "空闲 %lld 分钟后隐藏";
 "Hides this activity notice. Operations on the device continue." = "隐藏当前活动提示，设备上的操作会继续。";
+"Home" = "主屏幕";
 "Home (⇧⌘H)" = "主屏幕 (⇧⌘H)";
 "Hot; may be throttled" = "严重发热，可能降频";
 "http:// or https://" = "http:// 或 https://";
@@ -241,6 +244,7 @@
 "Memory %@" = "内存 %@";
 "Model" = "机型";
 "More" = "更多";
+"More buttons" = "更多按键";
 "More device actions" = "更多设备操作";
 "Mounted" = "已挂载";
 "Mounted read-only. Preview files, or drag them to the Mac to export." = "只读挂载，可预览或拖到 Mac 导出。";
@@ -396,6 +400,7 @@
 "System" = "系统";
 "System version" = "系统版本";
 "Tablet" = "平板";
+"Take a screenshot on the device" = "在设备上截屏";
 "Tap Trust when it asks whether to trust this computer, then enter the passcode." = "出现“要信任此电脑吗？”时，轻点“信任”并输入密码。";
 "Temperature" = "温度";
 "The %@ daemon did not start." = "%@ 守护进程未能启动。";

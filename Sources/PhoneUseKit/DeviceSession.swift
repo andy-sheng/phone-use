@@ -313,7 +313,16 @@ public final class DeviceSession: @unchecked Sendable {
     }
 
     public func press(_ button: HardwareButton, duration: Duration? = nil) async throws {
-        try await connection.press(button, duration: duration)
+        try await press([button], duration: duration)
+    }
+
+    /// Holds several buttons together, as with Lock and Volume Up. They go down in the given order.
+    public func press(_ buttons: [HardwareButton], duration: Duration? = nil) async throws {
+        try HardwareButton.check(buttons, duration: duration)
+        if let missing = buttons.first(where: { !device.buttons.contains($0) }) {
+            throw DeviceHubError.capabilityUnavailable(L("\(missing.rawValue) on \(device.modelName ?? device.platformName)"))
+        }
+        try await connection.press(buttons, duration: duration)
     }
 
     /// Turns the display on without unlocking. Android takes KEYCODE_WAKEUP, which leaves a

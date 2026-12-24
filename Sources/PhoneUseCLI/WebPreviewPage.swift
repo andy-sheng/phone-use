@@ -1,4 +1,20 @@
+import PhoneUseKit
+
 extension WebPreviewServer {
+    /// Menu options for the buttons without a place of their own in the button row.
+    static func moreButtons(_ buttons: [HardwareButton]) -> String {
+        buttons.compactMap { button in
+            let title: String? = switch button {
+            case .home, .back, .appSwitch, .lock, .volumeUp, .volumeDown: nil
+            case .action: "Action button"
+            case .cameraControl: "Camera Control"
+            case .siri: "Siri"
+            case .screenshot: "Screenshot on device"
+            }
+            return title.map { "<option value=\"\(button.rawValue)\">\($0)</option>" }
+        }.joined()
+    }
+
     static let page = """
     <!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -18,6 +34,8 @@ extension WebPreviewServer {
     button{border:0;background:transparent;color:#bec5d0;border-radius:8px;height:34px;min-width:40px;padding:0 12px;font:inherit;cursor:pointer}
     button:hover{background:#ffffff0c;color:#fff}button:active{background:#ffffff16}button:focus-visible{outline:2px solid #9dbaf9;outline-offset:2px}
     button:disabled{opacity:.4;cursor:wait}.divider{height:18px;width:1px;background:#ffffff12;margin:0 4px}
+    select{appearance:none;border:0;background:transparent;color:#bec5d0;border-radius:8px;height:34px;width:64px;padding:0 12px;font:inherit;cursor:pointer}
+    select:hover{background:#ffffff0c;color:#fff}select:focus-visible{outline:2px solid #9dbaf9;outline-offset:2px}select:disabled{opacity:.4;cursor:wait}option{color:#111;background:#fff}
     #status{height:24px;line-height:24px;margin:0;color:#7e8796;font-size:11px}#status[data-error=true]{color:#f7a99b}
     @media(max-width:380px){nav{gap:0;padding:6px}button{padding:0 9px;min-width:34px}}
     </style><header><span>PhoneUse</span><span id="connection">Connecting</span></header>
@@ -30,7 +48,8 @@ extension WebPreviewServer {
     <button data-button="app_switch" ANDROID_HIDDEN title="Recents">Recents</button><span class="divider"></span>
     <button data-button="volume_down" aria-label="Volume down" title="Volume down">Volume −</button>
     <button data-button="volume_up" aria-label="Volume up" title="Volume up">＋</button>
-    <button data-button="lock" title="Lock / wake">Lock</button><span class="divider"></span>
+    <button data-button="lock" title="Lock / wake">Lock</button>
+    <select id="more" aria-label="More buttons" title="More buttons"><option value="">More</option>MORE_BUTTONS</select><span class="divider"></span>
     <button id="reconnect" aria-label="Reconnect" title="Reconnect">↻</button></nav>
     <p id="status" role="status" aria-live="polite"></p><script>
     // The page is written in English. In a browser set to Simplified Chinese it reads from this
@@ -41,7 +60,9 @@ extension WebPreviewServer {
       'Phone screen: click, press and hold, or drag':'手机画面：点击、长按或拖动操作',
       'Click, press and hold, or drag; Esc cancels':'点击、长按或拖动；Esc 取消', 'Release to send; Esc cancels':'松开后执行；Esc 取消',
       'Device buttons':'设备按键', 'Back':'返回', 'Home':'主屏幕', 'Recents':'多任务', 'Volume −':'音量 −',
-      'Volume down':'减小音量', 'Volume up':'增大音量', 'Lock':'锁屏', 'Lock / wake':'锁屏 / 唤醒', 'Reconnect':'重新连接',
+      'Volume down':'减小音量', 'Volume up':'增大音量', 'Lock':'锁屏', 'Lock / wake':'锁屏 / 唤醒',
+      'More':'更多', 'More buttons':'更多按键', 'Action button':'操作按钮', 'Camera Control':'相机控制', 'Screenshot on device':'在设备上截屏',
+      'Reconnect':'重新连接',
       'Working…':'操作中…', 'Canceled':'已取消', 'The operation failed':'操作失败', '{0} (not retried)':'{0}（未自动重试）',
       'The screen has rotated. Try again':'画面方向已变化，请重新操作',
       'Coordinates must be between 0 and 1':'坐标必须在 0 到 1 之间',
@@ -64,7 +85,8 @@ extension WebPreviewServer {
     </script><script id="controls">
     const screen = document.getElementById('screen');
     const status = document.getElementById('status');
-    const buttons = [...document.querySelectorAll('button[data-button]')];
+    const more = document.getElementById('more');
+    const buttons = [...document.querySelectorAll('button[data-button]'), more];
     const token = document.querySelector('meta[name="phoneuse-token"]').content;
     let busy = false, gesture = null;
     function message(text, error = false) { status.textContent = text; status.dataset.error = String(error); }
@@ -117,7 +139,9 @@ extension WebPreviewServer {
     screen.addEventListener('contextmenu', event => event.preventDefault());
     window.addEventListener('blur', cancelGesture);
     window.addEventListener('keydown', event => { if (event.key === 'Escape') cancelGesture(); });
-    buttons.forEach(button => button.addEventListener('click', () => send({action:'press',button:button.dataset.button})));
+    for (const button of buttons) if (button !== more)
+      button.addEventListener('click', () => send({action:'press',button:button.dataset.button}));
+    more.addEventListener('change', () => { const button = more.value; more.value = ''; send({action:'press',button}); });
     </script><script id="player">
     const canvas = document.getElementById('video'), fallback = document.getElementById('fallback');
     const connection = document.getElementById('connection');

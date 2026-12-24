@@ -1,4 +1,5 @@
 import Foundation
+import PhoneUseKit
 import XCTest
 @testable import PhoneUseCLI
 
@@ -11,6 +12,15 @@ final class WebInputTests: XCTestCase {
                        .swipe(0, 1, 1, 0, milliseconds: 300, aspect: 0.5))
         XCTAssertEqual(try decode(#"{"action":"press","button":"home"}"#), .press(.home))
         XCTAssertEqual(try decode(#"{"action":"press","button":"back"}"#), .press(.back))
+        XCTAssertEqual(try decode(#"{"action":"press","button":"camera_control"}"#), .press(.cameraControl))
+    }
+
+    @MainActor func testPageOffersEveryButtonOfTheDevice() {
+        for button in HardwareButton.allCases {
+            let inRow = WebPreviewServer.page.contains("data-button=\"\(button.rawValue)\"")
+            let inMenu = WebPreviewServer.moreButtons([button]).contains("value=\"\(button.rawValue)\"")
+            XCTAssertNotEqual(inRow, inMenu, button.rawValue)
+        }
     }
 
     func testRejectsInvalidCoordinatesDurationsAndActions() {

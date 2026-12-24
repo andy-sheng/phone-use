@@ -51,7 +51,7 @@ struct MCPCommand {
         case longPress(Double, Double, Duration)
         case swipe(Double, Double, Double, Double, Duration)
         case gesture(MCPGesture, Duration)
-        case button(HardwareButton, Duration?)
+        case button([HardwareButton], Duration?)
         case launchApp(String)
         case installApp(URL)
         case listApps(String?)
@@ -285,16 +285,27 @@ struct MCPCommand {
             }
             action = .gesture(preset, try duration(default: preset.isScroll ? 0.5 : 0.3)!)
         case "button":
-            let raw = try Self.string(arguments, "button")!
-            let aliases = ["recents": "app_switch", "side-button": "lock", "volume-up": "volume_up", "volume-down": "volume_down"]
-            guard let button = HardwareButton(rawValue: aliases[raw] ?? raw) else {
-                throw ToolFailure(message: "Unknown button '\(raw)'. See button in tools/list.")
+            guard (arguments["button"] == nil) != (arguments["buttons"] == nil) else {
+                throw ToolFailure(message: "Provide either button, or buttons to hold together.")
+            }
+            let names: [String]
+            if arguments["buttons"] != nil {
+                guard let list = arguments["buttons"] as? [String], list.count > 1 else {
+                    throw ToolFailure(message: "'buttons' must be a list of at least two button names.")
+                }
+                names = list
+            } else {
+                names = [try Self.string(arguments, "button")!]
+            }
+            let buttons = try names.map { raw in
+                guard let button = HardwareButton(mcpName: raw) else {
+                    throw ToolFailure(message: "Unknown button '\(raw)'. See button in tools/list.")
+                }
+                return button
             }
             let hold = try duration()
-            guard button != .screenshot || hold == nil else {
-                throw ToolFailure(message: "duration does not apply to the screenshot button. Holding those buttons would bring up the power off slider.")
-            }
-            action = .button(button, hold)
+            try HardwareButton.check(buttons, duration: hold)
+            action = .button(buttons, hold)
         case "install_app":
             let path = try Self.string(arguments, "path", optional: true)
             let url = try Self.string(arguments, "url", optional: true)
