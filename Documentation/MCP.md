@@ -142,6 +142,7 @@ PhoneUse 窗口右侧的“界面结构”页签会实时显示同一份 `descri
 | `install_app` | `path` 或 `url` | 选择 Mac 上的绝对路径或 HTTP(S) 直链。iOS 真机使用签名 IPA，Android 使用单个 APK。iOS 模拟器使用本地 .app 或顶层包含一个模拟器版 .app 的网络 ZIP。成功后返回目标设备标识、包文件名和 `installed: true`。 |
 | `launch_app` | `bundle_id` | iOS bundle ID 或 Android 包名/activity，启动或重新启动已安装的应用；正在运行的应用会先结束再启动（Android 使用 `am force-stop`） |
 | `type_text` | `text`，可选元素选择器 | 所有设备支持 Unicode。Android 和 iOS 真机经设备剪贴板整段粘贴，模拟器的 US 键盘文本逐键输入；指定选择器时先激活文本框（Android 先点击该控件） |
+| `read_clipboard` | 无 | 只读取设备剪贴板中的文字和图片，不改动剪贴板，也不发送输入 |
 
 `connect_device` 等待设备会话打开后返回 `session_connected: true` 和 `preview_requested: true`；
 这不代表已收到视频首帧（`first_frame_verified: false`）。窗口可见时启动预览，后台无窗口时保留请求，
@@ -368,6 +369,15 @@ iOS 真机由守护进程经已有设备连接调用 CoreDevice 剪贴板服务�
 不支持的输入在激活文本框前拒绝。
 未指定选择器时，应先点击输入框；指定选择器时，目标必须为文本输入控件。
 键盘发送途中出错会释放按键和修饰键，提示先检查已输入的内容，不自动重放整段文字。
+
+`read_clipboard` 按顺序返回剪贴板中的每个项目 `items`，包含 `text`、全文字符数 `characters` 和类型标识 `types`。
+网页等富文本转换为纯文本，链接返回网址。所有项目的文字合计超过 10000 个字符时截断，并标记 `truncated: true`。
+图片项目另有 `image`，说明类型、字节数和像素尺寸；前 4 张缩小到最长边 1280 像素后随结果返回（`shown: true`）。
+iPhone 和 iPad 真机只读取每个项目的首选格式，一次读取的图片合计超过 32 MB 时，超出的图片只返回说明。
+Android 只提供文字，没有文字和系统拒绝读取都在等待 3 秒后返回空的 `items`；
+读取到其他应用复制的内容时，Android 可能在屏幕上短暂提示剪贴板已被读取。
+剪贴板可能含有密码等隐私内容，仅在任务需要时读取。CLI 为 `phone-use --device <设备> read-clipboard [文件夹]`，
+输出全部文字，并将原始图片保存到指定文件夹。
 
 示例 `tools/call` 参数：
 

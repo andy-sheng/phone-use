@@ -476,7 +476,15 @@ class AdbDriver:
         control = self._control
         if control is None:
             raise RpcError("androidInputUnavailable", "The Android input channel is not running")
-        return control.clipboard()
+        try:
+            return control.clipboard()
+        except RpcError as error:
+            if error.code != "androidClipboardFailed":
+                raise
+            if not control.alive:
+                raise RpcError("androidInputUnavailable", "The Android input channel ended before the clipboard was read") from error
+            # scrcpy answers only with text, so a working channel's silence means there is none.
+            return ""
 
     def sdk_version(self) -> int:
         if self._sdk is None:

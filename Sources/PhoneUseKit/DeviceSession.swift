@@ -363,9 +363,9 @@ public final class DeviceSession: @unchecked Sendable {
         try await connection.typeText(text, target: target)
     }
 
-    /// The device clipboard's text, empty when it holds none. Reading it changes nothing on the device.
-    public func clipboardText() async throws -> String {
-        try await connection.clipboardText()
+    /// Reads the device clipboard, which changes nothing on the device.
+    public func clipboard() async throws -> DeviceClipboard {
+        try await connection.clipboard()
     }
 
     /// The simulator's framebuffer, shared by its preview stream and screenshots.

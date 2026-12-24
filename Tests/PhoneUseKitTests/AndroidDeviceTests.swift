@@ -267,11 +267,11 @@ final class AndroidDeviceTests: XCTestCase {
     func testClipboardIsReadThroughTheWorkerUntilTheSessionCloses() async throws {
         let backend = FakeAndroidBackend(response: Data(#"{"text":"设备上的文字"}"#.utf8))
         let connection = try makeConnection(backend)
-        let text = try await connection.clipboardText()
-        XCTAssertEqual(text, "设备上的文字")
+        let clipboard = try await connection.clipboard()
+        XCTAssertEqual(clipboard, DeviceClipboard(items: [.init(text: "设备上的文字")]))
         await connection.close()
         do {
-            _ = try await connection.clipboardText()
+            _ = try await connection.clipboard()
             XCTFail("a closed session must not read the clipboard")
         } catch {}
         let calls = await backend.calls

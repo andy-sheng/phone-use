@@ -21,7 +21,7 @@ struct PhoneUseWindow: View {
     @StateObject private var traffic = DeviceTrafficSession()
 
     enum Tab: String, CaseIterable {
-        case uiTree, web, network, performance, calls, settings, deviceInfo
+        case uiTree, web, network, performance, clipboard, calls, settings, deviceInfo
 
         func workspaceTab(webDetached: Bool) -> WorkspaceTab {
             switch self {
@@ -29,6 +29,7 @@ struct PhoneUseWindow: View {
             case .web: WorkspaceTab(id: rawValue, title: L("Web Inspector"), systemImage: "safari", placement: webDetached ? .window : .besideDevice)
             case .network: WorkspaceTab(id: rawValue, title: L("Network Requests"), systemImage: "network")
             case .performance: WorkspaceTab(id: rawValue, title: L("Performance"), systemImage: "gauge.with.dots.needle.50percent")
+            case .clipboard: WorkspaceTab(id: rawValue, title: L("Clipboard"), systemImage: "doc.on.clipboard")
             case .calls: WorkspaceTab(id: rawValue, title: L("Calls"), systemImage: "terminal")
             case .settings: WorkspaceTab(id: rawValue, title: L("Device Settings"), systemImage: "slider.horizontal.3")
             case .deviceInfo: WorkspaceTab(id: rawValue, title: L("Device Info"), systemImage: "info.circle")
@@ -73,6 +74,8 @@ struct PhoneUseWindow: View {
                 }
             case .performance:
                 DevicePerformancePanel(device: model.selectedDevice)
+            case .clipboard:
+                DeviceClipboardPanel(device: model.selectedDevice, screen: screen)
             case .calls:
                 MCPActivityPanel(activity: activity)
             case .settings:

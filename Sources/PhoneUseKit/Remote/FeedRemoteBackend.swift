@@ -137,7 +137,7 @@ final class FeedRemoteScreen: RemoteScreen {
     }
 
     func clipboardText() async throws -> String {
-        try await liveSession().clipboardText()
+        try await liveSession().clipboard().text
     }
 
     func press(_ button: HardwareButton) async throws {

@@ -207,9 +207,9 @@ actor AndroidDeviceConnection: DeviceConnection {
 
     /// Read through the input channel; Android reports nothing when another app's privacy
     /// settings refuse the read.
-    func clipboardText() async throws -> String {
+    func clipboard() async throws -> DeviceClipboard {
         try requireOpen()
-        return try JSONDecoder().decode(ClipboardReply.self, from: await request("readClipboard", ["owner": owner])).text
+        return try JSONDecoder().decode(DeviceClipboard.self, from: await request("readClipboard", ["owner": owner]))
     }
 
     func uiTree() async throws -> UITree {

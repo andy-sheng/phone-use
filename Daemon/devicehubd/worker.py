@@ -482,7 +482,7 @@ class Worker:
             elif method == "readPasteboard":
                 # Never mid-way through text input staging its own pasteboard contents.
                 async with self._audit_lock:
-                    result = {"text": await read_pasteboard(self.rsd)}
+                    result = await read_pasteboard(self.rsd)
             elif method == "accessibilitySettings":
                 result = {"settings": await self.accessibility_settings()}
             elif method == "setAccessibilitySetting":

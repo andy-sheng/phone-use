@@ -74,6 +74,11 @@ private final class TestSession: MCPDeviceSession, @unchecked Sendable {
     }
     func activate(_ selector: UISelector) async throws { append("activate \(selector.id ?? selector.label ?? "substring")") }
     var delivery = TextDelivery.paste
+    var held = DeviceClipboard(items: [])
+    func clipboard() async throws -> DeviceClipboard {
+        append("clipboard")
+        return held
+    }
     func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery {
         append("type \(text) \(target?.id ?? "focused")")
         return delivery
@@ -241,7 +246,7 @@ final class MCPCommandTests: XCTestCase {
         let reply = MCPServer.localReply(to: ["id": 1, "method": "tools/list"])!
         let tools = (reply["result"] as! [String: Any])["tools"] as! [[String: Any]]
         let names = Set(tools.compactMap { $0["name"] as? String })
-        XCTAssertEqual(names, Set(MCPManagement.allCases.map(\.rawValue)).union(MCPDiagnosticsCommand.names).union(["list_simulator_options", "create_simulator", "rotate_simulator", "set_simulator_posture", "set_screen_size", "set_simulator_status_bar", "open_simulator_url", "send_simulator_push", "touch_path", "get_device_settings", "set_appearance", "set_location", "set_audio", "select_device", "connect_device", "release_device", "get_web_preview", "describe_web_protocol", "send_web_command", "read_web_events", "read_web_data", "get_web_dom", "get_web_css_styles", "start_web_network", "get_web_response_body", "reload_web_page", "list_web_pages", "attach_web_page", "read_web_console", "evaluate_web_javascript", "detach_web_page", "list_devices", "unlock_device", "start_recording", "stop_recording", "screenshot", "get_performance", "describe_ui", "inspect_accessibility", "audit_accessibility", "navigate_accessibility", "voiceover_accessibility", "run_accessibility_regression", "tap", "long_press", "swipe", "gesture", "button", "launch_app", "install_app", "type_text", "list_apps", "list_sandbox_files", "read_sandbox_file", "download_sandbox_file"]))
+        XCTAssertEqual(names, Set(MCPManagement.allCases.map(\.rawValue)).union(MCPDiagnosticsCommand.names).union(["list_simulator_options", "create_simulator", "rotate_simulator", "set_simulator_posture", "set_screen_size", "set_simulator_status_bar", "open_simulator_url", "send_simulator_push", "touch_path", "get_device_settings", "set_appearance", "set_location", "set_audio", "select_device", "connect_device", "release_device", "get_web_preview", "describe_web_protocol", "send_web_command", "read_web_events", "read_web_data", "get_web_dom", "get_web_css_styles", "start_web_network", "get_web_response_body", "reload_web_page", "list_web_pages", "attach_web_page", "read_web_console", "evaluate_web_javascript", "detach_web_page", "list_devices", "unlock_device", "start_recording", "stop_recording", "screenshot", "get_performance", "describe_ui", "read_clipboard", "inspect_accessibility", "audit_accessibility", "navigate_accessibility", "voiceover_accessibility", "run_accessibility_regression", "tap", "long_press", "swipe", "gesture", "button", "launch_app", "install_app", "type_text", "list_apps", "list_sandbox_files", "read_sandbox_file", "download_sandbox_file"]))
         XCTAssertNotNil(MCPServer.encode(reply), "every schema must remain JSON serializable")
         let handoffTools = tools.filter { ($0["description"] as? String)?.contains("handoff") == true }
         XCTAssertEqual(handoffTools.compactMap { $0["name"] as? String }, ["connect_device"])
@@ -579,6 +584,51 @@ final class MCPCommandTests: XCTestCase {
         XCTAssertEqual(session.calls.last, "type 你好 hi\n focused")
         let summary = (typed["content"] as? [[String: Any]])?.first?["text"] as? String
         XCTAssertTrue(summary?.contains("device clipboard") == true)
+    }
+
+    func testReadingTheClipboardSendsNoInputAndReturnsEveryItem() async throws {
+        let session = try TestSession()
+        func read(_ items: [DeviceClipboard.Item]) async throws -> (items: [[String: Any]], content: [[String: Any]]) {
+            session.held = DeviceClipboard(items: items)
+            let reply = try await result("read_clipboard", [:], session: session)
+            XCTAssertNil(reply["isError"])
+            return (try XCTUnwrap((reply["structuredContent"] as? [String: Any])?["items"] as? [[String: Any]]),
+                    try XCTUnwrap(reply["content"] as? [[String: Any]]))
+        }
+        func image(alpha: CGImageAlphaInfo) throws -> DeviceClipboard.Item {
+            let context = try XCTUnwrap(CGContext(data: nil, width: 1600, height: 400, bitsPerComponent: 8, bytesPerRow: 0,
+                                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: alpha.rawValue))
+            let png = try XCTUnwrap(ImageEncoding.png(XCTUnwrap(context.makeImage())))
+            return .init(text: "", types: ["public.png"], image: .init(type: "public.png", data: png))
+        }
+        let empty = try await read([])
+        XCTAssertTrue(empty.items.isEmpty)
+
+        let mixed = try await read([.init(text: "验证码 123456\n", types: ["public.html"]), image(alpha: .noneSkipLast), image(alpha: .premultipliedLast),
+                                    .init(text: "", types: ["com.example.shape"])])
+        XCTAssertEqual(mixed.items.map { $0["text"] as? String }, ["验证码 123456\n", "", "", ""])
+        XCTAssertEqual(mixed.items[0]["characters"] as? Int, 11)
+        XCTAssertNil(mixed.items[0]["truncated"])
+        XCTAssertEqual(mixed.items[3]["types"] as? [String], ["com.example.shape"])
+        let details = try XCTUnwrap(mixed.items[1]["image"] as? [String: Any])
+        XCTAssertEqual(details["width"] as? Int, 1600)
+        XCTAssertEqual(details["shown"] as? Bool, true)
+        XCTAssertEqual(mixed.content.map { $0["type"] as? String }, ["text", "text", "image", "text", "image"])
+        XCTAssertEqual(mixed.content.compactMap { $0["mimeType"] as? String }, ["image/jpeg", "image/png"], "transparency is kept")
+        XCTAssertEqual(mixed.content[3]["text"] as? String, "Image of item 3:")
+
+        let many = try await read(Array(repeating: image(alpha: .noneSkipLast), count: MCPCommand.clipboardImages + 1))
+        XCTAssertEqual(many.items.map { ($0["image"] as? [String: Any])?["shown"] as? Bool }, [true, true, true, true, false])
+
+        let long = try await read([.init(text: String(repeating: "长", count: MCPCommand.clipboardLimit - 1)), .init(text: "two")])
+        XCTAssertNil(long.items[0]["truncated"])
+        XCTAssertEqual(long.items[1]["text"] as? String, "t", "the limit covers all items together")
+        XCTAssertEqual(long.items[1]["characters"] as? Int, 3)
+        XCTAssertEqual(long.items[1]["truncated"] as? Bool, true)
+        XCTAssertEqual(session.calls, Array(repeating: "clipboard", count: 4))
+        XCTAssertThrowsError(try MCPCommand(name: "read_clipboard", arguments: ["text": "x"]), "it cannot write")
+        let tool = MCPToolCatalog.definitions.first { $0["name"] as? String == "read_clipboard" }
+        XCTAssertEqual((tool?["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool, true)
     }
 
     func testGesturesSelectorsAndTextReachTheSharedSession() async throws {

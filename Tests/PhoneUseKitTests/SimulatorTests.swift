@@ -3,6 +3,43 @@ import XCTest
 @testable import PhoneUseKit
 
 final class SimulatorTests: XCTestCase {
+    func testPasteboardItemsAreListedAndUnknownOutputIsNotAnEmptyPasteboard() {
+        let info = #"{"info":{"outcome":"success"},"result":{"changeCount":2,"items":[{"index":0,"flavors":[{"type":"public.html"},{"type":"public.utf8-plain-text"}]},{"index":1,"flavors":[{"type":"public.png"}]}]}}"#
+        XCTAssertEqual(SimulatorDeviceConnection.pasteboardItems(Data(info.utf8)), [["public.html", "public.utf8-plain-text"], ["public.png"]])
+        XCTAssertEqual(SimulatorDeviceConnection.pasteboardItems(Data(#"{"result":{"items":[]}}"#.utf8)), [])
+        XCTAssertNil(SimulatorDeviceConnection.pasteboardItems(Data("no JSON".utf8)))
+    }
+
+    func testOnlyTheTextAndTheMainImageOfAnItemAreLoaded() {
+        func content(_ types: String...) -> [String?] {
+            let content = SimulatorDeviceConnection.pasteboardContent(types)
+            return [content.text, content.image]
+        }
+        XCTAssertEqual(content("public.html", "public.utf8-plain-text"), ["public.utf8-plain-text", nil])
+        XCTAssertEqual(content("public.heic", "public.jpeg"), [nil, "public.heic"])
+        XCTAssertEqual(content("public.png", "public.url"), ["public.url", "public.png"])
+        XCTAssertEqual(content("com.apple.flat-rtfd", "public.png"), [nil, nil])
+        XCTAssertEqual(content(), [nil, nil])
+    }
+
+    func testLinksAreReadAsTextAndAsThePropertyListOfUIKit() throws {
+        func archived(_ value: Any) throws -> Data { try PropertyListSerialization.data(fromPropertyList: value, format: .binary, options: 0) }
+        XCTAssertEqual(SimulatorDeviceConnection.pasteboardURL(Data("https://example.com/a?b=1".utf8)), "https://example.com/a?b=1")
+        XCTAssertEqual(SimulatorDeviceConnection.pasteboardURL(try archived(["https://example.com/a", "", [String: Any]()])), "https://example.com/a")
+        XCTAssertEqual(SimulatorDeviceConnection.pasteboardURL(try archived(["b", "https://example.com/a/"])), "https://example.com/a/b")
+        XCTAssertEqual(SimulatorDeviceConnection.pasteboardURL(try archived(["other": 1])), "")
+    }
+
+    func testClipboardDecodesItemsAndTheTextOnlyReplyOfAndroid() throws {
+        func decode(_ json: String) throws -> DeviceClipboard { try JSONDecoder().decode(DeviceClipboard.self, from: Data(json.utf8)) }
+        let clipboard = try decode(#"{"items":[{"text":"","types":["public.png"],"image":{"type":"public.png","bytes":3,"data":"AQID"}},{"text":"","types":["public.jpeg"],"image":{"type":"public.jpeg","bytes":99}},{"text":"b","types":[]}]}"#)
+        XCTAssertEqual(clipboard.items.map(\.image?.data), [Data([1, 2, 3]), nil, nil])
+        XCTAssertEqual(clipboard.items[1].image?.bytes, 99)
+        XCTAssertEqual(clipboard.text, "b")
+        XCTAssertEqual(try decode(#"{"text":"a"}"#), DeviceClipboard(items: [.init(text: "a")]))
+        XCTAssertEqual(try decode(#"{"text":""}"#), DeviceClipboard(items: []))
+    }
+
     func testCreationOptionsKeepCompatibleModelsGroupedByAvailableIOSRuntime() throws {
         let phone = ["identifier": "phone", "name": "Phone", "productFamily": "iPhone"]
         let pad = ["identifier": "pad", "name": "Pad", "productFamily": "iPad"]

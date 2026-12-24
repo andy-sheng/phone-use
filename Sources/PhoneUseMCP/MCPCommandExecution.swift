@@ -24,6 +24,7 @@ protocol MCPDeviceSession: Sendable {
     func uiTree() async throws -> UITree
     func activate(_ selector: UISelector) async throws
     func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery
+    func clipboard() async throws -> DeviceClipboard
 }
 
 extension DeviceSession: MCPDeviceSession {}
@@ -80,6 +81,16 @@ struct MCPDeviceAccess: Sendable {
     }
 }
 
+private extension DeviceClipboard.Image {
+    /// Scaled to a size agents can read text in; PNG keeps the transparency JPEG would paint black.
+    var mcpContent: [String: Any]? {
+        guard let preview = preview(maxPixels: 1280) else { return nil }
+        let isOpaque = [.none, .noneSkipFirst, .noneSkipLast].contains(preview.alphaInfo)
+        guard let data = isOpaque ? ImageEncoding.jpeg(preview) : ImageEncoding.png(preview) else { return nil }
+        return ["type": "image", "data": data.base64EncodedString(), "mimeType": isOpaque ? "image/jpeg" : "image/png"]
+    }
+}
+
 private extension DeviceLockStatus {
     func fields(canUnlock: Bool) -> [String: Any] {
         var fields: [String: Any] = ["lock_state": state.rawValue]
@@ -95,6 +106,11 @@ private extension DeviceLockStatus {
 }
 
 extension MCPCommand {
+    /// The most clipboard text one `read_clipboard` returns, as much as `type_text` accepts.
+    static let clipboardLimit = 10_000
+    /// The most clipboard images it shows.
+    static let clipboardImages = 4
+
     static func resolve(_ query: String?, in devices: [DeviceSummary], requiresReady: Bool = true) throws -> DeviceSummary {
         let candidates: [DeviceSummary]
         if let query {
@@ -209,7 +225,7 @@ extension MCPCommand {
         capabilities += ["list_management_actions", "run_accessibility_regression"]
         if !device.isAndroid { capabilities.append("voiceover_accessibility") }
         if !device.isAndroid && !device.isSimulator { capabilities += ["inspect_accessibility", "audit_accessibility", "navigate_accessibility"] }
-        capabilities.append("type_text")
+        capabilities += ["type_text", "read_clipboard"]
         return row.merging(["capabilities": capabilities, "buttons": device.buttons.map(\.mcpName), "selected": device.udid == selection,
             "ui_scope": device.isAndroid ? "active window accessibility" : device.isSimulator ? "accessibility" : "development-signed foreground app (get-task-allow=true); no element geometry",
             "coordinate_unit": device.isAndroid ? "pixels" : "points"]) { _, new in new }
@@ -405,6 +421,29 @@ extension MCPCommand {
             let value = try JSONSerialization.jsonObject(with: treeData)
             return ["content": [mcpText(useJSON ? String(decoding: treeData, as: UTF8.self) : tree.outline)],
                     "structuredContent": ["device": selected.udid, "tree": value]]
+        }
+        if case .readClipboard = action {
+            let clipboard = try await session.clipboard()
+            var remaining = Self.clipboardLimit
+            var images: [[String: Any]] = []
+            let items = clipboard.items.enumerated().map { index, item in
+                let text = item.text.prefix(remaining)
+                remaining -= text.count
+                var fields: [String: Any] = ["text": String(text), "characters": item.text.count, "types": item.types]
+                if text.count < item.text.count { fields["truncated"] = true }
+                if let image = item.image {
+                    var details: [String: Any] = ["type": image.type, "bytes": image.bytes]
+                    if let size = image.pixelSize { details.merge(["width": size.width, "height": size.height]) { _, new in new } }
+                    let shown = images.count < 2 * Self.clipboardImages ? image.mcpContent : nil
+                    if let shown { images += [mcpText("Image of item \(index + 1):"), shown] }
+                    details["shown"] = shown != nil
+                    fields["image"] = details
+                }
+                return fields
+            }
+            var output = try mcpObject(["device": selected.udid, "items": items])
+            output["content"] = (output["content"] as? [[String: Any]] ?? []) + images
+            return output
         }
 
         if preDelay > .zero { try await Task.sleep(for: preDelay) }

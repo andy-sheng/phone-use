@@ -324,6 +324,11 @@ Command-V and any trailing Return or Tab on a temporary virtual HID keyboard, so
 method cannot recompose the text. iOS 27 accepts that keyboard only while the worker's media stream
 authenticates it; earlier systems accept it without one. A `pasteboardUnavailable` reply means
 nothing was sent, and the app then types US-keyboard text as HID keys. Partial input is never replayed.
+`readPasteboard` only pulls, and like the read-back above asks for the primary type of each item:
+the service has no request for one other type, and loading them all can block it for minutes when
+an app offers a type it cannot produce. A copy whose primary type is HTML or a link is therefore
+turned into text by `pasteboard_text.py`, and an image is returned as it is, up to 32 MB in all so
+that the reply fits in one line. Other content reads as empty text with its `types`.
 Android selectors resolve against a fresh `uiautomator` dump (id is the resource-id, label the
 content-desc or text) and tap the visible centre of the single match's frame through the same
 input as a coordinate tap; truncated trees, disabled, frameless or off-screen matches are refused.

@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import os
+import UniformTypeIdentifiers
 
 /// How a shared control maps onto Simulator's Indigo HID messages. Pure, so tests can check it.
 enum SimulatorInput {
@@ -382,27 +383,74 @@ actor SimulatorDeviceConnection: DeviceConnection {
     }
 
     /// The simulator pasteboard commands: CoreDevice's where Xcode offers them, `simctl` otherwise.
-    private func pasteboardCommands() async throws -> (environment: [String: String], copy: [String], read: [String]) {
+    /// `items` has the types of each item it holds now, without loading any of them; `simctl` cannot tell.
+    private func pasteboardCommands() async throws
+        -> (environment: [String: String], copy: [String], read: [String], items: [[String]]?) {
         let environment = ["DEVELOPER_DIR": bridge.developerDirectory]
         let coreDevice = ["devicectl", "device", "pasteboard"]
         let device = ["--device", identifier, "--quiet", "--timeout", "5"]
-        let supportsCoreDevice = (try? await HostCommand.run("/usr/bin/xcrun", coreDevice + ["info"] + device,
-                                                             environment: environment)) != nil
+        let info = try? await HostCommand.run("/usr/bin/xcrun", coreDevice + ["info"] + device + ["--json-output", "-"],
+                                              environment: environment)
         try Task.checkCancellation()
-        let copy = supportsCoreDevice ? coreDevice + ["copy"] + device : ["simctl", "pbcopy", identifier]
-        let read = supportsCoreDevice ? coreDevice + ["paste", "--type", "public.utf8-plain-text"] + device
-                                      : ["simctl", "pbpaste", identifier]
-        return (environment, copy, read)
+        guard let info else {
+            return (environment, ["simctl", "pbcopy", identifier], ["simctl", "pbpaste", identifier], nil)
+        }
+        return (environment, coreDevice + ["copy"] + device,
+                coreDevice + ["paste", "--type", "public.utf8-plain-text"] + device, Self.pasteboardItems(info))
     }
 
-    func clipboardText() async throws -> String {
-        let (environment, _, read) = try await pasteboardCommands()
-        let data = try await HostCommand.run("/usr/bin/xcrun", read, environment: environment)
-        return String(decoding: data, as: UTF8.self)
+    /// The types of each item in `devicectl device pasteboard info`'s JSON, or nil when it has another shape.
+    static func pasteboardItems(_ info: Data) -> [[String]]? {
+        struct Info: Decodable {
+            struct Flavor: Decodable { let type: String }
+            struct Item: Decodable { let flavors: [Flavor] }
+            struct Result: Decodable { let items: [Item] }
+            let result: Result
+        }
+        return try? JSONDecoder().decode(Info.self, from: info).result.items.map { $0.flavors.map(\.type) }
+    }
+
+    /// What to load of an item. A copied link may come without the plain text that iOS adds to
+    /// other rich copies, and an image counts only when it is what the item mainly is.
+    static func pasteboardContent(_ types: [String]) -> (text: String?, image: String?) {
+        (["public.utf8-plain-text", "public.url"].first(where: types.contains),
+         types.first.flatMap { UTType($0)?.conforms(to: .image) == true ? $0 : nil })
+    }
+
+    /// A link is its text, or the property list `[URL, base URL, …]` that UIKit writes for one.
+    static func pasteboardURL(_ data: Data) -> String {
+        guard data.starts(with: Data("bplist".utf8)) else { return String(decoding: data, as: UTF8.self) }
+        guard let archived = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [Any],
+              let text = archived.first as? String else { return "" }
+        let base = archived.dropFirst().first as? String ?? ""
+        return base.isEmpty ? text : URL(string: text, relativeTo: URL(string: base))?.absoluteString ?? text
+    }
+
+    func clipboard() async throws -> DeviceClipboard {
+        let (environment, _, read, items) = try await pasteboardCommands()
+        guard let items else {
+            let text = String(decoding: try await HostCommand.run("/usr/bin/xcrun", read, environment: environment), as: UTF8.self)
+            return DeviceClipboard(items: text.isEmpty ? [] : [.init(text: text)])
+        }
+        func load(_ type: String?, of index: Int) async throws -> Data {
+            guard let type else { return Data() }
+            let arguments = read.map { $0 == "public.utf8-plain-text" ? type : $0 } + ["--item", String(index)]
+            return try await HostCommand.run("/usr/bin/xcrun", arguments, environment: environment)
+        }
+        var contents: [DeviceClipboard.Item] = []
+        for (index, types) in items.enumerated() {
+            let content = Self.pasteboardContent(types)
+            let data = try await load(content.text, of: index)
+            let text = content.text == "public.url" ? Self.pasteboardURL(data) : String(decoding: data, as: UTF8.self)
+            let image = try await load(content.image, of: index)
+            contents.append(.init(text: text, types: types,
+                                  image: image.isEmpty ? nil : content.image.map { .init(type: $0, data: image) }))
+        }
+        return DeviceClipboard(items: contents)
     }
 
     private func stagePasteboard(_ text: String) async throws {
-        let (environment, copy, read) = try await pasteboardCommands()
+        let (environment, copy, read, _) = try await pasteboardCommands()
         // Anonymous stdin keeps text out of process arguments and has no pipe buffer limit.
         guard let file = tmpfile() else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
         defer { fclose(file) }

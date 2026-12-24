@@ -367,6 +367,22 @@ class ControlChannelTests(unittest.TestCase):
             finally:
                 driver.close()
 
+    def test_driver_reads_an_unanswered_clipboard_as_empty_only_while_the_channel_lives(self):
+        driver = control.AdbDriver("/adb", "serial", control_factory=lambda *_: channel)
+        channel = control.AndroidControl("/adb", "serial", server=lambda: "/assets/scrcpy-server", popen=FakeShell)
+        unanswered = channel.clipboard
+        with patch.object(channel, "_adb", side_effect=self.adb), \
+                patch.object(channel, "clipboard", side_effect=lambda: unanswered(timeout=0.2)):
+            driver.start_input()
+            try:
+                self.assertEqual(driver.read_clipboard(), "")
+                channel.closed = True
+                with self.assertRaises(RpcError) as caught:
+                    driver.read_clipboard()
+                self.assertEqual(caught.exception.code, "androidInputUnavailable")
+            finally:
+                driver.close()
+
     def test_missing_server_asset_reports_input_unavailable(self):
         def missing():
             raise RpcError("androidVideoUnavailable", "scrcpy-server is unavailable")

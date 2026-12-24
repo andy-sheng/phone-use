@@ -213,7 +213,7 @@ after the iPhone leaves. The Mac's own device list is unchanged.
 The device clipboard is read through the platform's own channel: scrcpy's `GET_CLIPBOARD` on
 Android, the CoreDevice pasteboard service over the tunnel on a physical iPhone (the same one
 `typeText` stages text on), and `devicectl device pasteboard` or `simctl pbpaste` on a
-simulator. On the iPhone, “Copy from Device” puts the text on its clipboard and “Paste to Device” sends
+simulator. Reading never changes it. On the iPhone, “Copy from Device” puts the text on its clipboard and “Paste to Device” sends
 the iPhone clipboard as `paste`, so text moves between two devices through the iPhone.
 
 Every device accepts keyboard input, including physical iPhones before iOS 27, as in the Mac preview.

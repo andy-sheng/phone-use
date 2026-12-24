@@ -14,12 +14,15 @@ from pymobiledevice3.remote.core_device.hid_service import (
 from pymobiledevice3.remote.core_device.pasteboard_service import (
     POLICY_PROMISE_SECONDARY, PasteboardService, snapshot_text,
 )
+from devicehubd.pasteboard_text import clipboard_contents
 from devicehubd.protocol import RpcError
 
 # Command-V: the modifier goes down first, as on a real keyboard.
 PASTE_CHORD = ([KEY_LEFT_GUI], [KEY_LEFT_GUI, KEY_V])
 PASTE_TEXT_LIMIT = 10_000
 PASTEBOARD_TIMEOUT = 5
+# Photos take a while to arrive, above all over Wi-Fi.
+PASTEBOARD_READ_TIMEOUT = 20
 
 
 def text_keys(text):
@@ -62,21 +65,22 @@ async def stage_pasteboard(rsd, text):
 
 
 async def read_pasteboard(rsd):
-    """The general pasteboard's text, or an empty string when it holds none.
+    """The general pasteboard's ``items``, as ``clipboard_contents`` describes them.
 
-    Loads only the primary type, for the same reason as ``stage_pasteboard``.
+    Only reads, and loads only the primary type, for the same reason as ``stage_pasteboard``.
     """
     pasteboard = PasteboardService(rsd)
     try:
-        async with asyncio.timeout(PASTEBOARD_TIMEOUT):
+        async with asyncio.timeout(PASTEBOARD_READ_TIMEOUT):
             await pasteboard.connect()
-            text = snapshot_text(await pasteboard.get(data_policy=POLICY_PROMISE_SECONDARY))
+            snapshot = await pasteboard.get(data_policy=POLICY_PROMISE_SECONDARY)
     except Exception as error:
         raise RpcError("pasteboardUnavailable", f"Cannot read the device pasteboard ({error or type(error).__name__})") from error
     finally:
         with contextlib.suppress(Exception):
             await asyncio.wait_for(pasteboard.close(), 1)
-    return text or ""
+    # A large copy takes a while to convert; touches and video go on meanwhile.
+    return await asyncio.to_thread(clipboard_contents, snapshot)
 
 
 async def type_keys(rsd, keys, *, paste=False):

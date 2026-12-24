@@ -274,7 +274,8 @@ class PasteboardTests(unittest.IsolatedAsyncioTestCase):
     async def test_pasteboard_text_is_read_through_its_primary_type_only(self):
         pasteboard = self.pasteboard("复制自 iPhone")
         with patch("devicehubd.ios_keyboard.PasteboardService", return_value=pasteboard):
-            self.assertEqual(await read_pasteboard(object()), "复制自 iPhone")
+            self.assertEqual(await read_pasteboard(object()),
+                             {"items": [{"text": "复制自 iPhone", "types": ["public.utf8-plain-text"]}]})
         pasteboard.set_text.assert_not_awaited()
         self.assertEqual(pasteboard.get.await_args.kwargs, {"data_policy": {"promiseSecondary": {}}})
         pasteboard.close.assert_awaited_once()
@@ -282,7 +283,7 @@ class PasteboardTests(unittest.IsolatedAsyncioTestCase):
     async def test_pasteboard_without_text_reads_empty_and_failures_name_the_pasteboard(self):
         empty = self.pasteboard("", get=AsyncMock(return_value={"pasteboard": {"items": []}}))
         with patch("devicehubd.ios_keyboard.PasteboardService", return_value=empty):
-            self.assertEqual(await read_pasteboard(object()), "")
+            self.assertEqual(await read_pasteboard(object()), {"items": []})
         missing = self.pasteboard("hi", connect=AsyncMock(side_effect=KeyError("com.apple.coredevice.pasteboardservice")))
         with patch("devicehubd.ios_keyboard.PasteboardService", return_value=missing):
             with self.assertRaises(RpcError) as raised:

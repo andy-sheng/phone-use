@@ -36,6 +36,7 @@
 "All Devices" = "全部设备";
 "Allow USB debugging" = "允许 USB 调试";
 "An operation is in progress." = "正在执行操作。";
+"Android shares only copied text. Copy some, then refresh." = "Android 只提供复制的文字。复制文字后刷新。";
 "Another process is using this snapshot" = "另一个进程正在使用此快照";
 "App data" = "App 数据";
 "App Sandbox…" = "应用沙箱…";
@@ -62,14 +63,17 @@
 "Calculating…" = "正在计算…";
 "Camera Control" = "相机控制";
 "Cancel" = "取消";
+"Cannot be shown: %@" = "无法显示：%@";
 "Cannot eject the volume. Close any files that are in use first.\n%@" = "无法弹出卷，请先关闭正在使用的文件。\n%@";
 "Cannot list the apps. %@\n%@" = "无法获取应用。%@\n%@";
 "Cannot mount the sandbox. Unlock the device, and check that this app allows access to its data container.\n%@" = "无法挂载沙箱。请解锁设备，并确认此应用允许访问数据容器。\n%@";
 "Cannot open the device folder in Finder." = "无法在 Finder 中打开设备目录。";
 "Cannot Read Performance Data" = "无法读取性能数据";
+"Cannot Read the Clipboard" = "无法读取剪贴板";
 "CarPlay Simulator" = "CarPlay 模拟器";
 "Change screen size" = "调整屏幕尺寸";
 "Change the group's name and devices" = "更改同屏的名称和设备";
+"Characters: %lld" = "字符数：%lld";
 "Charge" = "电量";
 "Charging" = "充电中";
 "Check that the device has allowed ADB debugging." = "请确认设备已授权 ADB 调试。";
@@ -85,6 +89,7 @@
 "Clear Activity Notice" = "清除使用提示";
 "Clear Notice" = "清除提示";
 "Click to control" = "点按以控制";
+"Clipboard" = "剪贴板";
 "Close" = "关闭";
 "Closed" = "已关闭";
 "Collect Bug Report" = "收集 bugreport";
@@ -101,6 +106,7 @@
 "Connect the Android device to this Mac with a USB data cable and unlock it." = "用 USB 数据线将 Android 设备连接到这台 Mac，并解锁设备。";
 "Connect the device with USB once so it is paired for Wi-Fi." = "请先用 USB 连接设备一次，以完成 Wi-Fi 配对。";
 "Connect the iPhone or iPad to the same Wi-Fi network as this Mac. Pairing for the first time over Wi-Fi requires iOS or iPadOS 27 or later." = "将 iPhone / iPad 与这台 Mac 连接到同一 Wi-Fi。首次无线配对需要 iOS / iPadOS 27 或更新版本。";
+"Connect to See the Clipboard" = "连接后查看剪贴板";
 "Connect to See the UI Hierarchy" = "连接后查看界面结构";
 "Connected" = "已连接";
 "Connecting to %@…" = "正在连接 %@…";
@@ -114,8 +120,11 @@
 "Control Previous Device" = "控制上一台设备";
 "Controlling" = "控制中";
 "Controlling %@" = "正在控制 %@";
+"Copy All to This Mac" = "全部复制到这台 Mac";
 "Copy Performance Data" = "复制性能数据";
+"Copy something on the device, then refresh." = "在设备上复制内容后刷新。";
 "Copy the latest sample as JSON" = "以 JSON 复制最近一次采样";
+"Copy to This Mac" = "复制到这台 Mac";
 "Copy UI Hierarchy" = "复制界面结构";
 "Core %lld" = "核心 %lld";
 "Core %lld: %@" = "核心 %lld：%@";
@@ -201,6 +210,7 @@
 "http:// or https://" = "http:// 或 https://";
 "If it remains offline, turn USB debugging off and on in Developer options, then accept the authorization prompt." = "如果仍然离线，请在开发者选项中关闭再开启 USB 调试，然后允许授权提示。";
 "If the prompt does not appear, reconnect the USB cable and check that USB debugging is enabled in Developer options." = "如果没有出现提示，请重新插拔 USB 数据线，并确认已在开发者选项中开启 USB 调试。";
+"Image" = "图片";
 "In Settings, enable Developer options and turn on USB debugging. On most devices, tap Build number seven times to enable Developer options." = "在设置中启用开发者选项，并开启 USB 调试。大多数设备连续点按“版本号”七次即可启用开发者选项。";
 "In use" = "正在操作";
 "In use by %@" = "%@ 正在使用";
@@ -220,7 +230,10 @@
 "iPhone and iPad" = "iPhone 与 iPad";
 "iPhone landscape" = "iPhone 横屏";
 "iphone.tailnet.ts.net or 100.x.y.z" = "iphone.tailnet.ts.net 或 100.x.y.z";
+"It is read once you start viewing the device screen." = "开始查看设备屏幕后读取。";
 "It updates automatically once you start viewing the device screen." = "开始查看设备屏幕后自动刷新。";
+"Item %lld" = "项目 %lld";
+"Items: %lld" = "项目数：%lld";
 "Its Tailscale name or address. The device is found there when it is away from this Wi-Fi, with Tailscale on both and the device joined to some Wi-Fi." = "设备的 Tailscale 名称或地址。设备离开当前 Wi-Fi 时可通过它找到，前提是两端都开启 Tailscale，且设备已接入某个 Wi-Fi。";
 "just now" = "刚刚";
 "Keep the window in front of other windows" = "让窗口保持在其他窗口前面";
@@ -258,6 +271,7 @@
 "No devices yet" = "还没有设备";
 "No matching devices" = "没有符合条件的设备";
 "No simulator runtime is available for %@." = "没有可用于 %@ 的模拟器运行时。";
+"No Text on the Clipboard" = "剪贴板中没有文字";
 "Normal" = "正常";
 "Not accessible" = "不可访问";
 "Not connected" = "未连接";
@@ -269,6 +283,7 @@
 "On battery" = "使用电池";
 "On earlier systems, or if Developer Mode is missing, connect with USB first, trust this Mac and finish setup, then reconnect over Wi-Fi." = "旧版系统或找不到开发者模式时，可先用 USB 连接、信任并完成设置，再通过 Wi-Fi 重连。";
 "On the %@, open Settings › Privacy & Security › Developer Mode and turn it on." = "在 %@ 上打开“设置 › 隐私与安全性 › 开发者模式”并开启。";
+"Only the beginning is shown. Copying takes all of it." = "仅显示开头部分，复制时包含全部内容。";
 "Open" = "已打开";
 "Open Diagnostic Logs Folder" = "打开诊断日志文件夹";
 "Open in Finder" = "在 Finder 中打开";
@@ -303,7 +318,9 @@
 "Readiness" = "就绪状态";
 "Reading apps…" = "正在读取应用…";
 "Reading device information…" = "正在读取设备信息…";
+"Reading leaves the device clipboard unchanged" = "读取不会改动设备剪贴板";
 "Reading simulator models and system versions…" = "正在读取模拟器机型和系统版本…";
+"Reading the clipboard…" = "正在读取剪贴板…";
 "Reading the UI hierarchy…" = "正在读取界面结构…";
 "Ready" = "已就绪";
 "Ready to connect" = "可连接";
@@ -406,6 +423,7 @@
 "The %@ daemon did not start." = "%@ 守护进程未能启动。";
 "The %@ daemon runtime is missing. Run scripts/setup-dev.sh or reinstall %@." = "缺少 %@ 守护进程的运行环境。请运行 scripts/setup-dev.sh，或重新安装 %@。";
 "The %@ no longer accepts this Mac's Wi-Fi pairing, for example after this Mac was removed from its trusted computers." = "%@ 不再接受这台 Mac 的 Wi-Fi 配对，例如这台 Mac 已从它信任的电脑中移除。";
+"The Clipboard Is Empty" = "剪贴板为空";
 "The control bar acts on this device; switch devices (⌃Tab)" = "控制栏作用于此设备；切换控制 (⌃Tab)";
 "the device" = "设备";
 "The device connection has ended. Reconnect." = "设备连接已结束，请重新连接。";
@@ -418,6 +436,8 @@
 "The disk with the snapshot folder is not connected. Choose another location in Settings." = "快照文件夹所在的磁盘未连接，请在设置中更改位置。";
 "The first click is not sent to the device" = "首次点按不会传给设备";
 "The foreground app moves into a resizable window. The app may adjust the actual size to its own limits. It is restored when the preview disconnects." = "前台 App 移到一个可调尺寸的窗口中，App 可能按自身限制调整实际尺寸。断开预览后恢复。";
+"The image cannot be shown" = "无法显示此图片";
+"The image is too large to read" = "图片过大，无法读取";
 "The phone's screen is off. Mirroring and control continue" = "手机屏幕已关闭，投屏和操作不受影响";
 "The volume is mounted, but Finder could not open it: %@" = "卷已挂载，但 Finder 未能打开：%@";
 "They appear automatically once connected." = "连接设备后会自动显示。";

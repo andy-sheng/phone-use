@@ -164,6 +164,14 @@ public final class ScreenModel: ObservableObject {
         return tree
     }
 
+    /// Read through the same session, like `uiTree`.
+    func clipboard(for deviceID: String) async throws -> DeviceClipboard? {
+        guard currentDeviceID == deviceID, let session, session.device.id == deviceID else { return nil }
+        let clipboard = try await session.clipboard()
+        guard currentDeviceID == deviceID, self.session === session else { return nil }
+        return clipboard
+    }
+
     private func isCurrentRequest(_ deviceID: String, generation: UUID) -> Bool {
         runGeneration == generation && requestedDeviceID == deviceID && !Task.isCancelled
     }

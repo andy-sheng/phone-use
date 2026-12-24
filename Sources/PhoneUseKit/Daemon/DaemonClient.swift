@@ -335,9 +335,9 @@ public actor DaemonClient {
         try await call("describeUI", ["udid": udid], as: UITree.self)
     }
 
-    /// The general pasteboard's text, read over the device tunnel.
-    func iosPasteboardText(_ udid: String) async throws -> String {
-        try await call("readPasteboard", ["udid": udid], as: ClipboardReply.self).text
+    /// The general pasteboard, read over the device tunnel.
+    func iosPasteboard(_ udid: String) async throws -> DeviceClipboard {
+        try await call("readPasteboard", ["udid": udid], as: DeviceClipboard.self)
     }
 
     func iosKeystrokes(_ udid: String, keys: [DeviceKeystroke]) async throws {

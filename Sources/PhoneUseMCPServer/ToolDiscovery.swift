@@ -44,7 +44,7 @@ struct ToolDiscovery {
         if name.contains("_web_") { return "webkit" }
         if name.contains("simulator") { return "simulator" }
         if name.contains("sandbox") || name.hasSuffix("_app") || name == "list_apps" { return "apps" }
-        if ["describe_ui", "tap", "long_press", "swipe", "gesture", "touch_path", "button", "type_text"].contains(name) { return "input" }
+        if ["describe_ui", "tap", "long_press", "swipe", "gesture", "touch_path", "button", "type_text", "read_clipboard"].contains(name) { return "input" }
         return "device"
     }
 

@@ -45,6 +45,7 @@ struct MCPCommand {
         case webInspector(DaemonClient.WebInspectorRequest)
         case accessibility(MCPAccessibilityCommand)
         case describeUI(json: Bool)
+        case readClipboard
         case activate(UISelector)
         case typeText(String, UISelector?)
         case tap(Double, Double, Duration?)
@@ -262,6 +263,7 @@ struct MCPCommand {
             let format = try Self.string(arguments, "format", optional: true) ?? "outline"
             guard ["outline", "json"].contains(format) else { throw ToolFailure(message: "'format' must be outline or json.") }
             action = .describeUI(json: format == "json")
+        case "read_clipboard": action = .readClipboard
         case "tap":
             if let selector = try target() {
                 guard arguments["x"] == nil, arguments["y"] == nil, arguments["duration"] == nil else {

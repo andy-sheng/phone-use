@@ -47,6 +47,7 @@ private final class TapSession: MCPDeviceSession, @unchecked Sendable {
     func uiTree() async throws -> UITree { throw DeviceHubError.connectionClosed }
     func activate(_ selector: UISelector) async throws {}
     func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery { .paste }
+    func clipboard() async throws -> DeviceClipboard { DeviceClipboard(items: []) }
 }
 
 final class MCPDeviceClaimsTests: XCTestCase {

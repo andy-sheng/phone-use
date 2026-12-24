@@ -1,5 +1,6 @@
 import PhoneUseKit
 import Foundation
+import UniformTypeIdentifiers
 
 let usage = """
 usage: phone-use [--device <name|udid|android:serial|simulator:udid>] <command>
@@ -27,6 +28,8 @@ usage: phone-use [--device <name|udid|android:serial|simulator:udid>] <command>
                                    hold buttons together with +, as in lock+volume_up:
                                    \(HardwareButton.allCases.map(\.rawValue).joined(separator: ", "))
   screenshot <file.png>
+  read-clipboard [folder]          print the device clipboard's text, leaving it unchanged,
+                                   and save its images to the folder
   install <package-path|http(s)-url>
   launch <bundle-id|package-name>
   bench                            screenshot polling rate
@@ -215,6 +218,28 @@ func run() async throws {
         guard let png = ImageEncoding.png(image) else { throw DeviceHubError.serviceFailed("PNG encoding failed") }
         try png.write(to: URL(fileURLWithPath: path))
         print("saved \(image.width)x\(image.height) in \(String(format: "%.0f", elapsed * 1000)) ms")
+    case "read-clipboard":
+        guard arguments.count <= 2 else { print(usage); exit(2) }
+        let folder = arguments.count == 2 ? URL(fileURLWithPath: arguments[1], isDirectory: true) : nil
+        let clipboard = try await hub.session(for: deviceQuery).clipboard()
+        // Only the text goes to stdout, so it can be piped.
+        func note(_ message: String) { FileHandle.standardError.write(Data((message + "\n").utf8)) }
+        if clipboard.items.isEmpty { note("The clipboard has no text") }
+        for (index, item) in clipboard.items.enumerated() {
+            if !item.text.isEmpty { print(item.text) }
+            if let image = item.image {
+                if let folder, let data = image.data {
+                    let name = "clipboard-\(index + 1).\(UTType(image.type)?.preferredFilenameExtension ?? "image")"
+                    let file = folder.appendingPathComponent(name)
+                    try data.write(to: file, options: .withoutOverwriting)
+                    note("Item \(index + 1): saved \(file.path)")
+                } else {
+                    note("Item \(index + 1): image, \(image.type), \(image.bytes) bytes\(image.data == nil ? ", too large to read" : "")")
+                }
+            } else if item.text.isEmpty {
+                note("Item \(index + 1): no text or image. It holds \(item.types.joined(separator: ", "))")
+            }
+        }
     case "bench":
         let session = try await hub.session(for: deviceQuery)
         let start = Date()
