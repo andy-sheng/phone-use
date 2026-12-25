@@ -313,7 +313,6 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                             compactSidePanelWidth: compactWindow.sidePanel.width,
                             showsPanel: isPanelShown && !isCompact,
                             panelAtBottom: isPanelAtBottom,
-                            widePanel: selectedPanel?.placement == .besideDevice,
                             panelToggle: AnyView(panelToggle)) {
             sidebar
         } detail: {
@@ -679,7 +678,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
 
     private var detail: some View {
         ZStack {
-            Color(nsColor: .underPageBackgroundColor)
+            Color.deviceStage
                 .extendedUnderSidebar()
                 .ignoresSafeArea()
             measuredDeviceStage
@@ -1779,6 +1778,10 @@ extension DeviceOccupant.Brand {
 }
 
 private extension Color {
+    /// What the devices stand on. The system's grays would not do: in an inactive window the columns
+    /// on both sides turn almost the same gray, and the three areas run together.
+    static let deviceStage = adaptive(light: 0xDDE1E8, dark: 0x16191F)
+
     static func adaptive(light: UInt32, dark: UInt32) -> Color {
         func color(_ rgb: UInt32) -> NSColor {
             NSColor(srgbRed: CGFloat((rgb >> 16) & 0xFF) / 255, green: CGFloat((rgb >> 8) & 0xFF) / 255,

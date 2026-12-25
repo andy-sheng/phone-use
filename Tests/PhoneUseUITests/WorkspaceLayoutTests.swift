@@ -42,23 +42,27 @@ final class WorkspaceLayoutTests: XCTestCase {
         XCTAssertEqual(lifetime.dismantles, 0)
     }
 
-    /// Widening the web inspector must not widen the UI tree and the other ordinary panels.
-    func testWidePanelRemembersItsOwnWidth() throws {
+    /// The panel has one width for all its tabs. A web inspector, which moves beneath a landscape
+    /// device, must come back at that width too, whatever an earlier version stored for it alone.
+    func testPanelKeepsOneStoredWidthForEveryTab() throws {
         _ = NSApplication.shared
         let suite = "WorkspaceLayoutTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(420.0, forKey: "inspector.width")
         defaults.set(640.0, forKey: "inspector.wideWidth")
-        for (wide, expected) in [(false, 420.0), (true, 640.0)] {
-            let panel = NSView()
-            let fixture = LayoutFixture(showsPanel: true, panelAtBottom: false, screenAspectRatio: 393.0 / 852.0,
-                                        sidebar: NSView(), panel: panel, screenLayer: CALayer(), widePanel: wide)
-            let host = NSHostingView(rootView: fixture.defaultAppStorage(defaults))
-            host.frame.size = CGSize(width: 1800, height: 1000)
+        let panel = NSView()
+        var fixture = LayoutFixture(showsPanel: true, panelAtBottom: false, screenAspectRatio: 393.0 / 852.0,
+                                    sidebar: NSView(), panel: panel, screenLayer: CALayer())
+        let host = NSHostingView(rootView: fixture.defaultAppStorage(defaults))
+        host.frame.size = CGSize(width: 1800, height: 1000)
+        for bottom in [false, true, false] {
+            fixture.panelAtBottom = bottom
+            host.rootView = fixture.defaultAppStorage(defaults)
             layout(host)
-            XCTAssertEqual(panel.convert(panel.bounds, to: host).width, expected, accuracy: 2, "wide=\(wide)")
+            if !bottom { XCTAssertEqual(panel.convert(panel.bounds, to: host).width, 420, accuracy: 2) }
         }
+        XCTAssertEqual(defaults.double(forKey: "inspector.width"), 420)
     }
 
     /// The toolbar ends where the title bar's section above the panel starts, so its buttons never lie
@@ -190,13 +194,12 @@ private struct LayoutFixture: View {
     let panel: NSView
     let screenLayer: CALayer
     var lifetime = ViewLifetime()
-    var widePanel = false
     var isCompact = false
     var panelToggle: AnyView?
 
     var body: some View {
         DeviceWorkspaceView(isCompact: isCompact, showsPanel: showsPanel, panelAtBottom: panelAtBottom,
-                            widePanel: widePanel, panelToggle: panelToggle) {
+                            panelToggle: panelToggle) {
             List { Text("NX732J") }
                 .background(LayoutProbe(view: sidebar))
         } detail: {

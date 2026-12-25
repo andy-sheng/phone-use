@@ -14,16 +14,14 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
     var compactSidePanelWidth: CGFloat = 0
     let showsPanel: Bool
     var panelAtBottom = false
-    /// A wide tool, such as a web inspector, remembers its own width apart from the other panels.
-    var widePanel = false
     /// The button that shows and hides the panel, at the end of the title bar.
     var panelToggle: AnyView?
     @ViewBuilder var sidebar: Sidebar
     @ViewBuilder var detail: Detail
     @ViewBuilder var panel: Panel
 
-    @AppStorage("inspector.width") private var storedInspectorWidth: Double = 400
-    @AppStorage("inspector.wideWidth") private var storedWidePanelWidth: Double = 480
+    /// One width for every tab, so the panel's edge and the device stay put while switching tabs.
+    @AppStorage("inspector.width") private var storedPanelWidth: Double = 400
     @AppStorage("inspector.height") private var storedPanelHeight = 320.0
     @State private var dragStartHeight: CGFloat?
     @State private var columns = NavigationSplitViewVisibility.all
@@ -40,13 +38,6 @@ struct DeviceWorkspaceView<Sidebar: View, Detail: View, Panel: View>: View {
 
     private var detailMinimumWidth: CGFloat {
         Self.previewMinimumWidth + (showsPanel && !panelAtBottom ? Self.panelMinimumWidth : 0)
-    }
-
-    private var storedPanelWidth: Double {
-        get { widePanel ? storedWidePanelWidth : storedInspectorWidth }
-        nonmutating set {
-            if widePanel { storedWidePanelWidth = newValue } else { storedInspectorWidth = newValue }
-        }
     }
 
     /// The stored width, limited so the stage always keeps its minimum width.
