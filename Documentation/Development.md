@@ -82,6 +82,8 @@ PYTHONPATH=Daemon .venv-daemon/bin/python -m unittest discover -s Daemon/tests -
 
 离线单元测试和识图回放通过不代表真机操作已经验证。
 
+推送到 `main` 或提交 PR 时，GitHub Actions 的 [CI](../.github/workflows/ci.yml) 会运行上面的 Swift 与 Python 测试、`scripts/tests`，以及 Android 远程前端的单元测试和 Debug 构建；只改动文档时不运行。与 Mac 端的[互通测试](#android-远程前端)仍需在本机执行。
+
 ## 界面文字与本地化
 
 应用跟随系统语言：简体中文显示中文，其他语言显示英文。源码中一律写英文，中文放在翻译表里：

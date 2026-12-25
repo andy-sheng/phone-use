@@ -1,8 +1,15 @@
 # PhoneUse
 
-在 Mac 上连接、预览和操作 iPhone、iPad、Android 设备与 iOS 模拟器。PhoneUse 既是给人用的原生应用，也通过 MCP 服务和命令行，把同一套设备能力交给 Claude Code、Codex、Cursor 等 AI 代理。
+[![最新版本](https://img.shields.io/github/v/release/andy-sheng/phone-use?label=release&logo=github)](https://github.com/andy-sheng/phone-use/releases/latest)
+[![CI](https://github.com/andy-sheng/phone-use/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/andy-sheng/phone-use/actions/workflows/ci.yml)
+[![发布构建](https://github.com/andy-sheng/phone-use/actions/workflows/release.yml/badge.svg)](https://github.com/andy-sheng/phone-use/actions/workflows/release.yml)
+[![许可证](https://img.shields.io/badge/license-LGPL--3.0--or--later-blue)](#许可证)
+[![系统要求](https://img.shields.io/badge/macOS-15%2B%20Apple%20silicon-000000?logo=apple)](#安装)
+[![支持的设备](https://img.shields.io/badge/devices-iOS%20%7C%20Android-3DDC84)](#支持的设备)
+[![Swift](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white)](Package.swift)
+[![MCP](https://img.shields.io/badge/MCP-compatible-8A2BE2?logo=modelcontextprotocol&logoColor=white)](Documentation/MCP.md)
 
-[![下载最新版](https://img.shields.io/github/v/release/andy-sheng/phone-use?style=for-the-badge&logo=apple&label=macOS)](https://github.com/andy-sheng/phone-use/releases/latest)
+在 Mac 上连接、预览和操作 iPhone、iPad、Android 设备与 iOS 模拟器。PhoneUse 既是给人用的原生应用，也通过 MCP 服务和命令行，把同一套设备能力交给 Claude Code、Codex、Cursor 等 AI 代理。
 
 <p align="center">
   <img src="Documentation/Images/main-window.png" width="800" alt="PhoneUse 主窗口：中间是 iOS 模拟器的实时画面，顶部提示 Claude Code 正在使用这台设备，右侧是外观、动态字体、模拟定位等设备设置">
@@ -18,7 +25,7 @@
 - **设备**：[USB 与无线配对](Documentation/UserGuide.md#iphone--ipad-无线连接)、[经 Tailscale 远程连接](Documentation/UserGuide.md#远程连接tailscale)、[创建、休眠与恢复 iOS 模拟器](Documentation/UserGuide.md#ios-模拟器)、[启动与管理 Android 模拟器](Documentation/UserGuide.md#android-模拟器)
 - **预览与操作**：[键盘输入、旋转、切换屏幕尺寸](Documentation/UserGuide.md#预览与操作)、[多台设备同屏](Documentation/UserGuide.md#同屏多台设备一起显示)、录屏、[浏览器中预览和控制](Documentation/UserGuide.md#本地-web-视频预览)（H.264 / WebCodecs，目标 60 fps）
 - **AI 代理**：[读取 UI 树、截图、点按、输入、录屏](Documentation/MCP.md#工具)、[调试 iPhone 和 Android 上的网页](Documentation/MCP.md#调试-iphone-上的网页)、[iOS 无障碍检查](Documentation/MCP.md#ios-真机无障碍测试)
-- **开发调试**：[模拟定位与 GPX 回放](Documentation/UserGuide.md#模拟位置地图选点与-gpx)、[真机抓包与整机弱网](Documentation/UserGuide.md#iphone-和-ipad-网络)、[模拟器网络限速](Documentation/UserGuide.md#模拟器网络请求与限速)、[性能面板](Documentation/UserGuide.md#设备性能)、[崩溃报告与设备日志](Documentation/UserGuide.md#崩溃报告与设备日志)、[安装应用](Documentation/UserGuide.md#安装应用)、[在 Finder 中浏览应用沙箱](Documentation/UserGuide.md#应用沙箱文件)、模拟器 9:41 状态栏 / 深链 / 推送
+- **开发调试**：[模拟定位与 GPX 回放](Documentation/UserGuide.md#模拟位置地图选点与-gpx)、[真机抓包与整机弱网](Documentation/UserGuide.md#iphone-和-ipad-网络)、[模拟器网络限速](Documentation/UserGuide.md#模拟器网络请求与限速)、[性能面板](Documentation/UserGuide.md#设备性能)、[查看和写入设备剪贴板](Documentation/UserGuide.md#设备剪贴板)、[崩溃报告与设备日志](Documentation/UserGuide.md#崩溃报告与设备日志)、[安装应用](Documentation/UserGuide.md#安装应用)、[在 Finder 中浏览应用沙箱](Documentation/UserGuide.md#应用沙箱文件)、模拟器 9:41 状态栏 / 深链 / 推送
 - **远程操控**：[在 iPhone 和 iPad 上查看并操作 Mac 连接的设备](Documentation/UserGuide.md#iphone-与-ipad-远程控制)，支持多设备同屏、画中画和录屏
 
 ## 支持的设备

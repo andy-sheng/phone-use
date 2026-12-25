@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "Documentation/**"]
+  pull_request:
+    paths-ignore: ["**.md", "Documentation/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push replaces the run of the one before it, so macOS runners stay free for releases.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: Swift and Python
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      CLANG_MODULE_CACHE_PATH: ${{ github.workspace }}/.build/clang-module-cache
+      SWIFTPM_MODULECACHE_OVERRIDE: ${{ github.workspace }}/.build/swift-module-cache
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          lfs: true
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.13"
+      # Kept apart from the release workflow's cache, which feeds signed builds.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            .build/android
+            .build/chrome-mcp
+          key: ci-macos-arm64-assets-${{ hashFiles('Daemon/requirements.txt', 'scripts/*.json', 'scripts/prepare-*.py') }}
+      - name: Prepare dependencies
+        run: PYTHON=python3 scripts/setup-dev.sh
+      - name: Swift tests
+        run: swift test --cache-path .build/swift-cache --config-path .build/swift-config --security-path .build/swift-security
+      # The remaining checks run even when an earlier one fails, so one run reports every failure.
+      - name: Daemon tests
+        if: ${{ !cancelled() }}
+        run: PYTHONPATH=Daemon .venv-daemon/bin/python -m unittest discover -s Daemon/tests -v
+      - name: Script tests
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s scripts/tests -v
+
+  android:
+    name: Android remote app
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - name: Test and build
+        working-directory: Mobile/Android
+        run: ./gradlew :remote:test :app:assembleDebug --console=plain
