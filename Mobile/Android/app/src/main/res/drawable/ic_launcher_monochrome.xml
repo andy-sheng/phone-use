@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <!-- Scale the AppIcon.icon artwork about its center to fit the 66dp safe circle. -->
+    <group
+        android:pivotX="512"
+        android:pivotY="512"
+        android:scaleX="0.65"
+        android:scaleY="0.65">
+        <!-- Leave a gap around the cat and break the frame where the paw reaches out. -->
+        <path
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="30"
+            android:strokeLineCap="round"
+            android:pathData="
+                M712 568 L623 151 C616 118 585 97 553 104
+                L263 162 C229 169 208 201 215 237
+                L341 844 C348 880 382 902 418 895
+                L692 837 Q730 829 740 794" />
+        <!-- Cut the eyes and white paw out of the silhouette before launcher tinting. -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="
+                M275 386 Q278 371 287 354
+                C269 312 261 221 276 215 C287 209 341 232 382 267
+                Q434 242 492 249
+                C516 215 567 164 579 169 C594 173 609 256 604 300
+                Q625 320 636 344 L685 578 Q650 560 608 545
+                C664 581 741 605 788 650 C827 686 834 721 804 746
+                L790 742 L796 756 Q772 776 735 757
+                C703 763 676 733 666 704 C648 677 596 650 554 642
+                C616 668 646 692 663 727 Q679 758 710 766
+                Q705 793 677 799 L416 852 C392 857 370 842 365 819 Z
+                M301 339 C287 308 275 239 285 236 C294 233 325 260 345 291
+                Q323 280 310 286 L330 301 Q315 301 307 311 L322 316 Q310 326 301 339 Z
+                M537 259 C545 226 570 188 577 191 C586 196 595 252 589 290
+                Q578 282 565 276 L577 269 Q568 262 553 265 L566 245 Q553 244 537 259 Z
+                M353 438 L462 471 C460 502 442 518 415 518 C375 518 344 480 353 438 Z
+                M414 461 C425 461 437 476 437 491 C437 505 429 515 418 515
+                C406 515 396 503 396 488 C396 474 404 461 414 461 Z
+                M527 461 L610 396 C631 440 608 493 565 493 Q536 493 527 461 Z
+                M573 435 C584 435 592 449 592 464 C592 478 583 490 572 490
+                C561 490 553 480 553 466 C553 450 562 435 573 435 Z
+                M740 664 Q753 669 761 661 C770 651 790 657 802 667
+                C820 685 821 717 802 733 Q800 709 784 696
+                C807 741 780 766 749 749 C756 738 755 719 741 708
+                C762 768 687 749 694 703 C697 685 715 673 733 672 Q739 672 740 664 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="
+                M811 759 Q813 754 816 759 C824 794 837 807 872 811
+                Q877 813 872 815 C837 823 826 838 823 870
+                Q821 875 819 870 C811 836 797 824 764 822
+                Q759 820 764 818 C797 810 808 795 811 759 Z" />
+    </group>
+</vector>

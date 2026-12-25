@@ -1,30 +1,66 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Support/AppIcon.icon's phone and floor, scaled into the adaptive icon's safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="1024"
     android:viewportHeight="1024">
+    <!-- Scale the AppIcon.icon artwork about its center to fit the 66dp safe circle. -->
     <group
         android:pivotX="512"
-        android:pivotY="398"
-        android:scaleX="0.78"
-        android:scaleY="0.78"
-        android:translateY="114">
+        android:pivotY="512"
+        android:scaleX="0.65"
+        android:scaleY="0.65">
         <path
-            android:fillColor="#E9D3A6"
-            android:fillAlpha="0.16"
-            android:pathData="M420,122h184a52,52 0,0 1,52 52v424a52,52 0,0 1,-52 52h-184a52,52 0,0 1,-52 -52v-424a52,52 0,0 1,52 -52Z" />
-        <path
-            android:fillColor="#E9D3A6"
+            android:fillColor="#FEF9E3"
             android:fillType="evenOdd"
-            android:pathData="M420,96h184a78,78 0,0 1,78 78v424a78,78 0,0 1,-78 78h-184a78,78 0,0 1,-78 -78v-424a78,78 0,0 1,78 -78ZM420,122h184a52,52 0,0 1,52 52v424a52,52 0,0 1,-52 52h-184a52,52 0,0 1,-52 -52v-424a52,52 0,0 1,52 -52Z" />
+            android:pathData="
+                M260 147 L550 89 C591 81 630 107 638 148
+                L737 617 L756 758 C764 801 737 842 695 852
+                L421 910 C377 919 335 891 326 847
+                L200 240 C191 197 218 155 260 147 Z
+                M278 195 L553 139 C575 134 596 149 600 171
+                L687 589 L710 750 C714 773 700 795 677 799
+                L416 852 C392 857 370 842 365 819
+                L246 245 C241 222 255 200 278 195 Z" />
         <path
-            android:fillColor="#E9D3A6"
-            android:pathData="M479,146h66a13,13 0,0 1,0 26h-66a13,13 0,0 1,0 -26Z" />
+            android:fillColor="#050507"
+            android:fillType="evenOdd"
+            android:pathData="
+                M275 386 Q278 371 287 354
+                C269 312 261 221 276 215 C287 209 341 232 382 267
+                Q434 242 492 249
+                C516 215 567 164 579 169 C594 173 609 256 604 300
+                Q625 320 636 344 L685 578 Q650 560 608 545
+                C664 581 741 605 788 650 C827 686 834 721 804 746
+                L790 742 L796 756 Q772 776 735 757
+                C703 763 676 733 666 704 C648 677 596 650 554 642
+                C616 668 646 692 663 727 Q679 758 710 766
+                Q705 793 677 799 L416 852 C392 857 370 842 365 819 Z
+                M301 339 C287 308 275 239 285 236 C294 233 325 260 345 291
+                Q323 280 310 286 L330 301 Q315 301 307 311 L322 316 Q310 326 301 339 Z
+                M537 259 C545 226 570 188 577 191 C586 196 595 252 589 290
+                Q578 282 565 276 L577 269 Q568 262 553 265 L566 245 Q553 244 537 259 Z" />
         <path
-            android:fillColor="#E9D3A6"
-            android:fillAlpha="0.55"
-            android:pathData="M153,695h718a3,3 0,0 1,0 6h-718a3,3 0,0 1,0 -6Z" />
+            android:fillColor="#FEF9E3"
+            android:fillType="evenOdd"
+            android:pathData="
+                M353 438 L462 471 C460 502 442 518 415 518 C375 518 344 480 353 438 Z
+                M414 461 C425 461 437 476 437 491 C437 505 429 515 418 515
+                C406 515 396 503 396 488 C396 474 404 461 414 461 Z
+                M527 461 L610 396 C631 440 608 493 565 493 Q536 493 527 461 Z
+                M573 435 C584 435 592 449 592 464 C592 478 583 490 572 490
+                C561 490 553 480 553 466 C553 450 562 435 573 435 Z
+                M740 664 Q753 669 761 661 C770 651 790 657 802 667
+                C820 685 821 717 802 733 Q800 709 784 696
+                C807 741 780 766 749 749 C756 738 755 719 741 708
+                C762 768 687 749 694 703 C697 685 715 673 733 672 Q739 672 740 664 Z
+                M790 742 Q812 743 809 779 Z" />
+        <path
+            android:fillColor="#F52D0E"
+            android:pathData="
+                M811 759 Q813 754 816 759 C824 794 837 807 872 811
+                Q877 813 872 815 C837 823 826 838 823 870
+                Q821 875 819 870 C811 836 797 824 764 822
+                Q759 820 764 818 C797 810 808 795 811 759 Z" />
     </group>
 </vector>
