@@ -375,6 +375,7 @@ class AndroidDevice:
             "screenshot": self._screenshot, "touch": self._touch, "tap": self._tap,
             "swipe": self._swipe, "press": self._press, "keyboardInput": self._keyboard_input, "launch": self._launch,
             "typeText": self._type_text, "readClipboard": self._read_clipboard,
+            "writeClipboard": self._write_clipboard,
             "rotate": self._rotate, "restoreRotation": self._restore_rotation,
             "setDisplaySize": self._set_display_size, "setDisplayPower": self._set_display_power,
         }.get(action)
@@ -571,7 +572,10 @@ class AndroidDevice:
         if body and self.driver.sdk_version() < PASTE_MIN_SDK:
             raise RpcError("unsupported", "Android text input needs Android 7 or later. Use the on-screen keyboard")
         if body:
-            self.driver.stage_clipboard(body)
+            try:
+                self.driver.stage_clipboard(body)
+            except RpcError as error:
+                raise RpcError(error.code, f"{error.message}. No paste was sent") from error
         try:
             for code in ([KEYCODE_PASTE] if body else []) + keys:
                 self._stroke(code)
@@ -582,6 +586,13 @@ class AndroidDevice:
     def _read_clipboard(self, params, owner):
         self._check_input()
         return {"text": self.driver.read_clipboard()}
+
+    def _write_clipboard(self, params, owner):
+        """Puts the text of a UTF-8 file on the clipboard: it can be longer than a request line."""
+        with open(params["file"], encoding="utf-8", newline="") as file:
+            text = file.read()
+        self._check_input()
+        self.driver.stage_clipboard(text)
 
     def _set_display_power(self, params, owner):
         """Turns the panel off, or back on, while video and input continue. Any session may light

@@ -280,6 +280,26 @@ final class AndroidDeviceTests: XCTestCase {
         XCTAssertEqual(calls.filter { $0.action == "readClipboard" }.count, 1)
     }
 
+    func testClipboardTakesTheTextOfAllItemsAndRefusesImagesBeforeAnyRequest() async throws {
+        let backend = FakeAndroidBackend()
+        let connection = try makeConnection(backend)
+        do {
+            _ = try await connection.setClipboard(DeviceClipboard(items: [.init(text: "a", image: .init(type: "public.png", data: Data([1])))]))
+            XCTFail("an image must not be dropped silently")
+        } catch {}
+        let refused = await backend.calls
+        XCTAssertTrue(refused.isEmpty)
+        // Longer than a request line may be.
+        let long = String(repeating: "长", count: 40_000)
+        let held = try await connection.setClipboard(DeviceClipboard(items: [.init(text: "one"), .init(text: long)]))
+        XCTAssertEqual(held, DeviceClipboard(items: [.init(text: "one\n" + long)]))
+        let calls = await backend.calls, file = await backend.file
+        XCTAssertEqual(calls.map(\.action), ["writeClipboard"])
+        XCTAssertEqual(calls.first?.params["owner"], "preview")
+        XCTAssertEqual(file, Data(("one\n" + long).utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: calls.first?.params["file"] ?? "/"))
+    }
+
     func testATurnedOffPanelIsLitWhenTheSessionCloses() async throws {
         let backend = FakeAndroidBackend(response: Data(#"{"displayOff":true}"#.utf8))
         let connection = try makeConnection(backend)
@@ -383,6 +403,8 @@ private actor FakeAndroidBackend {
     struct Call: Sendable { let action: String; let params: [String: String] }
     enum Failure: Error { case disconnected }
     private(set) var calls: [Call] = []
+    /// What the file of a request held while the request ran.
+    private(set) var file: Data?
     private let fail: Bool
     private let response: Data
     private let responses: [String: Data]
@@ -395,6 +417,7 @@ private actor FakeAndroidBackend {
 
     func request(action: String, params: [String: String]) throws -> Data {
         calls.append(Call(action: action, params: params))
+        if let path = params["file"] { file = try? Data(contentsOf: URL(fileURLWithPath: path)) }
         if fail { throw Failure.disconnected }
         return responses[action] ?? response
     }

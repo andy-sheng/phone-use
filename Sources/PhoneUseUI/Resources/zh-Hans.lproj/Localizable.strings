@@ -10,9 +10,11 @@
 "%@ · Updates every second" = "%@ · 每秒刷新";
 "%@, %@" = "%@，%@";
 "%lld" = "%lld 台";
+"%lld characters" = "%lld 字符";
 "%lld devices" = "%lld 台设备";
 "%lld devices selected" = "已选 %lld 台设备";
 "%lld hr ago" = "%lld 小时前";
+"%lld items" = "%lld 项";
 "%lld min ago" = "%lld 分钟前";
 "%lld not found" = "%lld 台未找到";
 "%lld sec ago" = "%lld 秒前";
@@ -31,6 +33,7 @@
 "Actual size (⌘1)" = "实际大小 (⌘1)";
 "Add" = "添加";
 "Add %lld Selected Devices to Group" = "将所选 %lld 台添加到同屏";
+"Add Images…" = "添加图片…";
 "Add Platform in Xcode…" = "在 Xcode 中添加平台…";
 "Add to Group" = "添加到同屏";
 "Address" = "地址";
@@ -38,6 +41,8 @@
 "Allow USB debugging" = "允许 USB 调试";
 "An operation is in progress." = "正在执行操作。";
 "Android shares only copied text. Copy some, then refresh." = "Android 只提供复制的文字。复制文字后刷新。";
+"Android takes only text." = "Android 只接受文字。";
+"Android takes only text. Images are not sent." = "Android 只接受文字，图片不会发送。";
 "Another process is using this snapshot" = "另一个进程正在使用此快照";
 "App data" = "App 数据";
 "App Sandbox…" = "应用沙箱…";
@@ -64,7 +69,6 @@
 "Calculating…" = "正在计算…";
 "Camera Control" = "相机控制";
 "Cancel" = "取消";
-"Cannot be shown: %@" = "无法显示：%@";
 "Cannot eject the volume. Close any files that are in use first.\n%@" = "无法弹出卷，请先关闭正在使用的文件。\n%@";
 "Cannot list the apps. %@\n%@" = "无法获取应用。%@\n%@";
 "Cannot mount the sandbox. Unlock the device, and check that this app allows access to its data container.\n%@" = "无法挂载沙箱。请解锁设备，并确认此应用允许访问数据容器。\n%@";
@@ -74,7 +78,6 @@
 "CarPlay Simulator" = "CarPlay 模拟器";
 "Change screen size" = "调整屏幕尺寸";
 "Change the group's name and devices" = "更改同屏的名称和设备";
-"Characters: %lld" = "字符数：%lld";
 "Charge" = "电量";
 "Charging" = "充电中";
 "Check that the device has allowed ADB debugging." = "请确认设备已授权 ADB 调试。";
@@ -121,6 +124,9 @@
 "Control Previous Device" = "控制上一台设备";
 "Controlling" = "控制中";
 "Controlling %@" = "正在控制 %@";
+"Copied" = "已复制";
+"Copy" = "复制";
+"Copy All" = "全部复制";
 "Copy All to This Mac" = "全部复制到这台 Mac";
 "Copy Performance Data" = "复制性能数据";
 "Copy something on the device, then refresh." = "在设备上复制内容后刷新。";
@@ -160,6 +166,7 @@
 "Device size" = "设备大小";
 "Disconnect" = "断开连接";
 "Disconnected" = "已断开连接";
+"Dismiss" = "关闭提示";
 "Display Size" = "显示尺寸";
 "Display Size (Pixels)" = "显示尺寸（像素）";
 "Done" = "完成";
@@ -170,6 +177,7 @@
 "Drag the border to resize the device; double-click to restore the default size" = "拖动边框缩放设备，双击恢复默认大小";
 "Drag to move the floating window" = "拖动以移动小窗";
 "Drag to move; double-click to show alone" = "拖动可移动，双击单独显示";
+"Drop images to add" = "松开以添加图片";
 "Edit Group" = "编辑同屏";
 "Edit Group…" = "编辑同屏…";
 "Eject" = "弹出";
@@ -189,6 +197,7 @@
 "Foreground" = "前台";
 "Foreground app" = "前台应用";
 "Frame rate" = "帧率";
+"From Mac" = "Mac 剪贴板";
 "Fully charged" = "已充满";
 "Group %@, %@" = "同屏 %@，%@";
 "Group %lld" = "同屏 %lld";
@@ -211,6 +220,8 @@
 "If it remains offline, turn USB debugging off and on in Developer options, then accept the authorization prompt." = "如果仍然离线，请在开发者选项中关闭再开启 USB 调试，然后允许授权提示。";
 "If the prompt does not appear, reconnect the USB cable and check that USB debugging is enabled in Developer options." = "如果没有出现提示，请重新插拔 USB 数据线，并确认已在开发者选项中开启 USB 调试。";
 "Image" = "图片";
+"Images" = "图片";
+"Images over 1 MB were compressed, as the device drops larger ones." = "超过 1 MB 的图片已压缩，否则设备无法保留。";
 "In Settings, enable Developer options and turn on USB debugging. On most devices, tap Build number seven times to enable Developer options." = "在设置中启用开发者选项，并开启 USB 调试。大多数设备连续点按“版本号”七次即可启用开发者选项。";
 "In use" = "正在操作";
 "In use by %@" = "%@ 正在使用";
@@ -232,8 +243,6 @@
 "iphone.tailnet.ts.net or 100.x.y.z" = "iphone.tailnet.ts.net 或 100.x.y.z";
 "It is read once you start viewing the device screen." = "开始查看设备屏幕后读取。";
 "It updates automatically once you start viewing the device screen." = "开始查看设备屏幕后自动刷新。";
-"Item %lld" = "项目 %lld";
-"Items: %lld" = "项目数：%lld";
 "Its Tailscale name or address. The device is found there when it is away from this Wi-Fi, with Tailscale on both and the device joined to some Wi-Fi." = "设备的 Tailscale 名称或地址。设备离开当前 Wi-Fi 时可通过它找到，前提是两端都开启 Tailscale，且设备已接入某个 Wi-Fi。";
 "just now" = "刚刚";
 "Keep the window in front of other windows" = "让窗口保持在其他窗口前面";
@@ -243,6 +252,7 @@
 "Launch App…" = "启动应用…";
 "Launched %@" = "已启动 %@";
 "Lets macOS reach this device over Wi-Fi as Finder and Xcode do, as a fallback when this app's own Wi-Fi pairing stops working." = "让 macOS 像 Finder 和 Xcode 那样通过 Wi-Fi 访问此设备，在本应用自己的 Wi-Fi 配对失效时作为备用。";
+"Link" = "链接";
 "Live · Every 3 seconds" = "实时刷新 · 间隔 3 秒";
 "Live · Every second" = "实时刷新 · 间隔 1 秒";
 "Location" = "位置";
@@ -288,6 +298,7 @@
 "Open" = "已打开";
 "Open Diagnostic Logs Folder" = "打开诊断日志文件夹";
 "Open in Finder" = "在 Finder 中打开";
+"Open Link" = "打开链接";
 "Opening" = "正在打开";
 "Operation in progress" = "正在执行操作";
 "Overheating; about to shut down" = "过热，即将关机";
@@ -300,6 +311,7 @@
 "Pair Over Wi-Fi…" = "通过 Wi-Fi 配对…";
 "Paired with %@" = "已配对 %@";
 "Pairing. Confirm on the device…" = "正在配对，请在设备上完成确认…";
+"Paste from This Mac" = "粘贴 Mac 剪贴板";
 "Pause Sampling" = "暂停采样";
 "Pause Updates" = "暂停刷新";
 "Paused" = "已暂停";
@@ -313,6 +325,7 @@
 "Points" = "点数";
 "points" = "点";
 "Preparing developer services" = "正在准备开发者服务";
+"Preview Image" = "预览图片";
 "Process" = "进程";
 "Put the screens of several devices in one view" = "把几台设备的屏幕放在一个画面里";
 "Put the selected devices in one view" = "把所选设备放在一个画面里";
@@ -333,10 +346,13 @@
 "Record screen (⇧⌘R)" = "录制屏幕 (⇧⌘R)";
 "Refresh apps" = "刷新应用";
 "Refresh Now" = "立即刷新";
+"Refresh Now — reading leaves the device clipboard unchanged" = "立即刷新（读取不会改动设备剪贴板）";
 "Reload" = "重新加载";
 "Remote access" = "远程访问";
 "Remove from Group" = "从同屏移除";
+"Remove Image" = "移除图片";
 "Rename" = "重命名";
+"Replaces the device clipboard" = "会替换设备剪贴板中的内容";
 "Resolution" = "分辨率";
 "Restart" = "重启";
 "Restart when asked. After the restart, unlock the %@ and confirm Turn On." = "按提示重新启动。重启后解锁 %@，并确认“打开”。";
@@ -360,6 +376,7 @@
 "Sampling starts when the device is ready" = "设备就绪后开始采样";
 "Sampling…" = "正在采样…";
 "Save" = "存储";
+"Save Image…" = "存储图片…";
 "Save screenshot to the Desktop (⌘S)" = "保存截图到桌面 (⌘S)";
 "Save this device's numeric passcode first." = "请先保存这台设备的数字密码。";
 "Save to" = "保存到";
@@ -373,6 +390,9 @@
 "Search app names or bundle IDs" = "搜索应用名称或 Bundle ID";
 "Search package names" = "搜索应用包名";
 "Selection changed while connecting to %@; select the device and connect again." = "连接 %@ 时切换了设备，请重新选择并连接。";
+"Send" = "发送";
+"Send (⌘Return)" = "发送（⌘↩）";
+"Send to Device" = "发送到设备";
 "Serial" = "序列号";
 "Session" = "会话";
 "Set Unlock Passcode…" = "设置解锁密码…";
@@ -420,10 +440,12 @@
 "Take a screenshot on the device" = "在设备上截屏";
 "Tap Trust when it asks whether to trust this computer, then enter the passcode." = "出现“要信任此电脑吗？”时，轻点“信任”并输入密码。";
 "Temperature" = "温度";
+"Text" = "文字";
 "The %@ daemon did not start." = "%@ 守护进程未能启动。";
 "The %@ daemon runtime is missing. Run scripts/setup-dev.sh or reinstall %@." = "缺少 %@ 守护进程的运行环境。请运行 scripts/setup-dev.sh，或重新安装 %@。";
 "The %@ no longer accepts this Mac's Wi-Fi pairing, for example after this Mac was removed from its trusted computers." = "%@ 不再接受这台 Mac 的 Wi-Fi 配对，例如这台 Mac 已从它信任的电脑中移除。";
 "The Clipboard Is Empty" = "剪贴板为空";
+"The clipboard of this Mac holds no text or image." = "这台 Mac 的剪贴板中没有文字或图片。";
 "The control bar acts on this device; switch devices (⌃Tab)" = "控制栏作用于此设备；切换控制 (⌃Tab)";
 "the device" = "设备";
 "The device connection has ended. Reconnect." = "设备连接已结束，请重新连接。";
@@ -436,6 +458,7 @@
 "The disk with the snapshot folder is not connected. Choose another location in Settings." = "快照文件夹所在的磁盘未连接，请在设置中更改位置。";
 "The first click is not sent to the device" = "首次点按不会传给设备";
 "The foreground app moves into a resizable window. The app may adjust the actual size to its own limits. It is restored when the preview disconnects." = "前台 App 移到一个可调尺寸的窗口中，App 可能按自身限制调整实际尺寸。断开预览后恢复。";
+"The image cannot be read." = "无法读取图片。";
 "The image cannot be shown" = "无法显示此图片";
 "The image is too large to read" = "图片过大，无法读取";
 "The phone's screen is off. Mirroring and control continue" = "手机屏幕已关闭，投屏和操作不受影响";
@@ -460,6 +483,8 @@
 "Turn off the phone's screen (mirroring continues)" = "关闭手机屏幕（投屏继续）";
 "Turn on Developer Mode" = "开启开发者模式";
 "Turn on the phone's screen" = "点亮手机屏幕";
+"Type or paste text here" = "输入或粘贴文字";
+"Type, paste, or drop text and images" = "输入、粘贴或拖入文字和图片";
 "UI rendering of the foreground app; 0 while the picture is still%@" = "前台应用界面渲染，画面静止时为 0%@";
 "Unavailable" = "不可用";
 "Unfolded" = "展开";
@@ -475,6 +500,7 @@
 "Unlocked" = "已解锁";
 "Unpair from Xcode" = "取消 Xcode 配对";
 "Unpin Window" = "取消置顶";
+"Unsupported Format" = "无法显示的格式";
 "Updated" = "更新于";
 "Updates Paused" = "刷新已暂停";
 "USB debugging authorized" = "已授权 USB 调试";

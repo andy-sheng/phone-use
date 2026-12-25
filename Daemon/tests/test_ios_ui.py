@@ -1,9 +1,11 @@
 import asyncio
+import plistlib
+import tempfile
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from devicehubd.ios_ui import IOSUI, attribute, element, field, selector_from, token, wrapped
-from devicehubd.ios_keyboard import read_pasteboard, stage_pasteboard, text_keys, type_keys
+from devicehubd.ios_keyboard import read_pasteboard, stage_pasteboard, text_keys, type_keys, write_pasteboard
 from devicehubd.protocol import RpcError
 from devicehubd.worker import Worker
 from devicehubd.supervisor import Supervisor, WORKER_UI_METHODS
@@ -290,6 +292,36 @@ class PasteboardTests(unittest.IsolatedAsyncioTestCase):
                 await read_pasteboard(object())
         self.assertEqual(raised.exception.code, "pasteboardUnavailable")
         missing.close.assert_awaited_once()
+
+    async def test_a_clipboard_the_device_refuses_to_share_is_not_reported_as_empty(self):
+        refused = self.pasteboard("", get=AsyncMock(return_value={"error": {"userInfo": {
+            "NSLocalizedDescription": "The pasteboard contains type 'com.apple.is-remote-clipboard'"}}}))
+        with patch("devicehubd.ios_keyboard.PasteboardService", return_value=refused):
+            with self.assertRaisesRegex(RpcError, "Universal Clipboard") as raised:
+                await read_pasteboard(object())
+        self.assertEqual(raised.exception.code, "pasteboardRefused")
+
+    async def test_written_content_is_read_back_and_a_dropped_image_is_an_error(self):
+        with tempfile.NamedTemporaryFile() as file:
+            plistlib.dump([{"text": "说明", "types": []}, {"text": "", "types": [], "image": {"type": "public.png", "bytes": 2, "data": b"\x89P"}}],
+                          file, fmt=plistlib.FMT_BINARY)
+            file.flush()
+            pasteboard = self.pasteboard("")
+            pasteboard.set = AsyncMock()
+            pasteboard.get = AsyncMock(side_effect=lambda **_: {"pasteboard": {"items": pasteboard.set.await_args.args[0]}})
+            with patch("devicehubd.ios_keyboard.PasteboardService", return_value=pasteboard):
+                await write_pasteboard(object(), file.name)
+                items = pasteboard.set.await_args.args[0]
+                self.assertEqual([item["types"][0] for item in items], ["public.utf8-plain-text", "public.png"])
+                self.assertEqual(items[1]["data"]["public.png"]["data"], b"\x89P")
+                self.assertEqual(pasteboard.get.await_args.kwargs, {"data_policy": {"promiseSecondary": {}}})
+                # iOS 26.5 answers like this for content over 1 MiB, although it accepted it.
+                pasteboard.get = AsyncMock(return_value={"pasteboard": {"items": [items[0], {"types": ["public.png"], "data": {"public.png": {}}}]}})
+                for reply in (pasteboard.get, AsyncMock(return_value={"error": {}})):
+                    pasteboard.get = reply
+                    with self.assertRaisesRegex(RpcError, "does not hold what was sent"):
+                        await write_pasteboard(object(), file.name)
+        self.assertEqual(pasteboard.close.await_count, 3)
 
 
 class KeyboardTests(unittest.IsolatedAsyncioTestCase):

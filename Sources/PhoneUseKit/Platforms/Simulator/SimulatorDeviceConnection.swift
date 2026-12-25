@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -341,7 +342,7 @@ actor SimulatorDeviceConnection: DeviceConnection {
             try await sendKeystrokes(keys)
             return .keys
         case .paste(let string):
-            try await stagePasteboard(string)
+            do { try await stagePasteboard(string) } catch { throw DeviceHubError.serviceFailed("\(error). No paste action was sent") }
             try await pasteFromEditMenu()
             return .paste
         }
@@ -449,6 +450,39 @@ actor SimulatorDeviceConnection: DeviceConnection {
         return DeviceClipboard(items: contents)
     }
 
+    /// A pasteboard of its own hands every item over at once and leaves this Mac's clipboard alone.
+    func setClipboard(_ clipboard: DeviceClipboard) async throws -> DeviceClipboard {
+        guard try await pasteboardCommands().items != nil else {
+            guard clipboard.items.allSatisfy({ $0.image == nil }) else {
+                throw DeviceHubError.capabilityUnavailable(L("images on the simulator clipboard in this Xcode"))
+            }
+            let text = clipboard.joinedText
+            try await stagePasteboard(text)
+            return DeviceClipboard(items: [.init(text: text)])
+        }
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        pasteboard.writeObjects(clipboard.items.map(Self.pasteboardItem))
+        _ = try await HostCommand.run("/usr/bin/xcrun", ["devicectl", "device", "pasteboard", "transfer", "to", "--device", identifier,
+                                                         "--host-pasteboard", pasteboard.name.rawValue, "--data-policy", "all-resolved",
+                                                         "--quiet", "--timeout", "30"],
+                                      environment: ["DEVELOPER_DIR": bridge.developerDirectory])
+        let sent = pasteboard.pasteboardItems?.map { $0.types.first?.rawValue }
+        guard try await pasteboardCommands().items?.map(\.first) == sent else {
+            throw DeviceHubError.serviceFailed(L("The simulator clipboard does not hold what was sent"))
+        }
+        return clipboard
+    }
+
+    /// The image comes first: it is what the item mainly is.
+    static func pasteboardItem(_ item: DeviceClipboard.Item) -> NSPasteboardItem {
+        let copy = NSPasteboardItem()
+        if let image = item.image, let data = image.data { copy.setData(data, forType: .init(image.type)) }
+        if !item.text.isEmpty { copy.setString(item.text, forType: .string) }
+        return copy
+    }
+
     private func stagePasteboard(_ text: String) async throws {
         let (environment, copy, read, _) = try await pasteboardCommands()
         // Anonymous stdin keeps text out of process arguments and has no pipe buffer limit.
@@ -461,7 +495,7 @@ actor SimulatorDeviceConnection: DeviceConnection {
         _ = try await HostCommand.run("/usr/bin/xcrun", copy, environment: environment, standardInput: handle)
         let staged = try await HostCommand.run("/usr/bin/xcrun", read, environment: environment)
         guard staged == data else {
-            throw DeviceHubError.serviceFailed("Simulator clipboard verification failed. No paste action was sent")
+            throw DeviceHubError.serviceFailed("Simulator clipboard verification failed")
         }
     }
 

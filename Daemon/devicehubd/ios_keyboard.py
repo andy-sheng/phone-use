@@ -5,6 +5,7 @@ so the active input method cannot recompose it.
 """
 import asyncio
 import contextlib
+import plistlib
 import secrets
 import unicodedata
 
@@ -14,15 +15,15 @@ from pymobiledevice3.remote.core_device.hid_service import (
 from pymobiledevice3.remote.core_device.pasteboard_service import (
     POLICY_PROMISE_SECONDARY, PasteboardService, snapshot_text,
 )
-from devicehubd.pasteboard_text import clipboard_contents
+from devicehubd.pasteboard_text import clipboard_contents, pasteboard_items, primary_data, refusal
 from devicehubd.protocol import RpcError
 
 # Command-V: the modifier goes down first, as on a real keyboard.
 PASTE_CHORD = ([KEY_LEFT_GUI], [KEY_LEFT_GUI, KEY_V])
 PASTE_TEXT_LIMIT = 10_000
 PASTEBOARD_TIMEOUT = 5
-# Photos take a while to arrive, above all over Wi-Fi.
-PASTEBOARD_READ_TIMEOUT = 20
+# Images take a while to arrive, above all over Wi-Fi.
+PASTEBOARD_IMAGE_TIMEOUT = 20
 
 
 def text_keys(text):
@@ -71,7 +72,7 @@ async def read_pasteboard(rsd):
     """
     pasteboard = PasteboardService(rsd)
     try:
-        async with asyncio.timeout(PASTEBOARD_READ_TIMEOUT):
+        async with asyncio.timeout(PASTEBOARD_IMAGE_TIMEOUT):
             await pasteboard.connect()
             snapshot = await pasteboard.get(data_policy=POLICY_PROMISE_SECONDARY)
     except Exception as error:
@@ -79,8 +80,33 @@ async def read_pasteboard(rsd):
     finally:
         with contextlib.suppress(Exception):
             await asyncio.wait_for(pasteboard.close(), 1)
+    if reason := refusal(snapshot):
+        raise RpcError("pasteboardRefused", reason)
     # A large copy takes a while to convert; touches and video go on meanwhile.
     return await asyncio.to_thread(clipboard_contents, snapshot)
+
+
+async def write_pasteboard(rsd, path):
+    """Replaces the general pasteboard with the property list at ``path``, a list of items as
+    ``pasteboard_items`` takes them, and reads their primary types back."""
+    def load():
+        with open(path, "rb") as file:
+            return pasteboard_items(plistlib.load(file))
+
+    items = await asyncio.to_thread(load)
+    pasteboard = PasteboardService(rsd)
+    try:
+        async with asyncio.timeout(PASTEBOARD_IMAGE_TIMEOUT):
+            await pasteboard.connect()
+            await pasteboard.set(items)
+            held = await pasteboard.get(data_policy=POLICY_PROMISE_SECONDARY)
+    except Exception as error:
+        raise RpcError("pasteboardUnavailable", f"The device clipboard did not take the content ({error or type(error).__name__})") from error
+    finally:
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(pasteboard.close(), 1)
+    if primary_data((held.get("pasteboard") or {}).get("items") or []) != primary_data(items):
+        raise RpcError("pasteboardUnavailable", "The device clipboard does not hold what was sent. Read it before trying again")
 
 
 async def type_keys(rsd, keys, *, paste=False):

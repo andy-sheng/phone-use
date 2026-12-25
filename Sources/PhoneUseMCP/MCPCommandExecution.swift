@@ -25,6 +25,7 @@ protocol MCPDeviceSession: Sendable {
     func activate(_ selector: UISelector) async throws
     func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery
     func clipboard() async throws -> DeviceClipboard
+    func setClipboard(_ clipboard: DeviceClipboard) async throws -> DeviceClipboard
 }
 
 extension DeviceSession: MCPDeviceSession {}
@@ -82,6 +83,13 @@ struct MCPDeviceAccess: Sendable {
 }
 
 private extension DeviceClipboard.Image {
+    var mcpFields: [String: Any] {
+        var fields: [String: Any] = ["type": type]
+        fields["bytes"] = bytes
+        if let size = pixelSize { fields.merge(["width": size.width, "height": size.height]) { _, new in new } }
+        return fields
+    }
+
     /// Scaled to a size agents can read text in; PNG keeps the transparency JPEG would paint black.
     var mcpContent: [String: Any]? {
         guard let preview = preview(maxPixels: 1280) else { return nil }
@@ -110,6 +118,8 @@ extension MCPCommand {
     static let clipboardLimit = 10_000
     /// The most clipboard images it shows.
     static let clipboardImages = 4
+    /// The most images one `write_clipboard` takes.
+    static let clipboardWrittenImages = 10
 
     static func resolve(_ query: String?, in devices: [DeviceSummary], requiresReady: Bool = true) throws -> DeviceSummary {
         let candidates: [DeviceSummary]
@@ -234,7 +244,7 @@ extension MCPCommand {
         capabilities += ["list_management_actions", "run_accessibility_regression"]
         if !device.isAndroid { capabilities.append("voiceover_accessibility") }
         if !device.isAndroid && !device.isSimulator { capabilities += ["inspect_accessibility", "audit_accessibility", "navigate_accessibility"] }
-        capabilities += ["type_text", "read_clipboard"]
+        capabilities += ["type_text", "read_clipboard", "write_clipboard"]
         return row.merging(["capabilities": capabilities, "buttons": device.buttons.map(\.mcpName), "selected": device.udid == selection,
             "ui_scope": device.isAndroid ? "active window accessibility" : device.isSimulator ? "accessibility" : "development-signed foreground app (get-task-allow=true); no element geometry",
             "coordinate_unit": device.isAndroid ? "pixels" : "points"]) { _, new in new }
@@ -441,8 +451,7 @@ extension MCPCommand {
                 var fields: [String: Any] = ["text": String(text), "characters": item.text.count, "types": item.types]
                 if text.count < item.text.count { fields["truncated"] = true }
                 if let image = item.image {
-                    var details: [String: Any] = ["type": image.type, "bytes": image.bytes]
-                    if let size = image.pixelSize { details.merge(["width": size.width, "height": size.height]) { _, new in new } }
+                    var details = image.mcpFields
                     let shown = images.count < 2 * Self.clipboardImages ? image.mcpContent : nil
                     if let shown { images += [mcpText("Image of item \(index + 1):"), shown] }
                     details["shown"] = shown != nil
@@ -453,6 +462,21 @@ extension MCPCommand {
             var output = try mcpObject(["device": selected.udid, "items": items])
             output["content"] = (output["content"] as? [[String: Any]] ?? []) + images
             return output
+        }
+        if case .writeClipboard(let text, let files) = action {
+            let images = try files.map { file in
+                guard let image = (try? Data(contentsOf: file)).flatMap(DeviceClipboard.Image.init(file:)) else {
+                    throw ToolFailure(message: "\(file.path) is not a readable image file. The clipboard was not changed.")
+                }
+                return image
+            }
+            let clipboard = DeviceClipboard(items: (text.map { [.init(text: $0)] } ?? []) + images.map { .init(text: "", image: $0) })
+            let held = try await session.setClipboard(clipboard)
+            return try mcpObject(["device": selected.udid, "clipboard_replaced": true, "items": zip(clipboard.items, held.items).map { sent, item in
+                var fields: [String: Any] = item.text.isEmpty ? [:] : ["characters": item.text.count]
+                if let image = item.image { fields["image"] = image.mcpFields.merging(["compressed": image != sent.image]) { _, new in new } }
+                return fields
+            }])
         }
 
         if preDelay > .zero { try await Task.sleep(for: preDelay) }

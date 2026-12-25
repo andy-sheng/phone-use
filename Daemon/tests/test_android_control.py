@@ -333,7 +333,7 @@ class ControlChannelTests(unittest.TestCase):
         with patch.object(channel, "_adb", side_effect=self.adb):
             channel.start()
             try:
-                with self.assertRaisesRegex(RpcError, "No paste was sent") as caught:
+                with self.assertRaisesRegex(RpcError, "did not report its clipboard") as caught:
                     channel.clipboard(timeout=0.2)
                 self.assertEqual(caught.exception.code, "androidClipboardFailed")
             finally:

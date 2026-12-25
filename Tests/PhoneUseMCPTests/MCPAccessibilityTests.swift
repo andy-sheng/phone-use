@@ -73,6 +73,7 @@ private final class A11yTestSession: MCPDeviceSession, @unchecked Sendable {
     func activate(_ selector: UISelector) async throws {}
     func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery { .paste }
     func clipboard() async throws -> DeviceClipboard { DeviceClipboard(items: []) }
+    func setClipboard(_ clipboard: DeviceClipboard) async throws -> DeviceClipboard { clipboard }
 }
 
 private final class FakeSettings: MCPAccessibilitySettings, @unchecked Sendable {

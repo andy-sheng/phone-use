@@ -212,6 +212,19 @@ actor AndroidDeviceConnection: DeviceConnection {
         return try JSONDecoder().decode(DeviceClipboard.self, from: await request("readClipboard", ["owner": owner]))
     }
 
+    /// The input channel carries one text and no images.
+    func setClipboard(_ clipboard: DeviceClipboard) async throws -> DeviceClipboard {
+        try requireOpen()
+        guard clipboard.items.allSatisfy({ $0.image == nil }) else {
+            throw DeviceHubError.capabilityUnavailable(L("images on the Android clipboard"))
+        }
+        let text = clipboard.joinedText
+        try await DaemonClient.withPrivateFile(Data(text.utf8)) {
+            _ = try await request("writeClipboard", ["file": $0, "owner": owner])
+        }
+        return DeviceClipboard(items: [.init(text: text)])
+    }
+
     func uiTree() async throws -> UITree {
         try requireOpen()
         let data = try await request("describeUI", [:])

@@ -18,6 +18,8 @@ protocol DeviceConnection: Sendable {
     func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery
     func sendKeystrokes(_ keys: [DeviceKeystroke]) async throws
     func clipboard() async throws -> DeviceClipboard
+    /// Replaces the clipboard and returns what it holds now: images may be compressed to fit.
+    func setClipboard(_ clipboard: DeviceClipboard) async throws -> DeviceClipboard
     func close() async
 }
 
@@ -26,6 +28,7 @@ extension DeviceConnection {
     func activate(_ selector: UISelector) async throws { throw DeviceHubError.capabilityUnavailable("Element targeting on this device; supported on iOS (physical UI trees require development signing) and Android. Use screenshot and coordinate tap") }
     func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery { throw DeviceHubError.capabilityUnavailable("Direct text input on this device. Use the on-screen keyboard") }
     func clipboard() async throws -> DeviceClipboard { throw DeviceHubError.capabilityUnavailable("Reading the clipboard on this device") }
+    func setClipboard(_ clipboard: DeviceClipboard) async throws -> DeviceClipboard { throw DeviceHubError.capabilityUnavailable("Changing the clipboard on this device") }
 }
 
 /// How `DeviceSession` delivers the interactive preview's queued touches to one adapter.

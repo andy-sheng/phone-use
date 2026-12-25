@@ -328,13 +328,21 @@ nothing was sent, and the app then types US-keyboard text as HID keys. Partial i
 the service has no request for one other type, and loading them all can block it for minutes when
 an app offers a type it cannot produce. A copy whose primary type is HTML or a link is therefore
 turned into text by `pasteboard_text.py`, and an image is returned as it is, up to 32 MB in all so
-that the reply fits in one line. Other content reads as empty text with its `types`.
+that the reply fits in one line. Other content reads as empty text with its `types`. The service of
+iOS 26.5 neither returns nor resolves a representation over 1 MiB, so such an image is reported
+without its data, and it answers with an error, `pasteboardRefused`, instead of the content when the
+copy came from another device through Universal Clipboard.
+`writePasteboard` replaces the general pasteboard with the items of a property list and compares
+their primary types with what it reads back. Its `file` parameter names a private file that the app
+removes afterwards, because a request line holds at most 64 KB. The service accepts content over
+1 MiB without an error and then drops it, so the app compresses larger images first.
 Android selectors resolve against a fresh `uiautomator` dump (id is the resource-id, label the
 content-desc or text) and tap the visible centre of the single match's frame through the same
 input as a coordinate tap; truncated trees, disabled, frameless or off-screen matches are refused.
 Its `typeText` taps a target first, sends `SET_CLIPBOARD` and `GET_CLIPBOARD` on the
 worker's scrcpy control socket, pastes with `KEYCODE_PASTE` only after the clipboard reads back
-unchanged, then presses trailing Enter or Tab. The MCP contract and compatibility details are in [MCP.md](MCP.md).
+unchanged, then presses trailing Enter or Tab. `writeClipboard` does the same up to the read-back,
+with the text in a private file. The MCP contract and compatibility details are in [MCP.md](MCP.md).
 
 Explicit physical iOS accessibility tests use `ios_accessibility.py` and the same per-device
 audit lock with a separate channel isolated from the persistent settings channel.

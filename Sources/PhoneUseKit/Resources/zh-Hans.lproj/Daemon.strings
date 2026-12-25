@@ -4,6 +4,8 @@
 "ADB not found; install Android platform-tools or set PHONEUSE_ADB" = "找不到 ADB，请安装 Android platform-tools，或设置 PHONEUSE_ADB";
 "ADB timed out. Check the device for the installed app." = "ADB 超时，请在设备上查看应用是否已安装。";
 "An Android operation timed out; close and reopen the device" = "Android 操作超时，请关闭后重新打开设备";
+"Android clipboard verification failed" = "Android 剪贴板核对不一致";
+"Android did not confirm the clipboard change" = "Android 未确认剪贴板更改";
 "Android did not report its display size" = "Android 未返回显示尺寸";
 "Android did not report the keyguard state" = "Android 未返回锁屏状态";
 "Android did not switch to the requested display size" = "Android 未切换到所选显示尺寸";
@@ -24,6 +26,7 @@
 "Another Web Inspector operation is in progress." = "另一个网页检查器操作正在进行。";
 "Cannot query the Android lock screen" = "无法查询 Android 锁屏状态";
 "Cannot read device performance data: %@" = "无法读取设备性能数据：%@";
+"Cannot read the device pasteboard (%@)" = "无法读取设备剪贴板（%@）";
 "End the simulated condition already running on the device first" = "请先结束设备上正在运行的模拟条件";
 "Finder could not mount the sandbox WebDAV volume" = "Finder 未能挂载沙箱 WebDAV 卷";
 "Installation timed out. Check the device for the installed app." = "安装超时，请在设备上查看应用是否已安装。";
@@ -35,13 +38,18 @@
 "Remote addresses are for physical iPhone and iPad devices" = "远程地址仅适用于 iPhone 和 iPad 真机";
 "Screen mirroring did not start in time" = "屏幕镜像未能及时启动";
 "Screen mirroring failed to start: %@" = "屏幕镜像启动失败：%@";
+"Text is too long for the Android clipboard" = "文字过长，超出 Android 剪贴板的上限";
 "The Android session is closed" = "Android 会话已关闭";
 "The Android session is closing" = "Android 会话正在关闭";
 "The capture was interrupted: %@" = "抓包已中断：%@";
+"The clipboard holds something copied on another device through Universal Clipboard. The device shares only what was copied on it" = "剪贴板中的内容来自其他设备的通用剪贴板。设备只提供在它自己上面复制的内容";
 "The Developer Disk Image services are not available" = "开发者磁盘映像服务不可用";
+"The device clipboard did not take the content (%@)" = "设备剪贴板未接受内容（%@）";
+"The device clipboard does not hold what was sent. Read it before trying again" = "设备剪贴板的内容与发送的不一致，请先读取再重试";
 "The device did not confirm the chosen network profile" = "设备未确认启用所选弱网档位";
 "The device did not return performance data in time. Try again later" = "设备没有及时返回性能数据，请稍后重试";
 "The device does not offer packet capture: %@" = "设备未提供抓包服务：%@";
+"The device does not share this clipboard (%@)" = "设备不提供此剪贴板的内容（%@）";
 "The device ended the capture" = "设备结束了抓包";
 "The device file service is closed" = "设备文件服务已关闭";
 "The device has not been unlocked recently. Unlock it, then connect again." = "设备近期未解锁，请解锁后重新连接。";

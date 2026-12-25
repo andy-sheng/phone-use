@@ -3,7 +3,7 @@ import plistlib
 import unittest
 from unittest.mock import patch
 
-from devicehubd.pasteboard_text import IMAGE_LIMIT, clipboard_contents, html_text
+from devicehubd.pasteboard_text import IMAGE_LIMIT, clipboard_contents, html_text, pasteboard_items, primary_data, refusal
 from devicehubd.supervisor import WORKER_READ_LIMIT
 
 
@@ -45,6 +45,27 @@ class PasteboardTextTests(unittest.TestCase):
             images = [entry["image"] for entry in self.read(*(item("public.png", primary=b"x" * size) for size in (6, 5, 4)))]
         self.assertEqual([(image["bytes"], "data" in image) for image in images], [(6, True), (5, False), (4, True)])
         self.assertLess(IMAGE_LIMIT * 4 / 3, WORKER_READ_LIMIT, "a reply has to fit in one line")
+
+    def test_an_image_the_device_keeps_back_is_still_an_image(self):
+        kept = {"types": ["public.png", "public.url"], "data": {"public.png": {}, "public.url": {}}}
+        self.assertEqual(self.read(kept), [{"text": "", "types": ["public.png", "public.url"], "image": {"type": "public.png"}}])
+
+    def test_a_refusal_is_told_from_an_empty_clipboard(self):
+        def reply(reason):
+            return {"error": {"domain": "com.apple.dt.CoreDeviceError", "code": 26003, "userInfo": reason}}
+        remote = reply({"NSLocalizedDescription": "The pasteboard contains type 'com.apple.is-remote-clipboard' indicating …"})
+        self.assertIn("Universal Clipboard", refusal(remote))
+        self.assertIn("(confidential)", refusal(reply({"NSLocalizedDescription": "confidential"})))
+        self.assertIn("26003", refusal(reply(None)))
+        self.assertIsNone(refusal({"pasteboard": {"items": []}}))
+
+    def test_what_is_written_reads_back_as_the_same_items(self):
+        contents = [{"text": "你好"}, {"text": "", "image": {"type": "public.png", "bytes": 1, "data": b"\x01"}},
+                    {"text": "caption", "image": {"type": "public.jpeg", "data": b"\xff"}}]
+        items = pasteboard_items(contents)
+        self.assertEqual(primary_data(items), [("public.utf8-plain-text", "你好".encode()), ("public.png", b"\x01"), ("public.jpeg", b"\xff")])
+        self.assertEqual([(entry["text"], entry.get("image", {}).get("type")) for entry in self.read(*items)],
+                         [("你好", None), ("", "public.png"), ("caption", "public.jpeg")])
 
     def test_html_keeps_lines_and_drops_what_a_page_does_not_show(self):
         for source, expected in [

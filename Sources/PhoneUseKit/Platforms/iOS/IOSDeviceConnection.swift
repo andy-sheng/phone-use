@@ -270,6 +270,20 @@ final class IOSDeviceConnection: DeviceConnection, Sendable {
 
     func clipboard() async throws -> DeviceClipboard { try await channels.pasteboard() }
 
+    /// The pasteboard service of iOS 26.5 takes larger content without an error and then drops it.
+    static let pasteboardLimit = 1 << 20
+
+    func setClipboard(_ clipboard: DeviceClipboard) async throws -> DeviceClipboard {
+        let items = try clipboard.items.map { item in
+            guard item.text.utf8.count <= Self.pasteboardLimit else { throw DeviceHubError.serviceFailed(L("The text is too long for the clipboard of an iPhone or iPad (1 MB)")) }
+            guard let image = item.image else { return item }
+            guard let fitted = image.fitted(to: Self.pasteboardLimit) else { throw DeviceHubError.serviceFailed(L("The image could not be compressed to 1 MB")) }
+            return DeviceClipboard.Item(text: item.text, types: item.types, image: fitted)
+        }
+        try await channels.setPasteboard(items)
+        return DeviceClipboard(items: items)
+    }
+
     func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery {
         let channels = channels
         return try await Self.deliver(text,
@@ -396,6 +410,7 @@ actor ServiceChannels {
     }
 
     func pasteboard() async throws -> DeviceClipboard { try await daemon.iosPasteboard(udid) }
+    func setPasteboard(_ items: [DeviceClipboard.Item]) async throws { try await daemon.setIOSPasteboard(udid, items: items) }
 
     func sendKeystrokes(_ keys: [DeviceKeystroke]) async throws {
         try await daemon.iosKeystrokes(udid, keys: keys)

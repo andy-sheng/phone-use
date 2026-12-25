@@ -1,4 +1,4 @@
-"""The text and images of an iOS pasteboard copy, taken from the primary type of each item.
+"""The text and images of an iOS pasteboard, taken from the primary type of each item, and the items to put on it.
 
 The device sends other types only after loading all of them, which can block its pasteboard service
 for minutes, so a rich copy is read from its HTML rather than from the plain text offered beside it.
@@ -11,7 +11,7 @@ from html.parser import HTMLParser
 from typing import Any, Optional
 from urllib.parse import urljoin
 
-from pymobiledevice3.remote.core_device.pasteboard_service import IMAGE_UTIS, UTI_URL, snapshot_text
+from pymobiledevice3.remote.core_device.pasteboard_service import IMAGE_UTIS, UTI_URL, data_item, snapshot_text, text_item
 
 UTI_HTML = "public.html"
 # A reply is one line of JSON, which the supervisor reads up to 64 MiB.
@@ -122,7 +122,8 @@ def _item_text(item: dict[str, Any]) -> str:
 
 def clipboard_contents(snapshot: dict[str, Any]) -> dict[str, Any]:
     """Every item with its ``text``, empty when none can be read, the ``types`` it offers and its
-    ``image``. Images past ``IMAGE_LIMIT`` in all are described without their data."""
+    ``image``. Images past ``IMAGE_LIMIT`` in all are described without their data, and so is one
+    the device kept back: iOS 26.5 sends nothing larger than 1 MiB, not even its size."""
     items, remaining = [], IMAGE_LIMIT
     for item in (snapshot.get("pasteboard") or snapshot).get("items") or []:
         content: dict[str, Any] = {"text": _item_text(item), "types": list(item.get("types") or [])}
@@ -132,5 +133,35 @@ def clipboard_contents(snapshot: dict[str, Any]) -> dict[str, Any]:
             if len(data) <= remaining:
                 remaining -= len(data)
                 content["image"]["data"] = base64.b64encode(data).decode("ascii")
+        elif content["types"] and content["types"][0] in IMAGE_UTIS:
+            content["image"] = {"type": content["types"][0]}
         items.append(content)
     return {"items": items}
+
+
+def refusal(reply: dict[str, Any]) -> Optional[str]:
+    """Why the device answered with an error instead of its pasteboard, or ``None`` when it did not."""
+    error = reply.get("error")
+    if not isinstance(error, dict):
+        return None
+    reason = str((error.get("userInfo") or {}).get("NSLocalizedDescription") or f"{error.get('domain')} {error.get('code')}")
+    if "com.apple.is-remote-clipboard" in reason:
+        return ("The clipboard holds something copied on another device through Universal Clipboard. "
+                "The device shares only what was copied on it")
+    return f"The device does not share this clipboard ({reason})"
+
+
+def pasteboard_items(contents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The device's form of items that have an ``image``, a ``text`` or both, the image first."""
+    items = []
+    for content in contents:
+        image, text = content.get("image"), content.get("text")
+        parts = ([data_item(image["type"], image["data"])] if image else []) + ([text_item(text)] if text else [])
+        items.append({"types": [uti for part in parts for uti in part["types"]],
+                      "data": {uti: data for part in parts for uti, data in part["data"].items()}})
+    return items
+
+
+def primary_data(items: list[dict[str, Any]]) -> list[tuple[str, Optional[bytes]]]:
+    """The preferred type of each item with its data, to compare what was sent with what arrived."""
+    return [(uti, _inline(item, uti)) for item in items for uti in (item.get("types") or [""])[:1]]

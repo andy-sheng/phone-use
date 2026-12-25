@@ -90,7 +90,7 @@ WORKER_STOP_GRACE = 5.0
 WORKER_TERMINATE_GRACE = 1.0
 WORKER_KILL_GRACE = 2.0
 # Device settings the worker serves over its tunnel, used when Xcode's devicectl is not available.
-WORKER_UI_METHODS = {"describeUI", "activateUI", "typeText", "keyboardInput", "readPasteboard",
+WORKER_UI_METHODS = {"describeUI", "activateUI", "typeText", "keyboardInput", "readPasteboard", "writePasteboard",
                      "inspectAccessibility", "auditAccessibility",
                      "navigateAccessibility", "observeAccessibilityEvents"}
 WORKER_SETTINGS_METHODS = {"accessibilitySettings", "setAccessibilitySetting", "simulateLocation", "clearLocation",

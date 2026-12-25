@@ -76,6 +76,8 @@
 "Hibernated" = "已休眠";
 "Hibernating this device" = "休眠此设备";
 "Hold Lock and a volume button for at most 3 seconds. iPhone calls emergency services when they stay down" = "锁屏键和音量键最多同时按住 3 秒。按住更久，iPhone 会拨打紧急求助电话";
+"images on the Android clipboard" = "向 Android 剪贴板发送图片";
+"images on the simulator clipboard in this Xcode" = "在当前 Xcode 版本下向模拟器剪贴板发送图片";
 "Install the iOS %@ simulator runtime (%@) in Xcode > Settings > Components, then resume again." = "请在“Xcode › 设置 › 组件”中安装 iOS %@ 模拟器运行时（%@），然后重新恢复。";
 "Invalid GPX file: %@" = "GPX 文件格式无效：%@";
 "iOS Simulator (install Xcode and select it with xcode-select)" = "iOS 模拟器（请安装 Xcode，并用 xcode-select 选择它）";
@@ -171,6 +173,7 @@
 "The file no longer exists. Refresh the directory." = "文件已不存在，请刷新目录。";
 "The folder of AVD %@ was not found" = "找不到 AVD %@ 的文件夹";
 "The GPX file has no track points, route points or waypoints" = "GPX 文件中没有可用的轨迹点、路线点或航点";
+"The image could not be compressed to 1 MB" = "无法将图片压缩到 1 MB 以内";
 "The Mac no longer has this device" = "Mac 上已没有这台设备";
 "The mirror stream is not available" = "屏幕镜像不可用";
 "The PNG could not be encoded" = "PNG 编码失败";
@@ -184,6 +187,7 @@
 "The shared snapshot object for %@ is damaged; its checksum does not match." = "%@ 对应的共享快照文件已损坏，校验值不一致。";
 "The simulator %@ is not running" = "模拟器 %@ 未运行";
 "The simulator .app contains a link outside its bundle." = "模拟器版 .app 中有指向包外的链接。";
+"The simulator clipboard does not hold what was sent" = "模拟器剪贴板的内容与发送的不一致";
 "The simulator ended app resizing. Bring an app that supports resizing to the front; if the simulator's home screen restarted, reboot the simulator first" = "模拟器结束了应用尺寸调整。请将支持调整尺寸的应用切到前台；如果模拟器的主屏幕重启过，请先重启模拟器";
 "The simulator has no framebuffer" = "模拟器没有画面缓冲";
 "The simulator has no framebuffer; open it once in Simulator or reboot it" = "模拟器没有画面缓冲，请在 Simulator 中打开一次或重启它";
@@ -196,11 +200,13 @@
 "The snapshot at %@ could not be read back." = "无法读回 %@ 的快照。";
 "The snapshot folder %@ is on a volume that is not mounted." = "快照文件夹 %@ 所在的磁盘未挂载。";
 "The snapshot was saved, but deleting the simulator failed: %@" = "快照已保存，但删除模拟器失败：%@";
+"The text is too long for the clipboard of an iPhone or iPad (1 MB)" = "文字过长，超出 iPhone 或 iPad 剪贴板的 1 MB 上限";
 "The video format changed. Start a new recording after rotation." = "视频格式已变化，请在旋转后重新开始录屏。";
 "The video stream dropped frames. Start a new recording." = "视频流出现丢帧，请重新开始录制。";
 "The video stream ended: %@" = "视频流已结束：%@";
 "The volume for %@ is not mounted." = "%@ 所在的磁盘未挂载。";
 "The XML could not be parsed" = "无法解析 XML";
+"There is no text or image to put on the clipboard" = "没有可放入剪贴板的文字或图片";
 "This .app targets %@. Choose a build for iOS Simulator." = "此 .app 面向 %@，请选择 iOS 模拟器版本。";
 "This device cannot be rotated" = "这台设备不能旋转";
 "This device does not support keyboard input" = "这台设备不支持键盘输入";

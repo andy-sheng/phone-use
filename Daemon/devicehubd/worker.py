@@ -33,7 +33,7 @@ from devicehubd.device_logs import DeviceLogs, IOSLogSource
 from devicehubd.ios_accessibility import AccessibilityInspectorSession, accessibility_test
 from devicehubd.ios_ui import IOSUI, selector_from
 from devicehubd.keyboard import preview_keys
-from devicehubd.ios_keyboard import paste_text, read_pasteboard, stage_pasteboard, text_keys, type_keys
+from devicehubd.ios_keyboard import paste_text, read_pasteboard, stage_pasteboard, text_keys, type_keys, write_pasteboard
 from devicehubd.lifetime import WORKER_EXIT_DEADLINE, exit_after
 from devicehubd.network_condition import NetworkCondition
 from devicehubd.performance import IOSPerformanceMonitor
@@ -483,6 +483,10 @@ class Worker:
                 # Never mid-way through text input staging its own pasteboard contents.
                 async with self._audit_lock:
                     result = await read_pasteboard(self.rsd)
+            elif method == "writePasteboard":
+                async with self._audit_lock:
+                    await write_pasteboard(self.rsd, params["file"])
+                result = {}
             elif method == "accessibilitySettings":
                 result = {"settings": await self.accessibility_settings()}
             elif method == "setAccessibilitySetting":

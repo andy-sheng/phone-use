@@ -299,7 +299,7 @@ class AndroidControl:
     def _await_reply(self, received: Callable[[], bool], timeout: float, what: str) -> None:
         with self._replies:
             if not self._replies.wait_for(lambda: received() or self.closed, timeout) or not received():
-                raise RpcError("androidClipboardFailed", f"Android did not {what}. No paste was sent")
+                raise RpcError("androidClipboardFailed", f"Android did not {what}")
 
     def set_clipboard(self, text: str, timeout: float = CLIPBOARD_TIMEOUT) -> None:
         """Replaces the device clipboard once the server acknowledges the request."""
@@ -469,7 +469,7 @@ class AdbDriver:
             raise RpcError("androidInputUnavailable", "The Android input channel is not running")
         control.set_clipboard(text)
         if control.clipboard() != text:
-            raise RpcError("androidClipboardFailed", "Android clipboard verification failed. No paste was sent")
+            raise RpcError("androidClipboardFailed", "Android clipboard verification failed")
 
     def read_clipboard(self) -> str:
         """The device clipboard's text; empty when it holds none or Android refuses the read."""

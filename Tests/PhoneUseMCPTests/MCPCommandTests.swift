@@ -79,6 +79,11 @@ private final class TestSession: MCPDeviceSession, @unchecked Sendable {
         append("clipboard")
         return held
     }
+    func setClipboard(_ clipboard: DeviceClipboard) async throws -> DeviceClipboard {
+        append("set clipboard")
+        held = clipboard
+        return clipboard
+    }
     func typeText(_ text: String, target: UISelector?) async throws -> TextDelivery {
         append("type \(text) \(target?.id ?? "focused")")
         return delivery
@@ -246,7 +251,7 @@ final class MCPCommandTests: XCTestCase {
         let reply = MCPServer.localReply(to: ["id": 1, "method": "tools/list"])!
         let tools = (reply["result"] as! [String: Any])["tools"] as! [[String: Any]]
         let names = Set(tools.compactMap { $0["name"] as? String })
-        XCTAssertEqual(names, Set(MCPManagement.allCases.map(\.rawValue)).union(MCPDiagnosticsCommand.names).union(["list_simulator_options", "create_simulator", "rotate_simulator", "set_simulator_posture", "set_screen_size", "set_simulator_status_bar", "open_simulator_url", "send_simulator_push", "touch_path", "get_device_settings", "set_appearance", "set_location", "set_audio", "select_device", "connect_device", "release_device", "get_web_preview", "describe_web_protocol", "send_web_command", "read_web_events", "read_web_data", "get_web_dom", "get_web_css_styles", "start_web_network", "get_web_response_body", "reload_web_page", "list_web_pages", "attach_web_page", "read_web_console", "evaluate_web_javascript", "detach_web_page", "list_devices", "unlock_device", "start_recording", "stop_recording", "screenshot", "get_performance", "describe_ui", "read_clipboard", "inspect_accessibility", "audit_accessibility", "navigate_accessibility", "voiceover_accessibility", "run_accessibility_regression", "tap", "long_press", "swipe", "gesture", "button", "launch_app", "install_app", "type_text", "list_apps", "list_sandbox_files", "read_sandbox_file", "download_sandbox_file"]))
+        XCTAssertEqual(names, Set(MCPManagement.allCases.map(\.rawValue)).union(MCPDiagnosticsCommand.names).union(["list_simulator_options", "create_simulator", "rotate_simulator", "set_simulator_posture", "set_screen_size", "set_simulator_status_bar", "open_simulator_url", "send_simulator_push", "touch_path", "get_device_settings", "set_appearance", "set_location", "set_audio", "select_device", "connect_device", "release_device", "get_web_preview", "describe_web_protocol", "send_web_command", "read_web_events", "read_web_data", "get_web_dom", "get_web_css_styles", "start_web_network", "get_web_response_body", "reload_web_page", "list_web_pages", "attach_web_page", "read_web_console", "evaluate_web_javascript", "detach_web_page", "list_devices", "unlock_device", "start_recording", "stop_recording", "screenshot", "get_performance", "describe_ui", "read_clipboard", "write_clipboard", "inspect_accessibility", "audit_accessibility", "navigate_accessibility", "voiceover_accessibility", "run_accessibility_regression", "tap", "long_press", "swipe", "gesture", "button", "launch_app", "install_app", "type_text", "list_apps", "list_sandbox_files", "read_sandbox_file", "download_sandbox_file"]))
         XCTAssertNotNil(MCPServer.encode(reply), "every schema must remain JSON serializable")
         let handoffTools = tools.filter { ($0["description"] as? String)?.contains("handoff") == true }
         XCTAssertEqual(handoffTools.compactMap { $0["name"] as? String }, ["connect_device"])
@@ -657,6 +662,42 @@ final class MCPCommandTests: XCTestCase {
         XCTAssertThrowsError(try MCPCommand(name: "read_clipboard", arguments: ["text": "x"]), "it cannot write")
         let tool = MCPToolCatalog.definitions.first { $0["name"] as? String == "read_clipboard" }
         XCTAssertEqual((tool?["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool, true)
+    }
+
+    func testWritingTheClipboardPutsTextFirstAndEveryImageInAnItemOfItsOwn() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let context = try XCTUnwrap(CGContext(data: nil, width: 6, height: 4, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let png = try XCTUnwrap(ImageEncoding.png(XCTUnwrap(context.makeImage())))
+        let image = folder.appendingPathComponent("a.png").path, notes = folder.appendingPathComponent("notes.png").path
+        try png.write(to: URL(fileURLWithPath: image))
+        try Data("no picture".utf8).write(to: URL(fileURLWithPath: notes))
+
+        let session = try TestSession()
+        let reply = try await result("write_clipboard", ["text": "你好", "images": [image]], session: session)
+        XCTAssertNil(reply["isError"])
+        XCTAssertEqual(session.held, DeviceClipboard(items: [.init(text: "你好"), .init(text: "", image: .init(type: "public.png", data: png))]))
+        let items = try XCTUnwrap((reply["structuredContent"] as? [String: Any])?["items"] as? [[String: Any]])
+        XCTAssertEqual(items[0]["characters"] as? Int, 2)
+        let details = try XCTUnwrap(items[1]["image"] as? [String: Any])
+        XCTAssertEqual(details["width"] as? Int, 6)
+        XCTAssertEqual(details["compressed"] as? Bool, false)
+        XCTAssertEqual(session.calls, ["set clipboard"], "nothing is pasted")
+
+        for unreadable in [notes, folder.appendingPathComponent("missing.png").path] {
+            let failed = try await result("write_clipboard", ["images": [image, unreadable]], session: session)
+            XCTAssertEqual(failed["isError"] as? Bool, true)
+        }
+        XCTAssertEqual(session.calls.count, 1, "one bad file leaves the clipboard alone")
+        for invalid in [[:], ["text": ""], ["images": ["a.png"]], ["images": "a.png"], ["images": [1]],
+                        ["text": String(repeating: "a", count: MCPCommand.clipboardLimit + 1)],
+                        ["images": Array(repeating: image, count: MCPCommand.clipboardWrittenImages + 1)]] as [[String: Any]] {
+            XCTAssertThrowsError(try MCPCommand(name: "write_clipboard", arguments: invalid))
+        }
+        let tool = MCPToolCatalog.definitions.first { $0["name"] as? String == "write_clipboard" }
+        XCTAssertEqual((tool?["annotations"] as? [String: Any])?["destructiveHint"] as? Bool, true)
     }
 
     func testGesturesSelectorsAndTextReachTheSharedSession() async throws {

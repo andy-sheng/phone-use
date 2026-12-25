@@ -46,6 +46,7 @@ struct MCPCommand {
         case accessibility(MCPAccessibilityCommand)
         case describeUI(json: Bool)
         case readClipboard
+        case writeClipboard(text: String?, images: [URL])
         case activate(UISelector)
         case typeText(String, UISelector?)
         case tap(Double, Double, Duration?)
@@ -264,6 +265,15 @@ struct MCPCommand {
             guard ["outline", "json"].contains(format) else { throw ToolFailure(message: "'format' must be outline or json.") }
             action = .describeUI(json: format == "json")
         case "read_clipboard": action = .readClipboard
+        case "write_clipboard":
+            let text = try Self.string(arguments, "text", optional: true)
+            guard text?.unicodeScalars.count ?? 0 <= Self.clipboardLimit else { throw ToolFailure(message: "'text' must have at most \(Self.clipboardLimit) characters.") }
+            let paths = arguments["images"] ?? [String]()
+            guard let images = paths as? [String], images.count <= Self.clipboardWrittenImages, images.allSatisfy({ $0.hasPrefix("/") && !$0.contains("\0") }) else {
+                throw ToolFailure(message: "'images' must be a list of up to \(Self.clipboardWrittenImages) absolute image file paths on the Mac.")
+            }
+            guard text != nil || !images.isEmpty else { throw ToolFailure(message: "Provide text, images or both.") }
+            action = .writeClipboard(text: text, images: images.map { URL(fileURLWithPath: $0) })
         case "tap":
             if let selector = try target() {
                 guard arguments["x"] == nil, arguments["y"] == nil, arguments["duration"] == nil else {

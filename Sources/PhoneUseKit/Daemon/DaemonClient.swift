@@ -340,6 +340,25 @@ public actor DaemonClient {
         try await call("readPasteboard", ["udid": udid], as: DeviceClipboard.self)
     }
 
+    /// Replaces the general pasteboard over the device tunnel and checks what arrived.
+    func setIOSPasteboard(_ udid: String, items: [DeviceClipboard.Item]) async throws {
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        try await Self.withPrivateFile(encoder.encode(items)) {
+            try await callIgnoringResult("writePasteboard", ["udid": udid, "file": $0])
+        }
+    }
+
+    /// Hands the daemon content that is too long for a request, whose line holds at most 64 KB.
+    static func withPrivateFile(_ data: Data, _ body: (_ path: String) async throws -> Void) async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("phoneusekit-\(UUID().uuidString)")
+        guard FileManager.default.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: file.path])
+        }
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await body(file.path)
+    }
+
     func iosKeystrokes(_ udid: String, keys: [DeviceKeystroke]) async throws {
         let payload = String(decoding: try JSONEncoder().encode(keys), as: UTF8.self)
         try await callIgnoringResult("keyboardInput", ["udid": udid, "keys": payload])

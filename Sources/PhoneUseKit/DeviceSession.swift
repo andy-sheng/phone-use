@@ -368,6 +368,15 @@ public final class DeviceSession: @unchecked Sendable {
         try await connection.clipboard()
     }
 
+    /// Replaces the device clipboard without pasting it, and returns what it holds now: a physical
+    /// iPhone or iPad takes at most 1 MB per image, so larger ones are compressed.
+    @discardableResult
+    public func setClipboard(_ clipboard: DeviceClipboard) async throws -> DeviceClipboard {
+        let items = clipboard.items.filter { !$0.text.isEmpty || $0.image?.data != nil }
+        guard !items.isEmpty else { throw DeviceHubError.serviceFailed(L("There is no text or image to put on the clipboard")) }
+        return try await connection.setClipboard(DeviceClipboard(items: items))
+    }
+
     /// The simulator's framebuffer, shared by its preview stream and screenshots.
     var simulatorDisplay: SimulatorDisplay? {
         (connection as? SimulatorDeviceConnection)?.display

@@ -176,6 +176,12 @@ public final class ScreenModel: ObservableObject {
         return clipboard
     }
 
+    /// Replaces the device clipboard through the same session, or returns nil when it has ended.
+    func setClipboard(_ clipboard: DeviceClipboard, for deviceID: String) async throws -> DeviceClipboard? {
+        guard currentDeviceID == deviceID, let session, session.device.id == deviceID else { return nil }
+        return try await session.setClipboard(clipboard)
+    }
+
     private func isCurrentRequest(_ deviceID: String, generation: UUID) -> Bool {
         runGeneration == generation && requestedDeviceID == deviceID && !Task.isCancelled
     }

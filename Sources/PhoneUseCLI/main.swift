@@ -33,6 +33,8 @@ usage: phone-use [--device <name|udid|android:serial|simulator:udid>] <command>
   screenshot <file.png>
   read-clipboard [folder]          print the device clipboard's text, leaving it unchanged,
                                    and save its images to the folder
+  write-clipboard [image-file...]  replace the device clipboard with the images, or with
+                                   the text on standard input
   install <package-path|http(s)-url>
   launch <bundle-id|package-name>
   bench                            screenshot polling rate
@@ -255,11 +257,33 @@ func run() async throws {
                     try data.write(to: file, options: .withoutOverwriting)
                     note("Item \(index + 1): saved \(file.path)")
                 } else {
-                    note("Item \(index + 1): image, \(image.type), \(image.bytes) bytes\(image.data == nil ? ", too large to read" : "")")
+                    note("Item \(index + 1): image, \(image.type)\(image.bytes.map { ", \($0) bytes" } ?? "")\(image.data == nil ? ", too large to read" : "")")
                 }
             } else if item.text.isEmpty {
                 note("Item \(index + 1): no text or image. It holds \(item.types.joined(separator: ", "))")
             }
+        }
+    case "write-clipboard":
+        let files = arguments.dropFirst().map { URL(fileURLWithPath: $0) }
+        let items: [DeviceClipboard.Item]
+        if files.isEmpty {
+            guard let text = String(data: FileHandle.standardInput.readDataToEndOfFile(), encoding: .utf8) else {
+                throw DeviceHubError.serviceFailed("Standard input is not UTF-8 text")
+            }
+            items = [.init(text: text)]
+        } else {
+            items = try files.map { file in
+                guard let image = DeviceClipboard.Image(file: try Data(contentsOf: file)) else {
+                    throw DeviceHubError.serviceFailed("\(file.path) is not a readable image file")
+                }
+                return .init(text: "", image: image)
+            }
+        }
+        let session = try await hub.session(for: deviceQuery)
+        for (index, item) in try await session.setClipboard(DeviceClipboard(items: items)).items.enumerated() {
+            let size = item.image?.pixelSize.map { "\($0.width)x\($0.height), " } ?? ""
+            print(item.image.map { "Item \(index + 1): image, \($0.type), \(size)\($0.bytes ?? 0) bytes\($0 == items[index].image ? "" : ", compressed")" }
+                ?? "Copied \(item.text.count) characters")
         }
     case "bench":
         let session = try await hub.session(for: deviceQuery)
