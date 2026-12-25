@@ -358,6 +358,36 @@ Offline tests cover discovery parsing, supervisor routing and input mapping;
 `PHONEUSE_SIMULATOR_UDID` enables a read-only display and screenshot check against a booted
 simulator. Touch delivery and the live preview were checked by hand on an iOS 27 simulator.
 
+## Android emulators
+
+The daemon lists every AVD in the AVD home (`ANDROID_AVD_HOME`, `ANDROID_USER_HOME`, or
+`~/.android/avd`) while the SDK's `emulator` exists; the SDK is found from `ANDROID_HOME`,
+`ANDROID_SDK_ROOT`, the SDK that holds adb, or `~/Library/Android/sdk`. One AVD is one row:
+
+- Not booted: `avd:<name>`, `disconnected`, with `simulatorState` `Shutdown`, `Booting` or
+  `Shutting Down`. The process in the AVD's `hardware-qemu.ini.lock` tells a live emulator from
+  one that crashed; one that had booted before is shutting down.
+- Booted (`sys.boot_completed`): its adb row `android:emulator-<port>`, named after the AVD. An
+  emulator that asks for authorization keeps its adb row too.
+
+Both rows carry `avd`, by which `DeviceSummary.isSameDevice` and `hasIdentifier` match them, and
+`DeviceListModel` moves the selection, groups and a requested preview from one to the other. A
+preview that ended because Android restarted returns after the boot. One that ended with a
+shutdown does not, as with iOS simulators.
+
+`AndroidEmulators.start` runs `emulator -avd <name> -qt-hide-window` in its own process group,
+with its log in the app's log directory, and waits for the boot. Clients that start one AVD share
+the process, and join an emulator started elsewhere. `AndroidEmulatorLifecycle` does the rest:
+
+- Creating runs the SDK's `avdmanager`, which needs Java 17: Android Studio's own, `JAVA_HOME`, a
+  registered one or Homebrew's. It then turns on the Mac keyboard, the GPU and the Play Store,
+  which `avdmanager` leaves off. Names may use any language, so the AVD's ID keeps only the ASCII
+  letters, digits and `._-` of the name.
+- Renaming changes `avd.ini.displayname` alone, as moving the AVD's files would change its ID.
+- Erasing deletes what Android Studio's Wipe Data does, everything but the configuration, the SD
+  card and the initial user data. Deleting removes the ini file and then the folder. Both shut the
+  emulator down first, and refuse a folder that is not an `.avd` with a `config.ini`.
+
 ## App sandbox files
 
 `DeviceFiles` in PhoneUseKit provides read-only app-container access through CoreDevice on iOS and ADB on Android. MCP uses this service for `list_apps`, `list_sandbox_files`, `read_sandbox_file` and
@@ -426,8 +456,8 @@ iPhone, iPad, simulator or Android device. Recording chooses its transport separ
   Contrast, the display daltonizer for color filters, and `debug.layout` with a
   `SYSPROPS_TRANSACTION` for Show Borders. Emulators take fixed locations through `emu geo fix`.
   The 9:41 status bar uses SystemUI demo mode and URLs open with an `ACTION_VIEW` intent.
-  `AndroidDeviceManagement` restarts (`adb reboot`), collects `adb bugreport` zips, and for
-  emulators shuts down (`emu kill`) and finds the AVD folder.
+  `AndroidDeviceManagement` restarts (`adb reboot`) and collects `adb bugreport` zips; for
+  emulators see [Android emulators](#android-emulators).
 
 Dual-screen simulators expose closed (0°), partially open (90°), and flat (180°) controls in
 both apps through `DeviceSession.setPosture`. This follows Xcode DeviceHub's Pop plugin:

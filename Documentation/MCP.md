@@ -16,7 +16,7 @@ PhoneUseKit 的共享设备会话执行；无需另装 sim-use、idb、XcodeBuil
 
 ## 发现、观察、操作、验证
 
-1. 调用 `list_devices`，查看设备状态及 `capabilities`。`state: ready` 表示可连接。另看 `lock_state` 判断屏幕是否锁定。自建或此前用过的关机模拟器也会列出，可用 `start_simulator` 启动。
+1. 调用 `list_devices`，查看设备状态及 `capabilities`。`state: ready` 表示可连接。另看 `lock_state` 判断屏幕是否锁定。自建或此前用过的关机模拟器，以及本机已安装但未运行的 Android 模拟器（`avd:<名称>`）也会列出，可用 `start_simulator` 启动。
 2. 调用 `select_device` 选择设备，再调用 `connect_device` 建立连接并请求预览，对应界面的选中与连接。
    `select_device` 不连接设备，也可选择尚需配对等准备的设备；`connect_device` 只连接 `ready` 设备。
    省略 `device` 时使用 PhoneUse 当前选中设备；没有选中设备时，只能自动选取唯一的就绪设备。
@@ -171,17 +171,17 @@ PhoneUse 在读取钥匙串后，从系统界面快照确认空密码框和十�
 
 ### 设备管理、旋转、折叠与屏幕尺寸
 
-先调用 `list_management_actions` 查询所选设备在当前状态下可用的管理操作。休眠的模拟器在 `list_devices` 中以 `connection: snapshot` 列出，并附带 `apps`、`snapshot_bytes`、`hibernated_at`；由快照恢复的模拟器行带 `resumed_from`。Agent 用完自己恢复的模拟器后应调用 `hibernate_simulator` 释放空间；其他模拟器只在用户要求时休眠。每次执行时会重新检查设备与本机工具链。关机模拟器可从 `list_devices` 取标识后直接传给 `start_simulator`；它会等待启动完成，设备发现列表可能稍后刷新。
+先调用 `list_management_actions` 查询所选设备在当前状态下可用的管理操作。休眠的模拟器在 `list_devices` 中以 `connection: snapshot` 列出，并附带 `apps`、`snapshot_bytes`、`hibernated_at`；由快照恢复的模拟器行带 `resumed_from`。Agent 用完自己恢复的模拟器后应调用 `hibernate_simulator` 释放空间；其他模拟器只在用户要求时休眠。每次执行时会重新检查设备与本机工具链。关机模拟器可从 `list_devices` 取标识后直接传给 `start_simulator`；它会等待启动完成，设备发现列表可能稍后刷新。Android 模拟器的标识随状态改变：关机时为 `avd:<名称>`，开机后为 `android:emulator-<端口>`；两种状态下 `avd` 字段相同，运行时也可以用 `avd:<名称>` 指定它。
 
 | 工具 | 参数与效果 |
 | --- | --- |
-| `list_simulator_options` | 列出本机已安装的 iOS 运行时和各版本兼容的 iPhone / iPad 机型，无需选择设备 |
-| `create_simulator` | 传入同一组选项中的运行时标识 `runtime` 与机型标识 `device_type`，可选 `name`。返回新设备的 `simulator:<UDID>`，保持关机，等待设备发现刷新后即可管理 |
-| `start_simulator`、`shutdown_simulator` | 启动或关闭指定的模拟器。对休眠的模拟器（`connection: snapshot`），`start_simulator` 会从快照新建模拟器、恢复应用和数据并启动，返回新的 `simulator:<UDID>` 和 `resumed_from` |
+| `list_simulator_options` | 列出本机已安装的 iOS 运行时和各版本兼容的 iPhone / iPad 机型，以及已安装的 Android 系统镜像（`system-images;…`）和机型，无需选择设备。某个平台不可用时，`unavailable` 说明原因 |
+| `create_simulator` | 传入同一组选项中的运行时标识 `runtime` 与机型标识 `device_type`，可选 `name`。返回新设备的 `simulator:<UDID>` 或 `avd:<名称>`，保持关机，等待设备发现刷新后即可管理 |
+| `start_simulator`、`shutdown_simulator` | 启动或关闭指定的 iOS 或 Android 模拟器，返回之后应使用的设备标识。对休眠的模拟器（`connection: snapshot`），`start_simulator` 会从快照新建模拟器、恢复应用和数据并启动，返回新的 `simulator:<UDID>` 和 `resumed_from` |
 | `hibernate_simulator` | 关机后把模拟器中安装的 App 及其沙箱和 App Group 数据压缩为快照（系统设置、钥匙串、照片等不保存），校验通过再删除模拟器以释放磁盘；须显式传完整设备标识 `device`，可选 `name` 作为快照名。从快照恢复的模拟器会更新原快照。返回 `snapshot`、`snapshot_bytes`（单独存放时的大小）、`snapshot_shared_bytes`、`stored_bytes`（本次实际新增，大文件与其他快照共享）、`freed_bytes` |
 | `delete_simulator_snapshot` | 永久删除休眠模拟器的快照；须显式传 `snapshot:` 标识 |
-| `restart_device`、`rename_device` | 对模拟器或支持该能力的 iPhone / iPad 重启、改名；改名传 `name` |
-| `erase_simulator`、`delete_simulator` | 分别抹掉应用、数据与设置，或删除整台模拟器；均须显式传完整设备标识 `device` |
+| `restart_device`、`rename_device` | 对模拟器或支持该能力的 iPhone / iPad 重启、改名，重启也适用于 Android 真机；改名传 `name`，设备标识不变 |
+| `erase_simulator`、`delete_simulator` | 分别抹掉应用、数据与设置，或删除整台 iOS 或 Android 模拟器；运行中的 Android 模拟器会先关机，抹掉后保持关机；均须显式传完整设备标识 `device` |
 | `unpair_device` | 解除与 Xcode 的配对；须显式传完整真机标识 `device` |
 | `show_device_in_finder`、`open_carplay_simulator` | 前者在 Mac 打开设备目录并返回路径；后者为有线 iPhone 打开已安装的 CarPlay Simulator |
 | `collect_sysdiagnose` | 从支持的真机收集诊断，`directory` 为 Mac 上已有目录的绝对路径，调用可能持续数分钟 |

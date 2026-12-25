@@ -201,8 +201,12 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
 
     private var canControl: Bool { liveStream != nil && allowsInput && !screen.isChangingGeometry && !isManagingSelection }
     private var isManagingSelection: Bool {
-        guard let managingDevice else { return false }
-        return managingDevice.device.id == model.selection
+        model.selectedDevice.map(isManaging) ?? false
+    }
+
+    /// An emulator's identifier changes when it shuts down, also in the middle of an action.
+    private func isManaging(_ device: DeviceSummary) -> Bool {
+        managingDevice?.device.isSameDevice(as: device) == true
     }
 
     private var managementKey: String {
@@ -367,7 +371,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
         .sheet(isPresented: $showingPairing) { WirelessPairingSheet() }
         .sheet(item: $newSimulatorFamily) { family in
             SimulatorCreationSheet(family: family) { id in
-                if platformFilter == .android { platformFilter = .apple }
+                if platformFilter != .all { platformFilter = family == .android ? .android : .apple }
                 search = ""
                 model.selection = id
             }
@@ -783,7 +787,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
     private func tileStatus(_ device: DeviceSummary, screen tileScreen: ScreenModel) -> StageTileStatus? {
         if tileScreen.liveStream(for: device) != nil { return nil }
         if let stage = model.snapshotStage(for: device) { return .progress(stage.title) }
-        if let request = managingDevice, request.device.id == device.id,
+        if let request = managingDevice, isManaging(device),
            request.action.interruptsPreview || request.action == .resume {
             return .progress(request.action.title + "…")
         }
@@ -837,7 +841,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                 // Hibernating, possibly at an MCP client's request.
                 ProgressView(stage.title)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let request = managingDevice, request.device.id == device.id, request.action.interruptsPreview {
+            } else if let request = managingDevice, isManaging(device), request.action.interruptsPreview {
                 ProgressView(request.action.title)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -1032,10 +1036,12 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
     @ViewBuilder
     private func androidMenu(_ device: DeviceSummary) -> some View {
         let actions = AndroidDeviceManagement.availableActions(for: device)
+        if actions.contains(.start) { previewMenuItem(device, title: L("Start Simulator")) }
         if actions.contains(.shutDown) { managementItem(.shutDown, device: device) }
         if actions.contains(.restart) { managementItem(.restart, device: device, prompts: true) }
         if !actions.isEmpty { Divider() }
         if actions.contains(.showInFinder) { managementItem(.showInFinder, device: device) }
+        if actions.contains(.rename) { managementItem(.rename, device: device, prompts: true) }
         if let browseSandbox {
             Button(L("App Sandbox…"), systemImage: "folder") { browseSandbox(device) }
                 .disabled(!device.isReady)
@@ -1043,6 +1049,14 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
         if actions.contains(.collectBugReport) {
             Divider()
             managementItem(.collectBugReport, device: device, ellipsis: true)
+        }
+        if actions.contains(.erase) {
+            Divider()
+            managementItem(.erase, device: device, prompts: true, destructive: true)
+        }
+        if actions.contains(.remove) {
+            Divider()
+            managementItem(.remove, device: device, prompts: true, destructive: true)
         }
         Divider()
     }
@@ -1090,16 +1104,17 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
     }
 
     private func requestPreview(_ device: DeviceSummary) {
-        guard managingDevice?.device.id != device.id else { return }
+        guard !isManaging(device) else { return }
         screens.model(for: device.id).requestConnection(to: device)
     }
 
     private func canRemoveSimulator(_ device: DeviceSummary) -> Bool {
-        device.isSimulator && ["Booted", "Shutdown"].contains(device.simulatorState)
+        device.isAndroid ? AndroidDeviceManagement.availableActions(for: device).contains(.remove)
+            : device.isSimulator && ["Booted", "Shutdown"].contains(device.simulatorState)
     }
 
     private func canHibernate(_ device: DeviceSummary) -> Bool {
-        SimulatorSnapshots.isEnabled && canRemoveSimulator(device)
+        SimulatorSnapshots.isEnabled && device.isSimulator && canRemoveSimulator(device)
     }
 
     /// Actions on a hibernated simulator, shared by its row and the toolbar.
@@ -1138,7 +1153,7 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
 
     private func performManagement(_ request: DeviceManagementRequest, name: String = "") {
         guard allowsInput, managingDevice == nil,
-              let device = model.devices.first(where: { $0.id == request.device.id }) else { return }
+              let device = model.devices.first(where: { $0.isSameDevice(as: request.device) }) else { return }
         // A sidebar context menu can target a row without changing the current selection.
         if request.action == .remove {
             guard canRemoveSimulator(device) else { return }
@@ -1184,9 +1199,12 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                     }
                 case .rename:
                     if device.isHibernated { try await SimulatorSnapshots.rename(device, to: name) }
+                    else if device.isAndroid { try await AndroidEmulatorLifecycle.rename(device, to: name) }
                     else if device.isSimulator { try await SimulatorLifecycle.rename(device, to: name) }
                     else { try await IOSDeviceManagement.rename(device, to: name) }
-                case .erase: try await SimulatorLifecycle.erase(device)
+                case .erase:
+                    if device.isAndroid { try await AndroidEmulatorLifecycle.erase(device) }
+                    else { try await SimulatorLifecycle.erase(device) }
                 case .hibernate:
                     let result = try await SimulatorSnapshots.hibernate(device, name: name)
                     model.didRemoveSimulator(device.id, replacement: result.snapshot.deviceID)
@@ -1202,8 +1220,9 @@ struct DeviceWorkspaceContent<Panel: View, CompactPanel: View>: View {
                     try await SimulatorSnapshots.delete(device)
                     model.didRemoveSimulator(device.id)
                 case .remove:
-                    try await SimulatorLifecycle.remove(device)
-                    model.didRemoveSimulator(device.id)
+                    if device.isAndroid { try await AndroidEmulatorLifecycle.remove(device) }
+                    else { try await SimulatorLifecycle.remove(device) }
+                    model.didRemoveSimulator((model.devices.first { $0.isSameDevice(as: device) } ?? device).id)
                 case .unpair:
                     try await IOSDeviceManagement.unpairFromXcode(device)
                     await readManagementAvailability()

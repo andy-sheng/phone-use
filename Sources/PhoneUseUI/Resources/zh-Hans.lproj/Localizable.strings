@@ -1,6 +1,7 @@
 /* Simplified Chinese. The key is the English text in the source; see Documentation/Development.md. */
 " · %@ jank" = " · 卡顿 %@";
 "%@ has been using this device since %@. Its last operation was at %@." = "%@ 自 %@ 起使用此设备，最近一次操作于 %@。";
+"%@ has started, but ADB does not list it yet. Try again." = "%@ 已启动，但 ADB 尚未列出它，请重试。";
 "%@ is not ready (%@)" = "%@ 尚未就绪（%@）";
 "%@ is shutting down…" = "%@ 正在关机…";
 "%@ restarts immediately, and its shared screen disconnects." = "%@ 将立即重启，正在共享的屏幕会断开。";
@@ -264,6 +265,7 @@
 "Nearby devices ready to pair" = "附近的可配对设备";
 "New Group" = "新建同屏";
 "New Group…" = "新建同屏…";
+"No Android system image for this Mac is installed. In Android Studio, open SDK Manager, turn on Show Package Details and install an ARM 64 v8a system image." = "尚未安装适用于这台 Mac 的 Android 系统镜像。请在 Android Studio 中打开 SDK Manager，勾选 Show Package Details，然后安装一个 ARM 64 v8a 系统镜像。";
 "No Device" = "没有设备";
 "No Device Selected" = "未选择设备";
 "No devices in this group yet" = "同屏中还没有设备";

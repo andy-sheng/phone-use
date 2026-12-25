@@ -19,7 +19,7 @@ Mac、iPhone、iPad 和 Android 应用都有中文和英文界面，跟随系统
 
 PhoneUse 优先使用 PATH、Android SDK 或 Homebrew 中已有的 ADB，找不到时使用应用内置的 ADB，也可以用 `PHONEUSE_ADB=/absolute/path/to/adb` 指定。无需安装 Android Studio。
 
-工具栏「更多（…）」菜单提供与 iPhone、模拟器对应的设备操作：「重启…」（`adb reboot`）、「收集 bugreport…」（Android 7 及以上，保存为 zip）；Android 模拟器另有「关机」和「在 Finder 中显示」（打开 AVD 目录）。
+工具栏「更多（…）」菜单提供与 iPhone、模拟器对应的设备操作：「重启…」（`adb reboot`）、「收集 bugreport…」（Android 7 及以上，保存为 zip）；Android 模拟器的管理见 [Android 模拟器](#android-模拟器)。
 
 「设备设置」通过 ADB 修改设备上的系统设置，断开后仍然保留：深色主题（外观）、字体大小（文字大小，默认 1.0 对应 iOS 的默认大小）、移除动画（减弱动态效果）、高对比度文字（增强对比度）、色彩校正与灰度（色彩滤镜）、显示布局边界（显示边框）。「开发者工具」可进入 9:41 截图状态栏（系统界面演示模式）和打开深链；Android 模拟器还可以模拟位置。
 
@@ -77,6 +77,7 @@ PhoneUse 优先使用 PATH、Android SDK 或 Homebrew 中已有的 ADB，找不�
 ```sh
 phone-use list-simulator-options
 phone-use create-simulator <runtime-id> <device-type-id> [name]
+phone-use start-simulator simulator:<UDID>
 phone-use delete-simulator simulator:<UDID>
 phone-use hibernate-simulator simulator:<UDID> [快照名]
 phone-use resume-simulator snapshot:<ID>
@@ -89,6 +90,25 @@ phone-use --device "$target" screenshot .build/simulator.png
 phone-use --device "$target" simulator-status-bar clear
 phone-use --device "$target" simulator-open-url 'myapp://orders/42'
 phone-use --device "$target" simulator-push com.example.shop notification.apns
+```
+
+### Android 模拟器
+
+需要 Android SDK 及其 `emulator`（安装 Android Studio 即可）。本机已安装的模拟器（AVD）都会出现在设备列表中，未运行时 ID 形如 `avd:<名称>`，开机后变为 `android:emulator-<端口>`，在分组和当前选择中的位置不变。
+
+- **启动**：选中后点「启动」，开机后直接显示画面。由 PhoneUse 启动的模拟器和 iOS 模拟器一样没有自己的窗口，退出 PhoneUse 后仍会继续运行；需要模拟器自带的窗口和扩展控制时，请从 Android Studio 启动，PhoneUse 同样可以预览和操作。
+- **关机、重启**：在「更多（…）」菜单中选择。关机会保存快速启动快照，下次启动更快。
+- **创建**：在侧栏点「+」选「Android…」，再选择已安装的系统镜像和机型。名称留空时使用机型加 API 版本。创建需要 SDK 的 Command-line Tools 和 Java 17 以上（Android Studio 自带）；没有系统镜像时，先在 Android Studio 的 SDK Manager 中安装。
+- **重命名**：只改显示名称，运行时也可以改；`avd:` 标识不变。
+- **抹掉**：恢复到首次开机的状态，保留机型配置和 SD 卡，完成后保持关机。
+- **删除**：在「更多」菜单或右键菜单中选择，会永久删除该模拟器及其数据。运行中的模拟器会先关机再抹掉或删除。
+
+Android 模拟器不支持休眠。CLI 使用同一组命令，运行时标识以 `system-images;` 开头：
+
+```sh
+phone-use create-simulator "system-images;android-36;google_apis_playstore;arm64-v8a" pixel_9 "Pixel 9 测试"
+phone-use start-simulator avd:Pixel_9    # 等待开机完成，输出 android:emulator-<端口>
+phone-use delete-simulator avd:Pixel_9
 ```
 
 ## 预览与操作

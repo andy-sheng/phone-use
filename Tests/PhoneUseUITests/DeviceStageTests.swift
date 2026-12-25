@@ -202,6 +202,62 @@ final class DeviceStageTests: XCTestCase {
         XCTAssertTrue(screens.model(for: "a") === screens.model(for: "a"))
     }
 
+    // MARK: Android emulators
+
+    private func emulator(_ udid: String, _ simulatorState: String, state: String = "disconnected") throws -> DeviceSummary {
+        try JSONDecoder().decode(DeviceSummary.self, from: JSONSerialization.data(withJSONObject: [
+            "udid": udid, "avd": "Pixel", "platform": "android", "name": "Pixel", "connection": "emulator",
+            "state": state, "simulatorState": simulatorState, "session": "closed",
+        ]))
+    }
+
+    func testAnEmulatorKeepsItsPlaceAndPreviewWhileItBootsAndRestarts() throws {
+        let model = try model(["a"])
+        let screens = StageScreens()
+        model.visibleScreens = screens
+        let off = try emulator("avd:Pixel", "Shutdown"), booting = try emulator("avd:Pixel", "Booting")
+        let booted = try emulator("android:emulator-5554", "Booted", state: "ready")
+        func show(_ devices: DeviceSummary...) throws {
+            model.apply(try [device("a")] + devices)
+            screens.endPreviews(except: Set(model.stage))
+        }
+        func requested(_ id: String) -> Bool { screens.existingModel(for: id)?.requestedDeviceID == id }
+
+        try show(off)
+        let group = model.createGroup(deviceIDs: ["a", off.id])
+        model.selection = off.id
+        try show(booted)
+        XCTAssertEqual(model.shownGroup?.deviceIDs, ["a", booted.id])
+        XCTAssertEqual(model.selection, booted.id)
+        XCTAssertFalse(requested(booted.id), "An emulator started elsewhere opens no screen here")
+        try show(off)
+
+        screens.model(for: off.id).requestConnection(to: off)
+        try show(booting)
+        XCTAssertTrue(requested(off.id))
+        try show(booted)
+        XCTAssertTrue(requested(booted.id), "The screen the user asked for opens once Android has booted")
+
+        // Android restarts by itself: the screen returns without another click.
+        try show(booting)
+        XCTAssertFalse(requested(off.id), "Waiting for a restart must not start an emulator")
+        try show(booted)
+        XCTAssertTrue(requested(booted.id))
+
+        // After a shutdown it stays closed, also when something else boots the emulator.
+        try show(try emulator("avd:Pixel", "Shutting Down"))
+        try show(off)
+        XCTAssertFalse(requested(off.id))
+        try show(booted)
+        XCTAssertFalse(requested(booted.id))
+
+        // A deleted emulator leaves the group.
+        try show(off)
+        model.didRemoveSimulator(off.id)
+        XCTAssertEqual(model.groups.first { $0.id == group }?.deviceIDs, ["a"])
+        XCTAssertEqual(model.selection, "a")
+    }
+
     // MARK: Free stage
 
     private let chrome = StageTile.chrome

@@ -4,6 +4,8 @@ import SwiftUI
 /// ADB discovery and a PhoneUse session have separate lifetimes.
 enum AndroidSidebarStatus {
     case ready, connecting, connected, failed, probing, unauthorized, offline, disconnected, unavailable
+    /// An installed emulator that has not booted.
+    case shutDown, starting, shuttingDown
 
     init(device: DeviceSummary, connecting: Bool, failed: Bool) {
         switch device.state {
@@ -14,6 +16,10 @@ enum AndroidSidebarStatus {
         case .probing: self = .probing
         case .unauthorized: self = .unauthorized
         case .offline: self = .offline
+        case .disconnected where device.stoppedAVDName != nil:
+            if failed { self = .failed }
+            else if connecting || device.simulatorState == "Booting" { self = .starting }
+            else { self = device.simulatorState == "Shutting Down" ? .shuttingDown : .shutDown }
         case .disconnected: self = .disconnected
         default: self = .unavailable
         }
@@ -37,6 +43,9 @@ enum AndroidSidebarStatus {
         case .offline: L("Device offline")
         case .disconnected: L("Disconnected")
         case .unavailable: L("Device Not Ready")
+        case .shutDown: L("Shut down")
+        case .starting: L("Starting")
+        case .shuttingDown: L("Shutting down")
         }
     }
 

@@ -100,11 +100,6 @@ final class RemoteAudioAndEmulatorTests: XCTestCase {
         for name in ["", "-wipe-data", "INFO    | Storing crashdata", "a/b", "名字", String(repeating: "a", count: 129)] {
             XCTAssertFalse(AndroidEmulators.isValidName(name), name)
         }
-        let avd = DeviceSummary(avd: "Pixel_8_API_35")
-        XCTAssertEqual(avd.id, "avd:Pixel_8_API_35")
-        XCTAssertEqual(avd.stoppedAVDName, "Pixel_8_API_35")
-        XCTAssertTrue(avd.isAndroid)
-        XCTAssertFalse(avd.isReady)
     }
 
     private static func header(config: Bool, time: UInt64, size: UInt32) -> Data {

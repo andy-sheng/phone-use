@@ -19,6 +19,7 @@ Clients (the app, the MCP server, the CLI) connect to a Unix socket and speak th
 
 Available iOS simulators are listed with connection ``simulator``. Clients control them in-process
 through CoreSimulator; ``openDevice`` acknowledges them without starting a worker.
+Installed Android emulators that have not booted are listed as ``avd:<name>``.
 """
 
 import asyncio
@@ -29,7 +30,7 @@ import logging
 import os
 import signal
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Optional
 
@@ -44,6 +45,7 @@ from pymobiledevice3.services.mobile_image_mounter import (
 
 from devicehubd import VERSION, android_sandbox, identity, protocol
 from devicehubd.android import AndroidAttachment, AndroidDiscovery
+from devicehubd.android_emulators import AVD, BOOTED, BOOTING, EMULATOR, PREFIX as AVD_PREFIX, AVDInventory
 from devicehubd.android_web_inspector import AndroidWebInspector
 from devicehubd.android_ui import DUMP_COMMAND, ui_tree
 from devicehubd.android_unlock import parse_identity, parse_keyguard, parse_screen_on
@@ -129,11 +131,18 @@ class DeviceRecord:
     platform: str = "ios"
     adb_serial: Optional[str] = None
     adb_state: Optional[str] = None
+    # The power state of an iOS simulator, or of an emulator whose AVD is installed on this Mac.
     simulator_state: Optional[str] = None
+    # The AVD an Android emulator runs, or would run.
+    avd: Optional[str] = None
 
     @property
     def is_simulator(self) -> bool:
         return self.connection == SIMULATOR
+
+    @property
+    def is_unbooted_emulator(self) -> bool:
+        return self.udid.startswith(AVD_PREFIX)
 
     @property
     def image_needs_tunnel(self) -> bool:
@@ -141,7 +150,7 @@ class DeviceRecord:
 
     @property
     def state(self) -> str:
-        if not self.attached:
+        if not self.attached or self.is_unbooted_emulator:
             return "disconnected"
         if self.platform == "android":
             return {"device": "ready", "unauthorized": "unauthorized", "offline": "offline"}.get(self.adb_state, "probing")
@@ -166,6 +175,7 @@ class DeviceRecord:
             "adbSerial": self.adb_serial,
             "adbState": self.adb_state,
             "simulatorState": self.simulator_state if self.attached else None,
+            "avd": self.avd,
             "connection": self.connection,
             "name": self.name or self.product_type or self.udid,
             "productType": self.product_type,
@@ -290,6 +300,7 @@ class Supervisor:
         self.device_logs: dict[str, DeviceLogs] = {}
         self._android_seen: dict[str, AndroidAttachment] = {}
         self._android_failures = 0
+        self.emulators = AVDInventory()
         self.simulators = SimulatorDiscovery()
         self._simulators_seen: dict[str, SimulatorAttachment] = {}
         self._simulator_failures = 0
@@ -316,8 +327,10 @@ class Supervisor:
                     seen.setdefault(attachment.udid, attachment.connection)
             except Exception as e:
                 logger.debug("%s discovery failed: %r", discovery.connection, e)
-        android = await self._discover_android()
+        android = dict(await self._discover_android())
+        avds = self._unbooted_emulators(android)
         seen.update({udid: item.connection for udid, item in android.items()})
+        seen.update({udid: EMULATOR for udid in avds})
         simulators = await self._discover_simulators()
         seen.update({udid: SIMULATOR for udid in simulators})
         # A live Wi-Fi worker holds a tunnel to the device, which is better evidence than a
@@ -338,13 +351,15 @@ class Supervisor:
                         worker.stop()
                 self.records[udid] = record = DeviceRecord(
                     udid, connection, name=record.name if record else None,
-                    platform="android" if udid in android else "ios",
+                    platform="android" if udid in android or udid in avds else "ios",
                 )
                 if record.platform == "ios" and not record.is_simulator and (network := _network_discovery()):
                     record.remote_address = network.remote.address(udid)
                 changed = True
             if udid in simulators:
                 changed |= self._update_simulator_record(record, simulators[udid])
+            elif udid in avds:
+                changed |= self._update_emulator_record(record, avds[udid])
             elif udid in android:
                 changed |= self._update_android_record(record, android[udid])
                 if record.state == "ready" and not record.product_version and loop.time() - record.probed_at > REPROBE_INTERVAL:
@@ -361,7 +376,10 @@ class Supervisor:
                     worker.stop()
             # A simulator absent from the inventory is gone, rather than a phone that may
             # reconnect later. Do not leave deleted simulators in the disconnected list.
-            if record.is_simulator and udid not in simulators:
+            # The same goes for an AVD, and for an emulator whose AVD took its place in the list.
+            listed_as_avd = udid not in seen and record.avd is not None and AVD_PREFIX + record.avd in avds
+            if (record.is_simulator and udid not in simulators) or (
+                    record.is_unbooted_emulator and udid not in avds) or listed_as_avd:
                 del self.records[udid]
                 changed = True
         for udid in list(self.android_mounts):
@@ -391,6 +409,25 @@ class Supervisor:
         self._android_seen = {attachment.udid: attachment for attachment in attached}
         return self._android_seen
 
+    def _unbooted_emulators(self, android: dict[str, AndroidAttachment]) -> dict[str, AVD]:
+        """The installed AVDs no booted emulator runs. Takes the ones still booting out of ``android``
+        and gives the booted ones their AVD's name: ADB calls every emulator by the same model."""
+        if self.android.adb_path is None:
+            return {}
+        unbooted = {}
+        running = {item.avd: item for item in android.values() if item.avd}
+        for avd in self.emulators.installed(self.android.adb_path):
+            emulator = running.get(avd.identifier)
+            if emulator is None:
+                unbooted[avd.udid] = avd
+            elif emulator.booted or emulator.state == "unauthorized":
+                self.emulators.booted(avd)
+                android[emulator.udid] = replace(emulator, name=avd.name)
+            else:
+                del android[emulator.udid]
+                unbooted[avd.udid] = replace(avd, state=BOOTING)
+        return unbooted
+
     async def _discover_simulators(self) -> dict[str, SimulatorAttachment]:
         try:
             attached = await self.simulators.attached()
@@ -418,12 +455,20 @@ class Supervisor:
         record.error = None
         return record.to_json() != before
 
+    @staticmethod
+    def _update_emulator_record(record: DeviceRecord, avd: AVD) -> bool:
+        before = record.to_json()
+        record.name, record.avd = avd.name, avd.identifier
+        record.product_version, record.simulator_state = avd.version, avd.state
+        return record.to_json() != before
+
     def _update_android_record(self, record: DeviceRecord, attachment: AndroidAttachment) -> bool:
         """Applies one `adb devices` row; returns whether the published record changed."""
         before = record.to_json()
         ready = attachment.state == "device"
         record.adb_serial, record.adb_state = attachment.serial, attachment.state
         record.name, record.product_type = attachment.name, attachment.model
+        record.avd, record.simulator_state = attachment.avd, BOOTED if attachment.avd else None
         record.paired = record.developer_mode = ready
         record.wireless = record.connection == NETWORK
         if not ready:

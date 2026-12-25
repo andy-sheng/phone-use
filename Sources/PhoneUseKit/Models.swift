@@ -26,8 +26,12 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
     /// How the Mac reaches the device: `usb`, `network` (Wi-Fi), `emulator` (Android),
     /// `simulator` (an iOS simulator installed on this Mac) or `snapshot` (a hibernated simulator).
     public let connection: String
-    /// CoreSimulator power state, present while its runtime and device remain available.
+    /// Power state in CoreSimulator's words, present while an iOS simulator and its runtime, or an
+    /// Android emulator's AVD, remain available.
     public let simulatorState: String?
+    /// The AVD of an Android emulator, booted or not. It stays the same while `udid` changes from
+    /// `avd:<name>` to the adb serial and back.
+    public let avd: String?
     public let name: String
     public let productType: String?
     public private(set) var productVersion: String?
@@ -49,7 +53,7 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
     public let error: String?
 
     private enum CodingKeys: String, CodingKey {
-        case udid, platform, connection, simulatorState, name, productType, productVersion, buildVersion, state
+        case udid, platform, connection, simulatorState, avd, name, productType, productVersion, buildVersion, state
         case paired, developerMode, developerImage, wireless, systemWifi, remoteAddress, session, error
     }
 
@@ -60,6 +64,7 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
         platform = try values.decodeIfPresent(Platform.self, forKey: .platform) ?? .ios
         connection = try values.decode(String.self, forKey: .connection)
         simulatorState = try values.decodeIfPresent(String.self, forKey: .simulatorState)
+        avd = try values.decodeIfPresent(String.self, forKey: .avd)
         name = try values.decode(String.self, forKey: .name)
         productType = try values.decodeIfPresent(String.self, forKey: .productType)
         productVersion = try values.decodeIfPresent(String.self, forKey: .productVersion)
@@ -91,16 +96,26 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
     public var isSimulator: Bool { platform == .ios && connection == "simulator" }
     /// A simulator kept only as a snapshot; resuming it creates a new simulator.
     public var isHibernated: Bool { platform == .ios && connection == SimulatorSnapshot.connection }
+    /// An iOS simulator or Android emulator installed on this Mac that is off or still booting.
     public var canStartSimulator: Bool {
-        isSimulator && state == .disconnected && ["Shutdown", "Booting"].contains(simulatorState ?? "")
+        (isSimulator || stoppedAVDName != nil) && state == .disconnected && ["Shutdown", "Booting"].contains(simulatorState ?? "")
     }
     /// Installed simulators remain available in the sidebar while powered off.
-    public var isAvailable: Bool { isAttached || (isSimulator && simulatorState != nil) }
+    public var isAvailable: Bool { isAttached || ((isSimulator || stoppedAVDName != nil) && simulatorState != nil) }
+    /// Whether both are one device: an Android emulator has another identifier once it has booted.
+    public func isSameDevice(as other: DeviceSummary) -> Bool {
+        udid == other.udid || (avd != nil && avd == other.avd)
+    }
+    /// Whether an identifier names this device. An emulator also answers to its `avd:<name>` while it runs.
+    public func hasIdentifier(_ identifier: String) -> Bool {
+        [udid, deviceIdentifier, avd.map { AndroidEmulators.idPrefix + $0 }].contains { $0?.caseInsensitiveCompare(identifier) == .orderedSame }
+    }
     public var connectionDescription: String {
         switch connection {
         case "usb": "USB"
         case "network": "Wi-Fi"
         case "simulator": L("Simulator")
+        case "emulator": L("Emulator")
         case SimulatorSnapshot.connection: L("Hibernated")
         default: connection.capitalized
         }
@@ -160,6 +175,7 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
     public var deviceIcon: String { isAndroid ? "candybarphone" : isPad ? "ipad" : "iphone" }
     public var deviceIdentifier: String {
         if isAndroid && udid.hasPrefix("android:") { return String(udid.dropFirst("android:".count)) }
+        if let stoppedAVDName { return stoppedAVDName }
         if isSimulator && udid.hasPrefix("simulator:") { return String(udid.dropFirst("simulator:".count)) }
         if isHibernated && udid.hasPrefix(SimulatorSnapshot.prefix) { return String(udid.dropFirst(SimulatorSnapshot.prefix.count)) }
         return udid
@@ -192,31 +208,11 @@ extension DeviceSummary {
         platform = .ios
         connection = SimulatorSnapshot.connection
         simulatorState = "Hibernated"
+        avd = nil
         name = snapshot.name
         productType = snapshot.productType
         productVersion = snapshot.runtimeVersion
         buildVersion = snapshot.runtimeBuild
-        state = .disconnected
-        paired = nil
-        developerMode = nil
-        developerImage = nil
-        wireless = nil
-        systemWifi = nil
-        remoteAddress = nil
-        session = "closed"
-        error = nil
-    }
-
-    /// The row of an installed AVD that is not running.
-    init(avd name: String) {
-        udid = AndroidEmulators.idPrefix + name
-        platform = .android
-        connection = "emulator"
-        simulatorState = nil
-        self.name = name.replacingOccurrences(of: "_", with: " ")
-        productType = nil
-        productVersion = nil
-        buildVersion = nil
         state = .disconnected
         paired = nil
         developerMode = nil

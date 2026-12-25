@@ -276,6 +276,31 @@ public final class DeviceListModel: ObservableObject {
         }
     }
 
+    /// The AVDs whose open preview ended because Android restarted, to show it again once it has booted.
+    private var interruptedPreviews: Set<String> = []
+
+    /// Follows Android emulators, whose identifier changes when they have booted and when they shut
+    /// down. The preview that waited for an emulator to start goes on with the booted device; one that
+    /// ended with a shutdown never starts it again.
+    private func followEmulators(to update: [DeviceSummary]) {
+        for device in update {
+            guard let avd = device.avd else { continue }
+            if device.simulatorState == "Shutdown" { interruptedPreviews.remove(avd) }
+            guard let previous = discovered.first(where: { $0.avd == avd }), previous.id != device.id,
+                  !update.contains(where: { $0.id == previous.id }) else { continue }
+            let wasShown = visibleScreens?.existingModel(for: previous.id)?.requestedDeviceID == previous.id
+            replaceDevice(previous.id, with: device.id)
+            if device.isReady {
+                let wasInterrupted = interruptedPreviews.remove(avd) != nil
+                if wasShown || wasInterrupted, stage.contains(device.id) {
+                    visibleScreens?.model(for: device.id).requestConnection(to: device)
+                }
+            } else if wasShown {
+                interruptedPreviews.insert(avd)
+            }
+        }
+    }
+
     var availableDevices: [DeviceSummary] { devices.filter(\.isAvailable) }
     var hibernatedDevices: [DeviceSummary] { devices.filter(\.isHibernated) }
     var unavailableDevices: [DeviceSummary] { devices.filter { !$0.isAvailable && !$0.isHibernated } }
@@ -298,6 +323,7 @@ public final class DeviceListModel: ObservableObject {
     }
 
     func apply(_ update: [DeviceSummary]) {
+        followEmulators(to: update)
         discovered = update.filter { !$0.isHibernated }
         let snapshots = SimulatorSnapshots.list()
         if snapshots != self.snapshots {

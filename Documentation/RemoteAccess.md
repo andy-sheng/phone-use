@@ -203,12 +203,9 @@ Macs, `occupant` as absent, and `welcome.features` (`multiview`, `audio`, `thumb
 sends a request an older Mac would reject as unknown; with an older Mac it shows one device
 with `open`. Two clients starting the same simulator share one boot.
 
-Installed AVDs come from the SDK's `emulator -list-avds` (the SDK is found from
-`ANDROID_HOME`, `ANDROID_SDK_ROOT`, the SDK that holds the daemon's adb, or
-`~/Library/Android/sdk`). A running emulator's AVD is read with `adb emu avd name`, so it is
-listed once, under its adb serial. Starting one runs `emulator -avd <name>` detached (its log
-goes to the app's log directory) and waits for `sys.boot_completed`; the emulator keeps running
-after the iPhone leaves. The Mac's own device list is unchanged.
+Installed AVDs come from the daemon's device list, the same one the Mac shows
+([Android emulators](DevicePlatforms.md#android-emulators)). The emulator keeps running after
+the iPhone leaves.
 
 The device clipboard is read through the platform's own channel: scrcpy's `GET_CLIPBOARD` on
 Android, the CoreDevice pasteboard service over the tunnel on a physical iPhone (the same one

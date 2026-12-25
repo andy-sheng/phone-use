@@ -78,6 +78,8 @@ struct DeviceSetupView: View {
         case .disconnected:
             // A remembered device already allowed USB debugging; only the connection is missing.
             switch device.connection {
+            case "emulator" where device.simulatorState == "Shutting Down":
+                Text(L("\(device.name) is shutting down…"))
             case "emulator":
                 Text(L("Start \(device.name) from Device Manager in Android Studio."))
             case "network":

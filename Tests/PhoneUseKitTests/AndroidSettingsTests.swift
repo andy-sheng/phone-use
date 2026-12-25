@@ -95,21 +95,6 @@ final class AndroidSettingsTests: XCTestCase {
         XCTAssertEqual(AndroidDeviceManagement.availableActions(for: try device("android:old", version: "6.0")), [.restart],
                        "bug report zips need Android 7")
         XCTAssertEqual(AndroidDeviceManagement.availableActions(for: try device("android:R5CT", state: "unauthorized")), [])
-        XCTAssertEqual(AndroidDeviceManagement.availableActions(for: try device("avd:Pixel_9")), [])
-    }
-
-    func testAVDFolderComesFromItsIniFileOrSitsBesideIt() throws {
-        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: home) }
-        let avdHome = home.appendingPathComponent(".android/avd")
-        let elsewhere = home.appendingPathComponent("Disks/Pixel.avd")
-        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: avdHome.appendingPathComponent("Tablet.avd"), withIntermediateDirectories: true)
-        try "avd.ini.encoding=UTF-8\npath=\(elsewhere.path)\n".write(to: avdHome.appendingPathComponent("Pixel.ini"), atomically: true, encoding: .utf8)
-        XCTAssertEqual(AndroidDeviceManagement.avdDirectory(name: "Pixel", environment: [:], home: home.path)?.path, elsewhere.path)
-        XCTAssertEqual(AndroidDeviceManagement.avdDirectory(name: "Tablet", environment: [:], home: home.path)?.lastPathComponent, "Tablet.avd")
-        XCTAssertNil(AndroidDeviceManagement.avdDirectory(name: "Missing", environment: [:], home: home.path))
-        XCTAssertNil(AndroidDeviceManagement.avdDirectory(name: "../Pixel", environment: [:], home: home.path))
     }
 
     private func device(_ udid: String, version: String = "", state: String = "ready") throws -> DeviceSummary {

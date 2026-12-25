@@ -3,9 +3,15 @@ import SwiftUI
 
 struct SimulatorCreationSheet: View {
     enum Family: String, CaseIterable, Identifiable {
-        case iPhone, iPad
+        case iPhone, iPad, android = "Android"
         var id: Self { self }
-        var icon: String { self == .iPad ? "ipad" : "iphone" }
+        var icon: String {
+            switch self {
+            case .iPhone: "iphone"
+            case .iPad: "ipad"
+            case .android: "candybarphone"
+            }
+        }
     }
 
     let family: Family
@@ -24,17 +30,29 @@ struct SimulatorCreationSheet: View {
         runtimes.first { $0.id == runtimeID }?.supportedDeviceTypes.filter { $0.productFamily == family.rawValue } ?? []
     }
 
+    /// The name an unnamed simulator gets.
+    private var defaultName: String {
+        guard let model = models.first(where: { $0.id == modelID }) else { return "" }
+        return family == .android ? AndroidEmulatorLifecycle.defaultName(model: model, runtime: runtimeID) : model.name
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(L("Create \(family.rawValue) Simulator")).font(.headline)
             if loading {
                 ProgressView(L("Reading simulator models and system versions…"))
+            } else if runtimes.isEmpty, family == .android {
+                if error == nil {
+                    Text(L("No Android system image for this Mac is installed. In Android Studio, open SDK Manager, turn on Show Package Details and install an ARM 64 v8a system image."))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else if runtimes.isEmpty {
                 Text(L("No simulator runtime is available for \(family.rawValue).")).foregroundStyle(.secondary)
                 Link(L("Add Platform in Xcode…"), destination: URL(string: "xcode://settings/components/addSimulator")!)
             } else {
                 Form {
-                    TextField(L("Name"), text: $name, prompt: Text(models.first { $0.id == modelID }?.name ?? ""))
+                    TextField(L("Name"), text: $name, prompt: Text(defaultName))
                     Picker(L("System version"), selection: $runtimeID) {
                         ForEach(runtimes) { Text($0.name).tag($0.id) }
                     }
@@ -70,7 +88,8 @@ struct SimulatorCreationSheet: View {
         error = nil
         defer { loading = false }
         do {
-            runtimes = try await SimulatorLifecycle.creationOptions().filter { runtime in
+            let options = try await family == .android ? AndroidEmulatorLifecycle.creationOptions() : SimulatorLifecycle.creationOptions()
+            runtimes = options.filter { runtime in
                 runtime.supportedDeviceTypes.contains { $0.productFamily == family.rawValue }
             }
             runtimeID = runtimes.first?.id ?? ""
@@ -87,7 +106,7 @@ struct SimulatorCreationSheet: View {
         Task {
             defer { creating = false }
             do {
-                let id = try await SimulatorLifecycle.create(name: name, deviceType: modelID, runtime: runtimeID)
+                let id = try await SimulatorCreation.create(name: name, deviceType: modelID, runtime: runtimeID)
                 created(id)
                 dismiss()
             } catch {

@@ -5,6 +5,7 @@
 "%@ has no lat or lon" = "%@ 缺少 lat 或 lon";
 "%@ is not ready (%@)" = "%@ 尚未就绪（%@）";
 "%@ is not running (%@). Open %@ first." = "%@ 未运行（%@），请先打开 %@。";
+"%@ is not the folder of an Android emulator. Nothing was deleted." = "%@ 不是 Android 模拟器的文件夹，未删除任何内容。";
 "%@ needs about %@ free to hold the snapshot; it has %@." = "保存快照需要 %@ 有约 %@ 可用空间，目前只有 %@。";
 "%@ on %@" = "%2$@ 上的 %1$@";
 "%@ on Android" = "Android 上的 %@";
@@ -57,9 +58,12 @@
 "Could not open %@: %@" = "无法打开 %@：%@";
 "Could not read %@." = "无法读取 %@。";
 "Could not rotate the screenshot" = "无法旋转截图";
+"Creating an Android emulator needs Java 17 or later. Android Studio includes it." = "创建 Android 模拟器需要 Java 17 或更高版本，Android Studio 已自带。";
+"Creating an Android emulator needs the Android SDK Command-line Tools. In Android Studio, open Settings › Languages & Frameworks › Android SDK › SDK Tools and install them." = "创建 Android 模拟器需要 Android SDK Command-line Tools。请在 Android Studio 的 Settings › Languages & Frameworks › Android SDK › SDK Tools 中安装。";
 "Deleting this snapshot" = "删除此快照";
 "Device does not offer capability: %@" = "设备不支持：%@";
 "Device screen is busy." = "设备画面正忙。";
+"Emulator" = "模拟器";
 "Enter a device name." = "请输入设备名称。";
 "Enter a simulator name." = "请输入模拟器名称。";
 "Enter a snapshot name." = "请输入快照名称。";
@@ -83,6 +87,7 @@
 "Location scenarios on Android" = "Android 上的定位场景";
 "Location simulation needs a ready device" = "模拟定位（需要设备已就绪）";
 "Malformed Android video stream: %@" = "Android 视频流格式错误：%@";
+"Managing this device as an Android emulator" = "将此设备作为 Android 模拟器管理";
 "Managing this device as an iOS simulator" = "将此设备作为 iOS 模拟器管理";
 "Managing this device through Xcode CoreDevice" = "通过 Xcode CoreDevice 管理此设备";
 "Mirror" = "屏幕镜像";
@@ -137,6 +142,8 @@
 "The Android emulator %@ did not start" = "Android 模拟器 %@ 启动失败";
 "The Android emulator %@ did not start: %@" = "Android 模拟器 %@ 启动失败：%@";
 "The Android file changed during the copy. Retry." = "拷贝过程中 Android 文件发生了变化，请重试。";
+"The Android SDK and its emulator were not found on this Mac. Install Android Studio, then try again." = "这台 Mac 上找不到 Android SDK 及其模拟器。请安装 Android Studio 后重试。";
+"The Android SDK did not create the emulator." = "Android SDK 未能创建模拟器。";
 "The Android SDK emulator tool (not found on the Mac)" = "Android SDK 的 emulator 工具（Mac 上未找到）";
 "The Android video stream ended: %@" = "Android 视频流已结束：%@";
 "The APNs JSON payload must be 4096 bytes or less." = "APNs JSON 内容不能超过 4096 字节。";
@@ -158,6 +165,7 @@
 "The device session was closed on the Mac" = "设备会话已在 Mac 上关闭";
 "The device's video stream restarted. Start a new recording." = "设备的视频流已重新开始，请重新录制。";
 "The download is not a %@. Use a direct package link." = "下载的文件不是 %@，请使用安装包的直接链接。";
+"The emulator %@ is still running. Shut it down and try again." = "模拟器 %@ 仍在运行，请先将其关机再重试。";
 "The emulator did not report its AVD name" = "模拟器未返回 AVD 名称";
 "The file grew beyond the 64 KiB preview limit. Download it instead." = "文件已超过 64 KiB 的预览上限，请下载查看。";
 "The file no longer exists. Refresh the directory." = "文件已不存在，请刷新目录。";
@@ -217,9 +225,10 @@
 "USB screen recording" = "USB 录屏";
 "USB video" = "USB 视频";
 "Use a path relative to the app sandbox, such as Library/Preferences." = "请使用相对于应用沙箱的路径，例如 Library/Preferences。";
+"Use at most 100 letters, digits, spaces and . _ - ( ) in an Android emulator’s name." = "Android 模拟器名称最多 100 个字符，只能包含文字、数字、空格和 . _ - ( )。";
 "Video encoding failed: %@" = "视频编码失败：%@";
 "VoiceOver" = "VoiceOver";
-"waiting for the Android emulator %@ to finish booting" = "等待 Android 模拟器 %@ 开机完成";
+"waiting for %@ to shut down" = "等待 %@ 关机";
 "waiting for the Android emulator %@ to start" = "等待 Android 模拟器 %@ 启动";
 "waiting for the app to move to the resizable display" = "等待 App 移到可调尺寸的窗口";
 "waiting for the first decoded Android video frame" = "等待 Android 视频的首帧画面";

@@ -12,14 +12,14 @@ enum MCPManagement: String, CaseIterable {
     var description: String {
         switch self {
         case .available: "List management tools available for the specified device in its current state."
-        case .start: "Boot a shut down iOS simulator and wait for boot to complete. For a hibernated simulator (connection: snapshot), create a simulator from its snapshot, restore its apps and data, and boot it. Returns the device identifier to use next; a resumed simulator has a new simulator: identifier."
+        case .start: "Boot a shut down iOS simulator or Android emulator and wait for boot to complete. For a hibernated simulator (connection: snapshot), create a simulator from its snapshot, restore its apps and data, and boot it. Returns the device identifier to use next: a resumed simulator has a new simulator: identifier, and a booted emulator has an android:emulator- identifier in place of avd:."
         case .hibernate: "Save the apps installed on a simulator, with their sandbox and app group data, as a snapshot, then delete the simulator to free disk space. System settings, keychain items, photos and other system data are not kept: resuming creates a fresh simulator and installs the apps again. Shuts it down first and ends its preview and recordings. It reappears in list_devices with connection: snapshot; start_simulator resumes it. A simulator resumed from a snapshot updates that snapshot. Optional name names the snapshot."
         case .deleteSnapshot: "Permanently delete the explicitly identified hibernated simulator's snapshot (connection: snapshot) from this Mac."
-        case .shutdown: "Shut down a booted simulator or a running Android emulator. Ends its preview and active recordings."
+        case .shutdown: "Shut down a booted simulator or a running Android emulator. Ends its preview and active recordings. Returns the device identifier to use next; an emulator that is off is listed as avd:<name>."
         case .restart: "Restart a booted simulator, supported iPhone/iPad, or Android device or emulator. Ends its preview and active recordings."
-        case .rename: "Rename the selected simulator, hibernated simulator or supported iPhone/iPad."
-        case .erase: "Erase all apps, content and settings on the explicitly identified simulator."
-        case .remove: "Permanently delete the explicitly identified simulator and its data from this Mac."
+        case .rename: "Rename the selected simulator, Android emulator, hibernated simulator or supported iPhone/iPad. Identifiers stay the same."
+        case .erase: "Erase all apps, content and settings on the explicitly identified simulator or Android emulator. A running emulator is shut down first and stays off."
+        case .remove: "Permanently delete the explicitly identified simulator or Android emulator and its data from this Mac."
         case .finder: "Open the selected Apple device's directory, an Android emulator's AVD folder, or a hibernated simulator's snapshot folder, in Finder on the host Mac and return its local path."
         case .unpair: "Remove the specified iPhone/iPad's Xcode pairing with this Mac."
         case .sysdiagnose: "Collect sysdiagnose from a supported iPhone/iPad, or an adb bug report zip from an Android 7+ device or emulator, into an existing absolute directory on the Mac. May take several minutes."
@@ -48,7 +48,8 @@ enum MCPManagement: String, CaseIterable {
         }
         if device.isAndroid {
             let mapping: [AndroidDeviceManagement.Action: Self] = [.restart: .restart, .shutDown: .shutdown,
-                                                                   .showInFinder: .finder, .collectBugReport: .sysdiagnose]
+                                                                   .showInFinder: .finder, .collectBugReport: .sysdiagnose,
+                                                                   .start: .start, .rename: .rename, .erase: .erase, .remove: .remove]
             return Set(AndroidDeviceManagement.availableActions(for: device).compactMap { mapping[$0] })
         }
         let actions = await IOSDeviceManagement.availableActions(for: device)
@@ -82,20 +83,34 @@ enum MCPManagement: String, CaseIterable {
         }
         if device.isHibernated { return try await executeSnapshot(device, name: name, output: output) }
         switch self {
-        case .start: try await SimulatorLifecycle.start(device)
+        case .start:
+            if device.isAndroid {
+                let id = try await AndroidEmulators.start(device)
+                try await DeviceHub.shared.waitUntilReady(id)
+                output["device"] = id
+            } else {
+                try await SimulatorLifecycle.start(device)
+            }
         case .shutdown:
             if device.isAndroid { try await AndroidDeviceManagement.shutDown(device) }
             else { try await SimulatorLifecycle.shutDown(device) }
+            if let avd = device.avd { output["device"] = AndroidEmulators.idPrefix + avd }
         case .restart:
             if device.isAndroid { try await AndroidDeviceManagement.restart(device) }
             else if device.isSimulator { try await SimulatorLifecycle.restart(device) }
             else { try await IOSDeviceManagement.restart(device) }
         case .rename:
             guard let name else { throw ToolFailure(message: "Missing name.") }
-            if device.isSimulator { try await SimulatorLifecycle.rename(device, to: name) }
+            if device.isAndroid { try await AndroidEmulatorLifecycle.rename(device, to: name) }
+            else if device.isSimulator { try await SimulatorLifecycle.rename(device, to: name) }
             else { try await IOSDeviceManagement.rename(device, to: name) }
-        case .erase: try await SimulatorLifecycle.erase(device)
-        case .remove: try await SimulatorLifecycle.remove(device)
+        case .erase:
+            if device.isAndroid { try await AndroidEmulatorLifecycle.erase(device) }
+            else { try await SimulatorLifecycle.erase(device) }
+            if let avd = device.avd { output["device"] = AndroidEmulators.idPrefix + avd }
+        case .remove:
+            if device.isAndroid { try await AndroidEmulatorLifecycle.remove(device) }
+            else { try await SimulatorLifecycle.remove(device) }
         case .hibernate:
             let result = try await SimulatorSnapshots.hibernate(device, name: name)
             output.merge(Self.fields(result.snapshot)) { _, new in new }
@@ -141,11 +156,7 @@ enum MCPManagement: String, CaseIterable {
             if result.runtimeBuildChanged { output["runtime_build_changed"] = true }
             output["next"] = "Call select_device and connect_device with device \(result.device). Call hibernate_simulator with it when finished to free disk space again."
             // Discovery lists a new simulator within a few seconds; wait so the next call finds it.
-            for _ in 0..<30 {
-                if let devices = try? await DeviceHub.shared.devices(),
-                   devices.contains(where: { $0.udid.caseInsensitiveCompare(result.device) == .orderedSame && $0.isReady }) { break }
-                try await Task.sleep(for: .milliseconds(500))
-            }
+            try await DeviceHub.shared.waitUntilReady(result.device)
         case .rename:
             guard let name else { throw ToolFailure(message: "Missing name.") }
             try await SimulatorSnapshots.rename(device, to: name)

@@ -87,6 +87,7 @@ public final class ScreenModel: ObservableObject {
     private var lastPublishedLockRead = 0
     private let feeds: ScreenFeedCenter
     private let startSimulator: @MainActor (DeviceSummary) async throws -> Void
+    private let replacementTimeout: Duration
 
     /// The preview joins the shared screen feeds, which remote clients also use. Passing a
     /// connection step builds separate feeds from it instead, for tests.
@@ -109,14 +110,17 @@ public final class ScreenModel: ObservableObject {
     }
 
     init(feeds: ScreenFeedCenter,
-         startSimulator: @escaping @MainActor (DeviceSummary) async throws -> Void = ScreenModel.bootSimulator) {
+         startSimulator: @escaping @MainActor (DeviceSummary) async throws -> Void = ScreenModel.bootSimulator,
+         replacementTimeout: Duration = .seconds(20)) {
         self.feeds = feeds
         self.startSimulator = startSimulator
+        self.replacementTimeout = replacementTimeout
     }
 
     static func bootSimulator(_ device: DeviceSummary) async throws {
         await DeviceHub.shared.closeSession(for: device.id)
-        try await SimulatorLifecycle.start(device)
+        if device.stoppedAVDName != nil { _ = try await AndroidEmulators.start(device) }
+        else { try await SimulatorLifecycle.start(device) }
     }
 
     /// Discovery and selection alone never prepare USB capture or open a device session.
@@ -248,6 +252,10 @@ public final class ScreenModel: ObservableObject {
                 status = nil
                 return
             }
+            if device.stoppedAVDName != nil {
+                await waitForReplacement(of: device, generation: generation)
+                return
+            }
         }
         guard isCurrentRequest(device.id, generation: generation) else {
             previous?.release()
@@ -301,6 +309,17 @@ public final class ScreenModel: ObservableObject {
             detachStream()
             if self.lease === lease { releaseLease() }
         }
+    }
+
+    /// A booted emulator is listed under another identifier. The device list then moves this request
+    /// to that device's own preview, which ends this one.
+    private func waitForReplacement(of device: DeviceSummary, generation: UUID) async {
+        guard isCurrentRequest(device.id, generation: generation) else { return }
+        status = L("Connecting to \(device.name)…")
+        try? await Task.sleep(for: replacementTimeout)
+        guard isCurrentRequest(device.id, generation: generation) else { return }
+        connectionError = L("\(device.name) has started, but ADB does not list it yet. Try again.")
+        status = nil
     }
 
     /// Takes over what the feed already shows, such as when another client started it.

@@ -457,6 +457,34 @@ final class MCPCommandTests: XCTestCase {
         XCTAssertEqual((deletion["inputSchema"] as? [String: Any])?["required"] as? [String], ["device"])
     }
 
+    func testInstalledEmulatorsAreListedAndManagedByTheirAVD() async throws {
+        func emulator(_ udid: String, _ state: String, _ simulatorState: String) throws -> DeviceSummary {
+            try JSONDecoder().decode(DeviceSummary.self, from: JSONSerialization.data(withJSONObject: [
+                "udid": udid, "avd": "Pixel_9", "name": "Pixel 9", "platform": "android", "connection": "emulator",
+                "productVersion": "16", "state": state, "simulatorState": simulatorState, "session": "closed",
+            ]))
+        }
+        let off = try emulator("avd:Pixel_9", "disconnected", "Shutdown")
+        let booted = try emulator("android:emulator-5554", "ready", "Booted")
+        let offActions = await MCPManagement.available(for: off)
+        XCTAssertEqual(offActions, [.start, .rename, .erase, .remove, .finder])
+        let bootedActions = await MCPManagement.available(for: booted)
+        XCTAssertEqual(bootedActions, [.shutdown, .restart, .rename, .erase, .remove, .finder, .sysdiagnose])
+
+        let reply = await MCPServer.handle(request("list_devices", [:]),
+                                           access: MCPDeviceAccess(devices: { [off] }, session: { _ in throw DeviceHubError.connectionClosed }))
+        let content = try XCTUnwrap((reply?["result"] as? [String: Any])?["structuredContent"] as? [String: Any])
+        let row = try XCTUnwrap((content["devices"] as? [[String: Any]])?.first)
+        XCTAssertEqual(row["udid"] as? String, "avd:Pixel_9")
+        XCTAssertEqual(row["simulatorState"] as? String, "Shutdown")
+        XCTAssertEqual(row["capabilities"] as? [String], ["start_simulator", "list_management_actions"])
+
+        // Its AVD still names an emulator that has booted meanwhile.
+        XCTAssertEqual(try MCPCommand.resolve("avd:Pixel_9", in: [booted]).udid, booted.udid)
+        XCTAssertThrowsError(try MCPCommand.resolve("avd:Pixel_9", in: [off]), "It has not booted")
+        XCTAssertEqual(try MCPCommand.resolve("avd:Pixel_9", in: [off], requiresReady: false).udid, off.udid)
+    }
+
     func testManagementRequiresExactTargetsAndGeometryUsesSelectedSession() async throws {
         let session = try TestSession()
         for tool in ["erase_simulator", "delete_simulator", "unpair_device", "hibernate_simulator", "delete_simulator_snapshot"] {

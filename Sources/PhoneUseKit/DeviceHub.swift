@@ -105,6 +105,16 @@ public actor DeviceHub {
         try await resolve(query, requireUnique: requireUnique)
     }
 
+    /// Waits a moment for discovery to list a device that just started, so that the next request
+    /// finds it. One that takes longer appears later.
+    public func waitUntilReady(_ udid: String, timeout: Duration = .seconds(15)) async throws {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if let devices = try? await devices(), devices.contains(where: { $0.isReady && $0.hasIdentifier(udid) }) { return }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+    }
+
     public func androidADBPath() async throws -> String {
         try await daemon().androidADBPath()
     }
@@ -149,7 +159,7 @@ public actor DeviceHub {
         if let query, !query.isEmpty {
             let needle = query.lowercased()
             if let exact = devices.first(where: { $0.udid.lowercased() == needle }) { return exact }
-            let identifiers = devices.filter { $0.deviceIdentifier.lowercased() == needle }
+            let identifiers = devices.filter { $0.hasIdentifier(query) }
             if identifiers.isEmpty {
                 let names = devices.filter { $0.name.lowercased() == needle }
                 matches = names.isEmpty ? devices.filter { $0.name.lowercased().contains(needle) } : names

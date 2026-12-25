@@ -115,7 +115,7 @@ extension MCPCommand {
         let candidates: [DeviceSummary]
         if let query {
             let needle = query.lowercased()
-            let exact = devices.filter { $0.udid.lowercased() == needle || $0.deviceIdentifier.lowercased() == needle || $0.name.lowercased() == needle }
+            let exact = devices.filter { $0.hasIdentifier(query) || $0.name.lowercased() == needle }
             candidates = exact.isEmpty ? devices.filter { $0.name.lowercased().contains(needle) } : exact
         } else {
             candidates = devices.filter(\.isReady)
@@ -134,10 +134,14 @@ extension MCPCommand {
     func execute(access: MCPDeviceAccess, workspace: MCPWorkspaceAccess? = nil, caller: MCPCaller? = nil) async throws -> [String: Any] {
         switch action {
         case .listSimulatorOptions:
-            let options = try await SimulatorLifecycle.creationOptions()
-            return try mcpObject(["runtimes": JSONSerialization.jsonObject(with: JSONEncoder().encode(options))])
+            let options = await SimulatorCreation.options()
+            var output: [String: Any] = ["runtimes": try JSONSerialization.jsonObject(with: JSONEncoder().encode(options.runtimes))]
+            if !options.problems.isEmpty {
+                output["unavailable"] = options.problems.map { ["platform": $0.platform, "reason": $0.reason] }
+            }
+            return try mcpObject(output)
         case .createSimulator(let name, let deviceType, let runtime):
-            let id = try await SimulatorLifecycle.create(name: name, deviceType: deviceType, runtime: runtime)
+            let id = try await SimulatorCreation.create(name: name, deviceType: deviceType, runtime: runtime)
             return try mcpObject(["device": id])
         default: break
         }
@@ -180,7 +184,7 @@ extension MCPCommand {
         if case .management(let op, _, _) = action { management = op } else { management = nil }
         let selected = try Self.resolve(query, in: devices, requiresReady: management == nil)
         if management?.needsIdentifier == true {
-            guard let device, [selected.udid, selected.deviceIdentifier].contains(where: { $0.caseInsensitiveCompare(device) == .orderedSame }) else {
+            guard let device, selected.hasIdentifier(device) else {
                 throw ToolFailure(message: "Pass the exact target device identifier from list_devices.")
             }
         }
@@ -193,7 +197,8 @@ extension MCPCommand {
             case .remove, .deleteSnapshot:
                 caller.claims.release(selected.id)
             default:
-                // Resuming or hibernating a simulator gives it a new identifier.
+                // Resuming or hibernating a simulator, or booting or shutting down an emulator, gives it
+                // a new identifier.
                 destination = (result["structuredContent"] as? [String: Any])?["device"] as? String
             }
         }
@@ -210,6 +215,10 @@ extension MCPCommand {
             }
             return row.merging(["capabilities": ["start_simulator", "list_management_actions"],
                                 "selected": device.udid == selection, "lock_state": "unknown"]) { _, new in new }
+        }
+        if device.stoppedAVDName != nil {
+            return encoded[index].merging(["capabilities": (device.canStartSimulator ? ["start_simulator"] : []) + ["list_management_actions"],
+                                           "selected": device.udid == selection, "lock_state": "unknown"]) { _, new in new }
         }
         var row = encoded[index].merging(statuses[index].fields(canUnlock: workspace?.unlock != nil)) { _, new in new }
         let source = snapshots.first { $0.resumedDevice?.caseInsensitiveCompare(device.udid) == .orderedSame }

@@ -88,6 +88,36 @@ final class ScreenConnectionTests: XCTestCase {
         XCTAssertFalse(model.isConnecting)
     }
 
+    /// A booted emulator is another device in the list, whose own preview shows the screen.
+    func testABootedEmulatorWaitsForItsListedDeviceWithoutOpeningASession() async throws {
+        let feeds = ScreenFeedCenter(prepare: { _ in XCTFail("The emulator's AVD has no session") },
+                                     open: { _ in throw Failure.unavailable }, connectionAttempts: 1, retryDelay: .zero)
+        let data = try JSONSerialization.data(withJSONObject: [
+            "udid": "avd:Pixel", "avd": "Pixel", "platform": "android", "connection": "emulator", "name": "Pixel",
+            "state": "disconnected", "session": "closed", "simulatorState": "Shutdown",
+        ])
+        let target = try JSONDecoder().decode(DeviceSummary.self, from: data)
+        var starts = 0
+        let patient = ScreenModel(feeds: feeds, startSimulator: { _ in starts += 1 }, replacementTimeout: .seconds(30))
+        patient.requestConnection(to: target)
+        let task = Task { await patient.run(device: target) }
+        while starts == 0 { await Task.yield() }
+        XCTAssertTrue(patient.isConnecting, "The preview keeps its progress until the device takes over")
+        patient.cancelConnection()
+        task.cancel()
+        await task.value
+        XCTAssertNil(patient.connectionError)
+        XCTAssertFalse(patient.isConnecting)
+
+        let forgotten = ScreenModel(feeds: feeds, startSimulator: { _ in starts += 1 }, replacementTimeout: .milliseconds(10))
+        forgotten.requestConnection(to: target)
+        await forgotten.run(device: target)
+        XCTAssertNotNil(forgotten.connectionError)
+        XCTAssertFalse(forgotten.isConnecting)
+        XCTAssertNil(forgotten.status)
+        XCTAssertEqual(starts, 2)
+    }
+
     func testCancelOrSwitchDuringBootIgnoresLateCompletion() async throws {
         for switchDevice in [false, true] {
             var resumeBoot: CheckedContinuation<Void, Never>?

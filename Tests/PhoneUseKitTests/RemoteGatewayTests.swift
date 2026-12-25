@@ -276,9 +276,8 @@ final class RemoteGatewayTests: XCTestCase {
         XCTAssertEqual(listed.filter(\.canStart).map(\.id), ["simulator:A", "snapshot:S"])
 
         // An Android emulator that is not running starts under its adb serial.
-        let avd = DeviceSummary(avd: "Pixel_8_API_35")
+        let avd = try device("avd:Pixel_8_API_35", state: "disconnected", connection: "emulator", simulatorState: "Shutdown")
         XCTAssertEqual(RemoteDevice(avd).canStart, true)
-        XCTAssertEqual(RemoteDevice(avd).name, "Pixel 8 API 35")
         XCTAssertTrue(RemoteDevice(avd).isVirtual)
 
         // A booted simulator is reported only once discovery lists it as ready.

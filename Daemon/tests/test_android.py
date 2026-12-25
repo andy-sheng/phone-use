@@ -636,6 +636,7 @@ class SupervisorTests(unittest.IsolatedAsyncioTestCase):
         self.supervisor.broadcast = AsyncMock()
         self.supervisor._schedule_probe = MagicMock()
         self.supervisor.android.adb_path = "/adb"
+        self.supervisor.emulators.installed = MagicMock(return_value=[])
         self.supervisor.simulators.attached = AsyncMock(return_value=[])
 
     async def test_credential_identity_does_not_open_a_session(self):

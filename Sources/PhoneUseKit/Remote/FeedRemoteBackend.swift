@@ -14,35 +14,9 @@ final class FeedRemoteBackend: RemoteDeviceBackend {
         self.prepare = prepare
     }
 
-    /// The daemon's devices, followed by installed Android emulators that are not running.
     func deviceUpdates() async throws -> AsyncStream<[DeviceSummary]> {
         try await prepare()
-        let updates = try await DeviceHub.shared.deviceUpdates()
-        let catalog = AndroidEmulatorCatalog { try await DeviceHub.shared.androidADBPath() }
-        return AsyncStream { continuation in
-            let task = Task { @MainActor in
-                var latest: [DeviceSummary] = []
-                var refreshing: Task<Void, Never>?
-                for await devices in updates {
-                    latest = devices
-                    continuation.yield(catalog.listing(devices))
-                    guard refreshing == nil else { continue }
-                    refreshing = Task { @MainActor in
-                        // Later updates while this runs are listed again once it finishes.
-                        while true {
-                            let current = latest
-                            let changed = await catalog.refresh(current)
-                            if changed || current != latest { continuation.yield(catalog.listing(latest)) }
-                            if current == latest { break }
-                        }
-                        refreshing = nil
-                    }
-                }
-                refreshing?.cancel()
-                continuation.finish()
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
+        return try await DeviceHub.shared.deviceUpdates()
     }
 
     func open(_ device: DeviceSummary) async throws -> any RemoteScreen {
@@ -63,14 +37,7 @@ final class FeedRemoteBackend: RemoteDeviceBackend {
 
     func start(_ device: DeviceSummary) async throws -> String {
         try await prepare()
-        if let avd = device.stoppedAVDName {
-            let adb = try await DeviceHub.shared.androidADBPath()
-            guard let emulator = AndroidEmulators.emulatorPath(adb: adb) else {
-                throw DeviceHubError.capabilityUnavailable(L("The Android SDK emulator tool (not found on the Mac)"))
-            }
-            return try await AndroidEmulators.start(avd, emulator: emulator, adb: adb,
-                                                    logDirectory: PhoneUseConfiguration.current.logDirectory)
-        }
+        if device.stoppedAVDName != nil { return try await AndroidEmulators.start(device) }
         // A stale session for a powered-off simulator must not outlive its boot.
         await feeds.terminate(deviceID: device.id)
         await DeviceHub.shared.closeSession(for: device.id)

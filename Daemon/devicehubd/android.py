@@ -4,8 +4,12 @@ import asyncio
 import os
 import re
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+
+from devicehubd.android_emulators import EMULATOR, is_valid_name
+
+EMULATOR_PROPERTIES = "getprop sys.boot_completed; getprop ro.boot.qemu.avd_name; getprop ro.kernel.qemu.avd_name"
 
 
 def android_assets_dir() -> Path | None:
@@ -51,6 +55,11 @@ class AndroidAttachment:
     connection: str
     name: str
     model: str | None = None
+    # Counts connections to this ADB server; another emulator can take over a serial.
+    transport: str | None = None
+    # The AVD an emulator runs, once known, and whether its Android has finished booting.
+    avd: str | None = None
+    booted: bool = True
 
     @property
     def udid(self) -> str:
@@ -73,7 +82,7 @@ def parse_devices(output: str) -> list[AndroidAttachment]:
         properties = dict(field.split(":", 1) for field in fields[2:] if ":" in field)
         model = properties.get("model")
         if serial.startswith("emulator-"):
-            connection = "emulator"
+            connection = EMULATOR
         elif "usb" in properties:
             connection = "usb"
         elif re.search(r":\d+$", serial) or "._tcp" in serial:
@@ -81,20 +90,45 @@ def parse_devices(output: str) -> list[AndroidAttachment]:
         else:
             connection = "usb"
         devices.append(AndroidAttachment(serial, state, connection,
-                                         (model or serial).replace("_", " "), model))
+                                         (model or serial).replace("_", " "), model,
+                                         properties.get("transport_id")))
     return devices
 
 
 class AndroidDiscovery:
     def __init__(self) -> None:
         self.adb_path: str | None = None
+        self._emulators: dict[str, AndroidAttachment] = {}
 
     async def attached(self) -> list[AndroidAttachment]:
         self.adb_path = find_adb()
         if self.adb_path is None:
             return []
-        output = await self.command("devices", "-l")
-        return parse_devices(output)
+        devices = await asyncio.gather(*map(self._identify, parse_devices(await self.command("devices", "-l"))))
+        self._emulators = {device.serial: device for device in devices if device.connection == EMULATOR}
+        return devices
+
+    async def _identify(self, device: AndroidAttachment) -> AndroidAttachment:
+        """Adds the AVD of an emulator, and whether it has booted. Both are asked for until known."""
+        if device.connection != EMULATOR:
+            return device
+        known = self._emulators.get(device.serial)
+        if known is None or known.transport != device.transport:
+            known = replace(device, avd=None, booted=False)
+        avd, booted = known.avd, known.booted and device.state == "device"
+        try:
+            if device.state == "device" and not (avd and booted):
+                output = await self.command("-s", device.serial, "shell", EMULATOR_PROPERTIES, timeout=3)
+                completed, *names = [line.strip() for line in output.splitlines()] or [""]
+                booted = completed == "1"
+                avd = avd or next(filter(is_valid_name, names), None)
+            if avd is None:
+                # The emulator's console answers before Android accepts ADB.
+                names = (await self.command("-s", device.serial, "emu", "avd", "name", timeout=3)).split()
+                avd = next((name for name in names[:1] if name != "OK" and is_valid_name(name)), None)
+        except (OSError, asyncio.TimeoutError):
+            pass
+        return replace(device, avd=avd, booted=booted)
 
     async def command(self, *arguments: str, timeout: float = 8) -> str:
         return (await self.command_bytes(*arguments, timeout=timeout)).decode("utf-8", errors="replace")

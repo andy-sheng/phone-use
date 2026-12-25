@@ -19,7 +19,7 @@ public struct DeviceInspector: View {
                 Row(L("Model"), "cpu", device.modelName ?? "–")
                 Row(L("System"), "gearshape", device.osDescription ?? "–")
                 Row(L("Build"), "hammer", device.buildVersion ?? "–")
-                Row(L("Connection"), device.isSimulator ? "macbook" : device.isHibernated ? "moon.zzz" : device.isWired ? "cable.connector" : "wifi",
+                Row(L("Connection"), device.isSimulator || device.connection == "emulator" ? "macbook" : device.isHibernated ? "moon.zzz" : device.isWired ? "cable.connector" : "wifi",
                     device.connectionDescription)
                 LabeledContent {
                     Text(device.deviceIdentifier)
@@ -27,7 +27,7 @@ public struct DeviceInspector: View {
                         .textSelection(.enabled)
                         .multilineTextAlignment(.trailing)
                 } label: {
-                    Label(device.isAndroid ? L("Serial") : device.isHibernated ? L("Snapshot") : "UDID", systemImage: "number")
+                    Label(device.stoppedAVDName != nil ? "AVD" : device.isAndroid ? L("Serial") : device.isHibernated ? L("Snapshot") : "UDID", systemImage: "number")
                 }
             }
             if device.isHibernated {
@@ -50,7 +50,9 @@ public struct DeviceInspector: View {
                 }
             } else {
                 Section(L("Readiness")) {
-                    if device.isAndroid {
+                    if device.stoppedAVDName != nil {
+                        Check(L("Booted"), "power", false)
+                    } else if device.isAndroid {
                         Check(L("USB debugging authorized"), "hand.raised", device.paired)
                     } else if device.isSimulator {
                         Check(L("Booted"), "power", device.isAttached)

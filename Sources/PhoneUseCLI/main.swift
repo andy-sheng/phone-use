@@ -6,8 +6,11 @@ let usage = """
 usage: phone-use [--device <name|udid|android:serial|simulator:udid>] <command>
   list
   list-simulator-options           list runtime ID, device type ID and model
+                                   of iOS simulators and Android emulators
   create-simulator <runtime-id> <device-type-id> [name]
-  delete-simulator <simulator:udid>
+  start-simulator <simulator:udid|avd:name>
+                                   wait until it has booted and print its identifier
+  delete-simulator <simulator:udid|avd:name>
   hibernate-simulator <simulator:udid> [snapshot-name]
                                    save the simulator as a snapshot, then delete it
   resume-simulator <snapshot:id>   create and boot a simulator from a snapshot
@@ -86,23 +89,41 @@ func run() async throws {
     let hub = DeviceHub.shared
     switch command {
     case "list-simulator-options":
-        for runtime in try await SimulatorLifecycle.creationOptions() {
+        let options = await SimulatorCreation.options()
+        for problem in options.problems {
+            FileHandle.standardError.write(Data("\(problem.platform): \(problem.reason)\n".utf8))
+        }
+        if options.runtimes.isEmpty, !options.problems.isEmpty { exit(1) }
+        for runtime in options.runtimes {
             for model in runtime.supportedDeviceTypes {
                 print([runtime.id, model.id, model.name].joined(separator: "\t"))
             }
         }
     case "create-simulator":
         guard (3...4).contains(arguments.count) else { print(usage); exit(2) }
-        let id = try await SimulatorLifecycle.create(name: arguments.count == 4 ? arguments[3] : nil,
-                                                     deviceType: arguments[2], runtime: arguments[1])
+        let id = try await SimulatorCreation.create(name: arguments.count == 4 ? arguments[3] : nil,
+                                                    deviceType: arguments[2], runtime: arguments[1])
         print(id)
-    case "delete-simulator":
+    case "start-simulator", "delete-simulator":
         guard arguments.count == 2, deviceQuery == nil else { print(usage); exit(2) }
         let id = arguments[1]
-        guard let device = try await hub.devices().first(where: { $0.isSimulator && $0.id.caseInsensitiveCompare(id) == .orderedSame }) else {
+        guard let device = try await hub.devices().first(where: {
+            ($0.isSimulator && $0.id.caseInsensitiveCompare(id) == .orderedSame) || ($0.avd != nil && $0.hasIdentifier(id))
+        }) else {
             throw DeviceHubError.deviceNotFound(id)
         }
-        try await SimulatorLifecycle.remove(device)
+        switch (command, device.isAndroid) {
+        case ("start-simulator", true):
+            let booted = try await AndroidEmulators.start(device)
+            try await hub.waitUntilReady(booted)
+            print(booted)
+        case ("start-simulator", false):
+            try await SimulatorLifecycle.start(device)
+            try await hub.waitUntilReady(device.id)
+            print(device.id)
+        case (_, true): try await AndroidEmulatorLifecycle.remove(device)
+        case (_, false): try await SimulatorLifecycle.remove(device)
+        }
     case "delete-simulator-snapshot":
         guard arguments.count == 2, deviceQuery == nil else { print(usage); exit(2) }
         // A snapshot a running simulator was resumed from is listed as that simulator, not as a device.

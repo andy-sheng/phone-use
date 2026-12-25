@@ -162,7 +162,7 @@ struct DeviceGroupEditor: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(device.name)
                                 Text([device.osDescription ?? device.platformName,
-                                      device.isAttached || device.isSimulator ? device.connectionDescription : L("Not connected")]
+                                      device.isAvailable || device.isSimulator ? device.connectionDescription : L("Not connected")]
                                     .joined(separator: " · "))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)

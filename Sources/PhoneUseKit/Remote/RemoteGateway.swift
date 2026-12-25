@@ -458,7 +458,7 @@ extension RemoteDevice {
         self.init(id: device.id, name: device.name, platform: device.isAndroid ? .android : .ios,
                   connection: device.connection, state: device.state.rawValue, productType: device.productType,
                   osVersion: device.productVersion, error: device.error,
-                  canStart: device.canStartSimulator || device.isHibernated || device.stoppedAVDName != nil,
+                  canStart: device.canStartSimulator || device.isHibernated,
                   occupant: occupant, locked: locked, screenOff: screen?.displayOn.map { !$0 })
     }
 }
@@ -694,7 +694,7 @@ final class RemoteClientSession {
                     send(.started(deviceID: deviceID, readyID: deviceID))
                     return
                 }
-                guard device.canStartSimulator || device.isHibernated || device.stoppedAVDName != nil else {
+                guard device.canStartSimulator || device.isHibernated else {
                     throw DeviceHubError.deviceNotReady(L("Only simulators that are not running on the Mac can be started remotely"))
                 }
                 let readyID = try await gateway.start(device)
