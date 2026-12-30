@@ -312,6 +312,14 @@ public final class DeviceSession: @unchecked Sendable {
         try await connection.swipe(fromX: fromX, fromY: fromY, toX: toX, toY: toY, duration: duration)
     }
 
+    /// Several fingers at once, as for a pinch or a rotation.
+    public func touch(along paths: TouchPaths, duration: Duration) async throws {
+        guard paths.fingers.count <= device.maximumTouches else {
+            throw DeviceHubError.capabilityUnavailable(L("gestures of more than \(device.maximumTouches) fingers"))
+        }
+        try await connection.touch(along: paths, duration: duration)
+    }
+
     public func press(_ button: HardwareButton, duration: Duration? = nil) async throws {
         try await press([button], duration: duration)
     }

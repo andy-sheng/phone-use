@@ -169,6 +169,16 @@ actor AndroidDeviceConnection: DeviceConnection {
                                          "durationMs": Self.milliseconds(duration)])
     }
 
+    /// The worker moves the fingers itself, like a swipe, so the daemon's round trips do not pace them.
+    func touch(along paths: TouchPaths, duration: Duration) async throws {
+        try requireUsableDisplay()
+        let fingers = try paths.fingers.map { path in
+            try path.map { try "\(Self.coordinate($0.x)),\(Self.coordinate($0.y))" }.joined(separator: " ")
+        }
+        try await touchRequest("touchPaths", ["paths": fingers.joined(separator: ";"),
+                                              "durationMs": Self.milliseconds(duration)])
+    }
+
     func press(_ buttons: [HardwareButton], duration: Duration?) async throws {
         if let button = buttons.first(where: { [.siri, .action, .cameraControl].contains($0) }) {
             throw DeviceHubError.capabilityUnavailable(L("\(button.rawValue) on Android"))

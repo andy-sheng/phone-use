@@ -40,6 +40,9 @@ struct MCPCommand {
         case simulatorDeveloper(SimulatorDeveloperAction)
         case geometry(SimulatorGeometryChange)
         case touchPath([CGPoint], Duration)
+        /// Each finger's path, in screen coordinates.
+        case touchPaths([[CGPoint]], Duration)
+        case pinch(MCPPinch, Duration)
         case startRecording, stopRecording(UUID)
         case webPreview(UInt16)
         case webInspector(DaemonClient.WebInspectorRequest)
@@ -195,16 +198,30 @@ struct MCPCommand {
                 action = .geometry(.screenSize(try DeviceScreenSize(width: side("width"), height: side("height"))))
             }
         case "touch_path":
-            guard let points = arguments["points"] as? [[String: Any]], (2...256).contains(points.count) else {
-                throw ToolFailure(message: "Supply 2 to 256 ordered points.")
+            func path(_ value: Any?) throws -> [CGPoint] {
+                guard let points = value as? [[String: Any]], (2...256).contains(points.count) else {
+                    throw ToolFailure(message: "Supply 2 to 256 ordered points.")
+                }
+                return try points.map { point in
+                    guard Set(point.keys) == ["x", "y"] else { throw ToolFailure(message: "Each point requires exactly x and y.") }
+                    let x = try Self.number(point, "x"), y = try Self.number(point, "y")
+                    guard x >= 0 && y >= 0 else { throw ToolFailure(message: "Path coordinates must be non-negative.") }
+                    return CGPoint(x: x, y: y)
+                }
             }
-            let path = try points.map { point in
-                guard Set(point.keys) == ["x", "y"] else { throw ToolFailure(message: "Each point requires exactly x and y.") }
-                let x = try Self.number(point, "x"), y = try Self.number(point, "y")
-                guard x >= 0 && y >= 0 else { throw ToolFailure(message: "Path coordinates must be non-negative.") }
-                return CGPoint(x: x, y: y)
+            guard (arguments["points"] == nil) != (arguments["fingers"] == nil) else {
+                throw ToolFailure(message: "Provide points for one finger, or fingers with the points of each.")
             }
-            action = .touchPath(path, try duration(default: 0.5)!)
+            if let value = arguments["fingers"] {
+                guard let fingers = value as? [Any], fingers.count > 1 else {
+                    throw ToolFailure(message: "'fingers' must be a list of at least two point lists. Use points for one finger.")
+                }
+                let paths = try fingers.map(path)
+                guard paths.map(\.count).reduce(0, +) <= 256 else { throw ToolFailure(message: "Supply at most 256 points in all.") }
+                action = .touchPaths(paths, try duration(default: 0.5)!)
+            } else {
+                action = .touchPath(try path(arguments["points"]), try duration(default: 0.5)!)
+            }
         case "list_web_pages", "attach_web_page", "read_web_console", "evaluate_web_javascript", "detach_web_page",
              "describe_web_protocol", "send_web_command", "read_web_events", "read_web_data", "get_web_dom",
              "get_web_css_styles", "start_web_network", "get_web_response_body", "reload_web_page":
@@ -292,8 +309,21 @@ struct MCPCommand {
             action = .swipe(try point(keys[0]), try point(keys[1]), try point(keys[2]), try point(keys[3]), try duration(default: 0.3)!)
         case "gesture":
             let raw = try Self.string(arguments, "preset")!
+            if let direction = MCPPinch.Direction(rawValue: raw) {
+                guard (arguments["center_x"] == nil) == (arguments["center_y"] == nil) else {
+                    throw ToolFailure(message: "Provide both center_x and center_y, or neither for the middle of the screen.")
+                }
+                let center = arguments["center_x"] == nil ? nil : CGPoint(x: try point("center_x"), y: try point("center_y"))
+                let pinch = try MCPPinch(direction, scale: arguments["scale"] == nil ? nil : Self.number(arguments, "scale"),
+                                         center: center, radius: arguments["radius"] == nil ? nil : Self.number(arguments, "radius"))
+                action = .pinch(pinch, try duration(default: 0.5)!)
+                break
+            }
             guard let preset = MCPGesture(rawValue: raw) else {
-                throw ToolFailure(message: "Unsupported gesture '\(raw)'. Use a single-finger preset from tools/list; pinch and rotation are not available.")
+                throw ToolFailure(message: "Unsupported gesture '\(raw)'. Use a preset from tools/list, or touch_path for other movements such as a rotation.")
+            }
+            guard ["scale", "center_x", "center_y", "radius"].allSatisfy({ arguments[$0] == nil }) else {
+                throw ToolFailure(message: "scale, center_x, center_y and radius apply only to pinch-in and pinch-out.")
             }
             action = .gesture(preset, try duration(default: preset.isScroll ? 0.5 : 0.3)!)
         case "button":

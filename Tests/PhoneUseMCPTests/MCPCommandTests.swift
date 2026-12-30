@@ -66,6 +66,17 @@ private final class TestSession: MCPDeviceSession, @unchecked Sendable {
     func swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, duration: Duration) async throws {
         append("swipe \(fromX),\(fromY) \(toX),\(toY) \(duration)")
     }
+    private var touched: [TouchPaths] = []
+    /// The fingers of each multi-touch gesture, back in points and rounded.
+    var touches: [[[CGPoint]]] {
+        lock.withLock { touched }.map { $0.fingers.map { $0.map {
+            CGPoint(x: ($0.x * display.pointWidth).rounded(), y: ($0.y * display.pointHeight).rounded())
+        } } }
+    }
+    func touch(along paths: TouchPaths, duration: Duration) async throws {
+        append("touch \(paths.fingers.count) fingers \(duration)")
+        lock.withLock { touched.append(paths) }
+    }
     func press(_ buttons: [HardwareButton], duration: Duration?) async throws { append("button \(buttons.map(\.rawValue).joined(separator: "+"))") }
     func launchApp(bundleID: String) async throws { append("launch \(bundleID)") }
     func uiTree() async throws -> UITree {
@@ -368,7 +379,18 @@ final class MCPCommandTests: XCTestCase {
             ("long_press", ["x": 2, "y": 20, "duration": 0.8, "duration_ms": 800]),
             ("long_press", ["x": 2, "y": 20, "duration_ms": "bad"]),
             ("long_press", ["x": 2, "y": 20, "duration_ms": 1.5]),
-            ("gesture", ["preset": "pinch-in"]),
+            ("gesture", ["preset": "rotate-cw"]),
+            ("gesture", ["preset": "scroll-up", "scale": 2]),
+            ("gesture", ["preset": "pinch-out", "scale": 0.5]), ("gesture", ["preset": "pinch-in", "scale": 2]),
+            ("gesture", ["preset": "pinch-out", "scale": 11]), ("gesture", ["preset": "pinch-in", "scale": 0]),
+            ("gesture", ["preset": "pinch-out", "scale": "2"]), ("gesture", ["preset": "pinch-out", "radius": 0]),
+            ("gesture", ["preset": "pinch-out", "center_x": 200]),
+            ("touch_path", [:]),
+            ("touch_path", ["fingers": [[["x": 1, "y": 1], ["x": 2, "y": 2]]]]),
+            ("touch_path", ["fingers": [[["x": 1, "y": 1], ["x": 2, "y": 2]], [["x": 1, "y": 1]]]]),
+            ("touch_path", ["fingers": Array(repeating: Array(repeating: ["x": 1, "y": 1], count: 200), count: 2)]),
+            ("touch_path", ["points": [["x": 1, "y": 1], ["x": 2, "y": 2]],
+                            "fingers": Array(repeating: [["x": 1, "y": 1], ["x": 2, "y": 2]], count: 2)]),
             ("swipe", ["start_x": 2, "start_y": 20, "to_x": 10, "to_y": 100]),
             ("type_text", ["text": "abc\u{0000}中文"]),
             ("type_text", ["text": String(repeating: "中", count: 10_001)]), ("type_text", ["text": ""]),
@@ -428,6 +450,64 @@ final class MCPCommandTests: XCTestCase {
         let failed = try await result("touch_path", ["points": points, "duration": 0.01], session: session)
         XCTAssertEqual(failed["isError"] as? Bool, true)
         XCTAssertEqual(session.calls.last, "ended 0.1,0.1")
+    }
+
+    func testPinchesMoveTwoFingersAcrossTheirCentre() async throws {
+        let session = try TestSession()
+        for arguments: [String: Any] in [["preset": "pinch-out"], ["preset": "pinch-in", "duration": 1],
+                                         ["preset": "pinch-out", "scale": 3, "radius": 20, "center_x": 100, "center_y": 600]] {
+            let sent = try await result("gesture", arguments, session: session)
+            XCTAssertNil(sent["isError"], "\(sent)")
+        }
+        XCTAssertEqual(session.calls, ["touch 2 fingers 0.5 seconds", "touch 2 fingers 1.0 seconds", "touch 2 fingers 0.5 seconds"])
+        func points(_ values: [(Int, Int)]) -> [CGPoint] { values.map { CGPoint(x: $0.0, y: $0.1) } }
+        // A 400 x 800 screen: 80 to 160 points from the centre, and back from 160 to 80.
+        XCTAssertEqual(session.touches, [
+            [points([(257, 343), (313, 287)]), points([(143, 457), (87, 513)])],
+            [points([(313, 287), (257, 343)]), points([(87, 513), (143, 457)])],
+            [points([(114, 586), (142, 558)]), points([(86, 614), (58, 642)])],
+        ])
+    }
+
+    func testFingersThatWouldLeaveTheScreenAreRefusedBeforeInput() async throws {
+        let session = try TestSession()
+        let refused: [(String, [String: Any])] = [
+            ("gesture", ["preset": "pinch-out", "center_x": 500, "center_y": 400]),
+            ("gesture", ["preset": "pinch-out", "center_x": 5, "center_y": 400]),
+            ("gesture", ["preset": "pinch-out", "radius": 150]),
+            ("touch_path", ["fingers": [[["x": 1, "y": 1], ["x": 2, "y": 2]], [["x": 1, "y": 1], ["x": 500, "y": 2]]]]),
+        ]
+        for (tool, arguments) in refused {
+            let reply = try await result(tool, arguments, session: session)
+            XCTAssertEqual(reply["isError"] as? Bool, true, "\(tool) \(arguments)")
+        }
+        XCTAssertTrue(session.calls.isEmpty)
+    }
+
+    func testAPinchNearTheEdgeStaysOnTheScreen() throws {
+        let paths = try MCPPinch(.apart, center: CGPoint(x: 60, y: 400)).paths(width: 400, height: 800)
+        XCTAssertTrue(paths.joined().allSatisfy { $0.x >= 19.9 }, "\(paths)")
+        let distances = (0...1).map { hypot(paths[0][$0].x - paths[1][$0].x, paths[0][$0].y - paths[1][$0].y) }
+        XCTAssertEqual(distances[1] / distances[0], 2, accuracy: 0.001)
+    }
+
+    func testSeveralFingersFollowTheirOwnPathsWithinTheDevicesLimit() async throws {
+        let session = try TestSession()
+        let pan = [[["x": 100, "y": 400], ["x": 100, "y": 200]], [["x": 300, "y": 400], ["x": 300, "y": 300], ["x": 300, "y": 200]]]
+        let sent = try await result("touch_path", ["fingers": pan, "duration": 0.2], session: session)
+        XCTAssertNil(sent["isError"], "\(sent)")
+        XCTAssertEqual(session.touches, [pan.map { $0.map { CGPoint(x: $0["x"]!, y: $0["y"]!) } }])
+
+        // A simulator's digitizer event has two points; an iPhone's report has five slots.
+        let three = try await result("touch_path", ["fingers": pan + [pan[0]]], session: session)
+        XCTAssertEqual(three["isError"] as? Bool, true)
+        XCTAssertEqual(session.touches.count, 1)
+        let phone = try TestSession(device: testDevice("physical", connection: "usb"))
+        let accepted = try await result("touch_path", ["fingers": pan + [pan[0]]], session: phone)
+        XCTAssertNil(accepted["isError"], "\(accepted)")
+        let list = try await result("list_devices", [:], session: phone)
+        let rows = (list["structuredContent"] as? [String: Any])?["devices"] as? [[String: Any]]
+        XCTAssertEqual(rows?.first?["max_touches"] as? Int, 5)
     }
 
     func testExclusiveDeviceOperationAllowsOtherTargetsAndReleasesAfterUse() throws {

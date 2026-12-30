@@ -43,6 +43,9 @@ enum MCPToolCatalog {
             "path": ["type": "string", "minLength": 1, "description": "Path relative to the app data container. Use '.' for its root; absolute paths and '..' are rejected."]]
         let fileScope = " Read-only, without a screen preview. iOS uses Xcode/CoreDevice. Android uses authorized ADB and run-as for debuggable packages in the current user profile."
 
+        let points: [String: Any] = ["type": "array", "minItems": 2, "maxItems": 256, "items": [
+            "type": "object", "properties": ["x": coordinate, "y": coordinate],
+            "required": ["x", "y"], "additionalProperties": false]]
         let string: [String: Any] = ["type": "string", "minLength": 1]
         let process: [String: Any] = ["type": "string", "minLength": 1,
             "description": "Bundle identifier or Android package from list_apps, including the app's extensions and other processes, or the name of an iOS process such as SpringBoard."]
@@ -142,10 +145,11 @@ enum MCPToolCatalog {
                  oneOf: [["preset"], ["latitude", "longitude"], ["clear"], ["gpx_path"]]),
             tool("set_audio", "Set volume (0–100) or input/output routing on a supported Apple device. Use systemDefault or a route UID from get_device_settings. Supply at least one field.",
                  ["device": device, "volume": ["type": "integer", "minimum": 0, "maximum": 100], "input": string, "output": string]),
-            tool("touch_path", "Trace an ordered polyline with one finger, from a single press to release. Equal time per segment over duration seconds; repeat a point to hold. Uses screenshot coordinates.",
-                 fields(["points": ["type": "array", "minItems": 2, "maxItems": 256, "items": [
-                    "type": "object", "properties": ["x": coordinate, "y": coordinate],
-                    "required": ["x", "y"], "additionalProperties": false]], "duration": duration]), required: ["points"]),
+            tool("touch_path", "Trace an ordered polyline with one finger (points), or several at once (fingers), from a single press to release. Use fingers for multi-touch other than a pinch, such as a rotation, a two-finger pan or a two-finger tap. All fingers go down together, take the whole duration and lift together. Equal time per segment over duration seconds (default 0.5); repeat a point to hold. Uses screenshot coordinates.",
+                 fields(["points": points, "duration": duration,
+                         "fingers": ["type": "array", "minItems": 2, "items": points,
+                                     "description": "The points of each finger, at most 256 in all. Use instead of points. max_touches in list_devices is how many fingers the device takes."]]),
+                 oneOf: [["points"], ["fingers"]]),
             tool("list_apps", "List installed apps with bundle identifiers, versions and containerAccessible when reported. false means sandbox access is unavailable; absent means unknown. Optional search matches name or bundle identifier." + fileScope,
                  ["device": device, "search": ["type": "string", "minLength": 1]], action: false),
             tool("list_sandbox_files", "List one app sandbox directory, with container-relative paths, file kind, size and modification time. Defaults to the root. Non-recursive; use returned directory paths to navigate. Returns total and next_offset for pagination." + fileScope,
@@ -251,8 +255,14 @@ enum MCPToolCatalog {
                          "duration_ms": ["type": "integer", "minimum": 1, "maximum": 10000,
                                          "description": "Legacy milliseconds; do not combine with duration."]]),
                  oneOf: [["start_x", "start_y", "end_x", "end_y"], ["from_x", "from_y", "to_x", "to_y"]]),
-            tool("gesture", "Perform a single-finger preset using the actual screen size. scroll-up moves content UP (page DOWN); other directions name finger movement. Edge gestures may open system UI depending on the OS. duration defaults to 0.5 seconds for scrolls, 0.3 for edges. iOS directions use native portrait coordinates." + observe,
-                 fields(["preset": ["type": "string", "enum": MCPGesture.allCases.map(\.rawValue)],
+            tool("gesture", "Perform a preset using the actual screen size. scroll-up moves content UP (page DOWN); other directions name finger movement. Edge gestures may open system UI depending on the OS. pinch-out moves two fingers apart, which zooms in on maps, photos and web pages; pinch-in moves them together and zooms out. Point center_x/center_y at the content to zoom. duration defaults to 0.3 seconds for edges, 0.5 otherwise. iOS directions use native portrait coordinates." + observe,
+                 fields(["preset": ["type": "string", "enum": MCPGesture.allCases.map(\.rawValue) + MCPPinch.Direction.allCases.map(\.rawValue)],
+                         "scale": ["type": "number", "minimum": 0.1, "maximum": 10,
+                                   "description": "Pinch only: the fingers' distance at the end relative to the start. Above 1 for pinch-out (default 2), below 1 for pinch-in (default 0.5). Apps usually zoom a little less."],
+                         "center_x": coordinate.merging(["description": "Pinch only: x of the point between the fingers, in screenshot coordinates. Defaults to the middle of the screen."]) { _, new in new },
+                         "center_y": coordinate.merging(["description": "Pinch only: y of the point between the fingers. Supply it with center_x."]) { _, new in new },
+                         "radius": ["type": "number", "exclusiveMinimum": 0,
+                                    "description": "Pinch only: each finger's distance from the centre at the start, in screenshot coordinates. The default uses most of the screen width. Set it when both fingers must start inside a smaller view."],
                          "duration": duration]), required: ["preset"]),
             tool("button", "Press a hardware button of the device, or hold several together with buttons, such as [\"side-button\", \"volume-up\"] for an iPhone screenshot or [\"side-button\", \"volume-down\"] for an Android one. They go down in the given order and come up in reverse. side-button maps to lock; recents is Android app switch. list_devices names the buttons each device has under buttons. action is iPhone's Action button and runs what the user assigned to it, such as switching silent mode; with a duration under 0.4 it only shows that setting. camera-control is iPhone's camera button: it opens the camera, on a phone lying still only when pressed a second time, and is the shutter there. screenshot takes the device's own system screenshot (side button and volume up on iPhone; unavailable on models with a Home button), which saves a picture to its photo library and triggers the app's screenshot handling, such as a share panel; to only see the screen, use the screenshot tool instead. Optional hold duration is in seconds and does not apply to screenshot. On iOS, side-button with a volume button brings up the power off slider when held for 2 seconds; more than 3 is refused because iPhone then calls emergency services." + observe,
                  fields(["button": ["type": "string", "enum": buttonNames],

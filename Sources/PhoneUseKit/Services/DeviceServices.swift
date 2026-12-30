@@ -45,20 +45,35 @@ enum HIDReports {
     static let mainTouchscreen: UInt64 = 257
     static let contact: UInt8 = 0xC2
     static let release: UInt8 = 0x02
+    /// The touch and in-range bits of a contact's state; the low bits are its identity.
+    static let touching: UInt8 = 0xC0
 
-    /// A 58-byte touchscreen report carrying one contact: `[0x09][count][max=5][5-byte slots]…[0x02 0 0 0][timestamp]`.
     static func touchscreen(state: UInt8, x: Double, y: Double) -> Data {
+        touchscreen([(state, CGPoint(x: x, y: y))])
+    }
+
+    /// Every finger of one gesture. Each keeps its identity until the report that lifts them all.
+    static func touchscreen(_ phase: TouchPhase, at points: [CGPoint]) -> Data {
+        touchscreen(points.enumerated().map { (UInt8($0) | (phase == .ended ? 0 : touching), $1) })
+    }
+
+    /// A 58-byte touchscreen report carrying up to five contacts:
+    /// `[0x09][count][max=5][5-byte slots]…[0x02 0 0 0][timestamp]`.
+    private static func touchscreen(_ contacts: [(state: UInt8, point: CGPoint)]) -> Data {
         var report = [UInt8](repeating: 0, count: 58)
         report[0] = 0x09
-        report[1] = 1
+        report[1] = UInt8(contacts.count)
         report[2] = 5
-        let hidX = UInt16((min(max(x, 0), 1) * 65535).rounded())
-        let hidY = UInt16((min(max(y, 0), 1) * 65535).rounded())
-        report[3] = state
-        report[4] = UInt8(hidX & 0xFF)
-        report[5] = UInt8(hidX >> 8)
-        report[6] = UInt8(hidY & 0xFF)
-        report[7] = UInt8(hidY >> 8)
+        for (index, contact) in contacts.enumerated() {
+            let slot = 3 + index * 5
+            let hidX = UInt16((min(max(contact.point.x, 0), 1) * 65535).rounded())
+            let hidY = UInt16((min(max(contact.point.y, 0), 1) * 65535).rounded())
+            report[slot] = contact.state
+            report[slot + 1] = UInt8(hidX & 0xFF)
+            report[slot + 2] = UInt8(hidX >> 8)
+            report[slot + 3] = UInt8(hidY & 0xFF)
+            report[slot + 4] = UInt8(hidY >> 8)
+        }
         report[40] = 0x02
         let timestamp = mach_absolute_time() & 0xFFFF_FFFF_FFFF
         for index in 0..<6 {

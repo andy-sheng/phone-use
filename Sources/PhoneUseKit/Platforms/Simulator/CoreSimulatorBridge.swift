@@ -329,11 +329,14 @@ final class SimulatorHIDChannel: @unchecked Sendable {
         try await send("IndigoButtonEvent", payload: payload)
     }
 
-    func touch(_ phase: TouchPhase, x: Double, y: Double, target: UInt64 = 0) async throws {
-        let point = xpc_dictionary_create(nil, nil, 0), payload = xpc_dictionary_create(nil, nil, 0)
-        xpc_dictionary_set_double(point, "x", x)
-        xpc_dictionary_set_double(point, "y", y)
-        xpc_dictionary_set_value(payload, "pointOne", point)
+    func touch(_ phase: TouchPhase, at points: [CGPoint], target: UInt64 = 0) async throws {
+        let payload = xpc_dictionary_create(nil, nil, 0)
+        for (name, position) in zip(["pointOne", "pointTwo"], points) {
+            let point = xpc_dictionary_create(nil, nil, 0)
+            xpc_dictionary_set_double(point, "x", position.x)
+            xpc_dictionary_set_double(point, "y", position.y)
+            xpc_dictionary_set_value(payload, name, point)
+        }
         xpc_dictionary_set_uint64(payload, "eventType", phase == .began ? 0 : phase == .moved ? 1 : 2)
         xpc_dictionary_set_uint64(payload, "edge", 0)
         xpc_dictionary_set_uint64(payload, "target", target)

@@ -25,6 +25,13 @@ class MessageTests(unittest.TestCase):
         up = struct.unpack(">BBqiiHHHII", control.touch_message(control.ACTION_UP, 1, 2, 3, 4))
         self.assertEqual((up[1], up[7]), (control.ACTION_UP, 0))
 
+    def test_fingers_of_one_gesture_have_pointer_ids_of_their_own(self):
+        ids = [struct.unpack(">BBqiiHHHII", control.touch_message(control.ACTION_DOWN, 1, 2, 3, 4, finger))[2]
+               for finger in range(10)]
+        self.assertEqual(ids[0], control.POINTER_ID)
+        self.assertEqual(len(set(ids)), 10)
+        self.assertNotIn(-1, ids)  # scrcpy's mouse
+
     def test_key_message_matches_scrcpy_inject_keycode(self):
         message = control.key_message(control.KEY_UP, 187)
         self.assertEqual(len(message), 14)

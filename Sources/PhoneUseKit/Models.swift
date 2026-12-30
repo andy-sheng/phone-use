@@ -138,6 +138,10 @@ public struct DeviceSummary: Codable, Hashable, Identifiable, Sendable {
         return buttons
     }
 
+    /// How many fingers the input channel carries at once: the slots of an iPhone's touchscreen
+    /// report, the two points of a simulator's digitizer event, or scrcpy's pointers.
+    public var maximumTouches: Int { isAndroid ? 10 : isSimulator ? 2 : 5 }
+
     /// The first number of `iPhone17,3`. A simulator reports the model's name as its product type.
     private var iPhoneGeneration: Int {
         guard !isAndroid, let productType else { return 0 }

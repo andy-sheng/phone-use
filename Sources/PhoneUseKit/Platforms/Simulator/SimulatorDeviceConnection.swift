@@ -71,7 +71,8 @@ actor SimulatorDeviceConnection: DeviceConnection {
     private var pasteLabels: Set<String>?
     private var isTypingText = false
     private var isChangingGeometry = false
-    private var heldPoint: CGPoint?
+    /// The fingers of the current gesture, where they were last sent.
+    private var heldPoints: [CGPoint] = []
     private var lastMove = ContinuousClock.now
     private var appResize: (session: SimulatorAppResize, token: UUID)?
     private let sceneSize = OSAllocatedUnfairLock<DeviceScreenSize?>(initialState: nil)
@@ -122,10 +123,7 @@ actor SimulatorDeviceConnection: DeviceConnection {
         try requireDeviceScreen()
         isChangingGeometry = true
         defer { isChangingGeometry = false }
-        if let held = heldPoint {
-            heldPoint = nil
-            try await sendTouchMessage(.ended, at: held)
-        }
+        try await liftHeldTouches()
         let orientation: DeviceOrientation
         if canFold {
             orientation = display.orientation.rotated(direction)
@@ -148,10 +146,7 @@ actor SimulatorDeviceConnection: DeviceConnection {
         try requireDeviceScreen()
         isChangingGeometry = true
         defer { isChangingGeometry = false }
-        if let held = heldPoint {
-            heldPoint = nil
-            try await sendTouchMessage(.ended, at: held)
-        }
+        try await liftHeldTouches()
         if vendorInput == nil {
             vendorInput = try await SimulatorHIDChannel.open(bridge.bootedDevice(identifier),
                                                             service: SimulatorHIDChannel.vendorService)
@@ -170,10 +165,7 @@ actor SimulatorDeviceConnection: DeviceConnection {
         guard !isChangingGeometry else { throw DeviceHubError.deviceNotReady(L("The simulator is moving")) }
         isChangingGeometry = true
         defer { isChangingGeometry = false }
-        if let held = heldPoint {
-            heldPoint = nil
-            try await sendTouchMessage(.ended, at: held)
-        }
+        try await liftHeldTouches()
         guard let size else {
             await endResizing()
             return
@@ -228,21 +220,36 @@ actor SimulatorDeviceConnection: DeviceConnection {
     // MARK: Touch
 
     func sendTouch(_ phase: TouchPhase, x: Double, y: Double) async throws {
+        try await sendTouches(phase, at: [CGPoint(x: try SimulatorInput.coordinate(x), y: try SimulatorInput.coordinate(y))])
+    }
+
+    func touch(along paths: TouchPaths, duration: Duration) async throws {
+        try await paths.play(over: duration) { phase, points in
+            try await self.sendTouches(phase, at: points)
+        }
+    }
+
+    private func sendTouches(_ phase: TouchPhase, at points: [CGPoint]) async throws {
         guard !isChangingGeometry else { throw DeviceHubError.deviceNotReady(L("The simulator is moving")) }
-        let point = CGPoint(x: try SimulatorInput.coordinate(x), y: try SimulatorInput.coordinate(y))
         if phase == .moved {
-            guard heldPoint != nil else { return }
+            // Also skips the moves of a gesture that another one has replaced.
+            guard heldPoints.count == points.count else { return }
             // SimulatorKit drops drags less than a frame apart; wait instead of losing the position.
             let elapsed = ContinuousClock.now - lastMove
             if elapsed < .milliseconds(17) { try await Task.sleep(for: .milliseconds(17) - elapsed) }
             lastMove = .now
         }
-        if phase == .began, let held = heldPoint {
-            // A new gesture starts from a lifted finger, as on the device.
-            try await sendTouchMessage(.ended, at: held)
-        }
-        try await sendTouchMessage(phase, at: point)
-        heldPoint = phase == .ended ? nil : point
+        // A new gesture starts from a lifted finger, as on the device.
+        if phase == .began { try await liftHeldTouches() }
+        try await sendTouchMessage(phase, at: points)
+        heldPoints = phase == .ended ? [] : points
+    }
+
+    private func liftHeldTouches() async throws {
+        guard !heldPoints.isEmpty else { return }
+        let held = heldPoints
+        heldPoints = []
+        try await sendTouchMessage(.ended, at: held)
     }
 
     func tap(x: Double, y: Double) async throws {
@@ -269,17 +276,21 @@ actor SimulatorDeviceConnection: DeviceConnection {
         try await sendTouch(.ended, x: toX, y: toY)
     }
 
-    private func sendTouchMessage(_ phase: TouchPhase, at point: CGPoint) async throws {
-        var point = display.digitizerPoint(display.framebufferOrientation.nativePoint(point))
+    /// A digitizer event has room for two points, which is what `DeviceSummary.maximumTouches` allows.
+    private func sendTouchMessage(_ phase: TouchPhase, at points: [CGPoint]) async throws {
+        let points = points.map { display.digitizerPoint(display.framebufferOrientation.nativePoint($0)) }
         if let modernInput {
-            try await modernInput.touch(phase, x: point.x, y: point.y, target: display.digitizerTarget)
+            try await modernInput.touch(phase, at: points, target: display.digitizerTarget)
             if phase == .ended { try await modernInput.drain() }
             return
         }
         // With a unit size, SimulatorKit's ratio is the normalized coordinate itself.
-        guard let message = bridge.mouseMessage(&point, nil, SimulatorInput.touchTarget,
-                                                SimulatorInput.eventType(for: phase),
-                                                CGSize(width: 1, height: 1), 0) else {
+        let event = points.withUnsafeBufferPointer { points in
+            bridge.mouseMessage(points.baseAddress!, points.count > 1 ? points.baseAddress! + 1 : nil,
+                                SimulatorInput.touchTarget, SimulatorInput.eventType(for: phase),
+                                CGSize(width: 1, height: 1), 0)
+        }
+        guard let message = event else {
             if phase == .moved { return }
             throw DeviceHubError.serviceFailed("SimulatorKit could not create a touch event")
         }
@@ -548,10 +559,7 @@ actor SimulatorDeviceConnection: DeviceConnection {
     }
 
     func close() async {
-        if let held = heldPoint {
-            heldPoint = nil
-            try? await sendTouchMessage(.ended, at: held)
-        }
+        try? await liftHeldTouches()
         if let current = appResize {
             appResize = nil
             await current.session.stop()

@@ -76,6 +76,7 @@
 "Hibernated" = "已休眠";
 "Hibernating this device" = "休眠此设备";
 "Hold Lock and a volume button for at most 3 seconds. iPhone calls emergency services when they stay down" = "锁屏键和音量键最多同时按住 3 秒。按住更久，iPhone 会拨打紧急求助电话";
+"gestures of more than %lld fingers" = "超过 %lld 指的手势";
 "images on the Android clipboard" = "向 Android 剪贴板发送图片";
 "images on the simulator clipboard in this Xcode" = "在当前 Xcode 版本下向模拟器剪贴板发送图片";
 "Install the iOS %@ simulator runtime (%@) in Xcode > Settings > Components, then resume again." = "请在“Xcode › 设置 › 组件”中安装 iOS %@ 模拟器运行时（%@），然后重新恢复。";

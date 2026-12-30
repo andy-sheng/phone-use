@@ -206,6 +206,17 @@ final class AndroidDeviceTests: XCTestCase {
         XCTAssertEqual(calls.map { $0.params["owner"] }, ["preview", "preview", "preview", nil, "preview"])
     }
 
+    func testSeveralFingersReachTheWorkerAsOneRequest() async throws {
+        let backend = FakeAndroidBackend()
+        let connection = try makeConnection(backend)
+        let paths = try TouchPaths([[CGPoint(x: 0.5, y: 0.25), CGPoint(x: 0, y: 1)], [CGPoint(x: 0.75, y: 0.5)]])
+        try await connection.touch(along: paths, duration: .milliseconds(400))
+        do { try await connection.touch(along: paths, duration: .zero); XCTFail("Invalid duration accepted") } catch {}
+        let calls = await backend.calls
+        XCTAssertEqual(calls.map(\.action), ["touchPaths"])
+        XCTAssertEqual(calls.first?.params, ["paths": "0.5,0.25 0.0,1.0;0.75,0.5", "durationMs": "400", "owner": "preview"])
+    }
+
     func testTextIsSentWholeToTheWorkerAndInvalidTextNeverReachesIt() async throws {
         let backend = FakeAndroidBackend()
         let connection = try makeConnection(backend)

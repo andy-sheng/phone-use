@@ -135,9 +135,9 @@ PhoneUse 窗口右侧的“界面结构”页签会实时显示同一份 `descri
 | `run_accessibility_regression` | `scenarios?`, `run_audit?`, `checks?`, `capture_screenshots?`, `annotate_screenshots?`, `save_directory?`, `restore_settings?` | iOS 与 Android 自动无障碍设置回归：依次应用动态字体、深色模式、增强对比度等预设，截图、审计并对比基线差异，结束后自动恢复原始设置 |
 | `tap` | `x, y` 或一个元素选择器；`duration?` | 坐标点击支持可选按住时长；元素点击在 iOS 使用实时无障碍激活，在 Android 点击匹配控件可见区域的中心 |
 | `long_press` | `x, y, duration?` | 长按，默认 **0.8 秒** |
-| `touch_path` | `points, duration?, return_screen?` | 单指沿多个坐标连续拖动，全程一次按下和抬起 |
+| `touch_path` | `points` 或 `fingers`，`duration?, return_screen?` | 单指（`points`）或多指（`fingers`，每指一条轨迹）沿多个坐标连续拖动，全程一次按下和抬起；默认 **0.5 秒** |
 | `swipe` | `start_x, start_y, end_x, end_y, duration?` | 单指拖动，默认 **0.3 秒** |
-| `gesture` | `preset, duration?` | 四个滚动和四个边缘手势；滚动默认 **0.5 秒**，边缘默认 **0.3 秒** |
+| `gesture` | `preset, duration?`；双指缩放另有 `scale?, center_x?, center_y?, radius?` | 四个滚动、四个边缘手势和双指缩放；边缘默认 **0.3 秒**，其余默认 **0.5 秒** |
 | `button` | `button` 或 `buttons`，`duration?` | 硬件按钮或组合键，可指定按住时长 |
 | `install_app` | `path` 或 `url` | 选择 Mac 上的绝对路径或 HTTP(S) 直链。iOS 真机使用签名 IPA，Android 使用单个 APK。iOS 模拟器使用本地 .app 或顶层包含一个模拟器版 .app 的网络 ZIP。成功后返回目标设备标识、包文件名和 `installed: true`。 |
 | `launch_app` | `bundle_id` | iOS bundle ID 或 Android 包名/activity，启动或重新启动已安装的应用；正在运行的应用会先结束再启动（Android 使用 `am force-stop`） |
@@ -402,14 +402,37 @@ CLI 为 `phone-use --device <设备> write-clipboard [图片文件…]`，不带
 
 ### 手势和按钮
 
-手势名与 sim-use / XcodeBuildMCP 的单指预设一致：
+手势名与 sim-use / XcodeBuildMCP 的预设一致：
 
 `scroll-up`、`scroll-down`、`scroll-left`、`scroll-right`、
-`swipe-from-left-edge`、`swipe-from-right-edge`、`swipe-from-top-edge`、`swipe-from-bottom-edge`。
+`swipe-from-left-edge`、`swipe-from-right-edge`、`swipe-from-top-edge`、`swipe-from-bottom-edge`、
+`pinch-out`、`pinch-in`。
 
 方向表示**手指及内容移动方向**：`scroll-up` 向上拖动内容，显示下方内容（阅读顺序的下一页）。
 手势根据实际屏幕尺寸计算。iOS 方向沿原生竖屏坐标轴；边缘手势的具体系统行为取决于 OS 和页面。
-暂不支持 pinch、双指旋转或多指手势。
+
+`pinch-out` 两指张开，在地图、照片和网页中放大；`pinch-in` 两指并拢，缩小。两指位于过中心点的斜线上：
+
+- `scale`：结束与开始时两指距离之比。`pinch-out` 大于 1、不超过 10，默认 2；`pinch-in` 为 0.1 到 1（不含 1），默认 0.5。
+  这是手指的比例，App 实际缩放多少由它自己决定。
+- `center_x`、`center_y`：两指之间的中心，要一起提供，默认屏幕中央。指向要缩放的内容。
+- `radius`：开始时每指到中心的距离，使用截图坐标。默认尽量占满屏幕宽度；要缩放的视图较小、两指需要都落在它里面时再指定。
+
+```json
+{"name": "gesture", "arguments": {"preset": "pinch-out", "scale": 2, "center_x": 196, "center_y": 278}}
+```
+
+旋转、双指平移、双指点按等其他多指手势用 `touch_path` 的 `fingers`，每指 2 个以上的点，合计最多 256 个。所有手指同时按下、
+各自走完轨迹、同时抬起，每指都用满 `duration`；重复同一个点表示停住。中途失败时所有手指都会抬起。
+
+```json
+{"name": "touch_path", "arguments": {"duration": 0.3, "fingers": [
+  [{"x": 150, "y": 400}, {"x": 150, "y": 250}],
+  [{"x": 250, "y": 400}, {"x": 250, "y": 250}]]}}
+```
+
+`list_devices` 的 `max_touches` 是设备同时支持的手指数：iPhone 和 iPad 真机 5，iOS 模拟器 2，Android 10。超过时在发送输入前拒绝。
+多指轨迹从屏幕边缘开始时，不会触发 iOS 的系统边缘手势。
 
 `list_devices` 的 `buttons` 列出每台设备实际有的按钮，按它选择即可；设备没有的按钮会在发送输入前拒绝，并在错误里列出可用的按钮。
 

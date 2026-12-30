@@ -19,6 +19,7 @@ protocol MCPDeviceSession: Sendable {
     func tap(x: Double, y: Double) async throws
     func longPress(x: Double, y: Double, duration: Duration) async throws
     func swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, duration: Duration) async throws
+    func touch(along paths: TouchPaths, duration: Duration) async throws
     func press(_ buttons: [HardwareButton], duration: Duration?) async throws
     func launchApp(bundleID: String) async throws
     func uiTree() async throws -> UITree
@@ -245,7 +246,8 @@ extension MCPCommand {
         if !device.isAndroid { capabilities.append("voiceover_accessibility") }
         if !device.isAndroid && !device.isSimulator { capabilities += ["inspect_accessibility", "audit_accessibility", "navigate_accessibility"] }
         capabilities += ["type_text", "read_clipboard", "write_clipboard"]
-        return row.merging(["capabilities": capabilities, "buttons": device.buttons.map(\.mcpName), "selected": device.udid == selection,
+        return row.merging(["capabilities": capabilities, "buttons": device.buttons.map(\.mcpName),
+            "max_touches": device.maximumTouches, "selected": device.udid == selection,
             "ui_scope": device.isAndroid ? "active window accessibility" : device.isSimulator ? "accessibility" : "development-signed foreground app (get-task-allow=true); no element geometry",
             "coordinate_unit": device.isAndroid ? "pixels" : "points"]) { _, new in new }
     }
@@ -253,7 +255,7 @@ extension MCPCommand {
     private func perform(selected: DeviceSummary, access: MCPDeviceAccess, workspace: MCPWorkspaceAccess?) async throws -> [String: Any] {
         let exclusive: Bool
         switch action {
-        case .touchPath, .geometry, .unlockDevice, .installApp, .accessibility: exclusive = true
+        case .touchPath, .touchPaths, .pinch, .geometry, .unlockDevice, .installApp, .accessibility: exclusive = true
         case .management(let op, _, _): exclusive = op != .available
         default: exclusive = false
         }
@@ -407,6 +409,15 @@ extension MCPCommand {
             }
             return (x / width, y / height)
         }
+        func touches(_ paths: [[CGPoint]]) throws -> TouchPaths {
+            guard paths.count <= selected.maximumTouches else {
+                throw ToolFailure(message: "\(selected.name) takes up to \(selected.maximumTouches) fingers at once, not \(paths.count).")
+            }
+            return try TouchPaths(paths.map { try $0.map { position in
+                let (x, y) = try point(position.x, position.y)
+                return CGPoint(x: x, y: y)
+            } })
+        }
         func screen() async throws -> [[String: Any]] {
             let image = try await session.screenshot()
             guard let scaled = ImageEncoding.resized(image, width: Int(width), height: Int(height)),
@@ -422,6 +433,15 @@ extension MCPCommand {
                 return CGPoint(x: x, y: y)
             }
         } else { path = [] }
+        /// The gesture of several fingers, if this is one.
+        let fingers: TouchPaths?
+        switch action {
+        case .touchPaths(let paths, _): fingers = try touches(paths)
+        case .pinch(let pinch, _):
+            if let center = pinch.center { _ = try point(center.x, center.y) }
+            fingers = try touches(pinch.paths(width: width, height: height))
+        default: fingers = nil
+        }
 
         // Validate both endpoints and platform limits before delays or the first input event.
         switch action {
@@ -498,6 +518,12 @@ extension MCPCommand {
         case .touchPath(_, let duration):
             try await session.trace(path, duration: duration)
             summary = "Continuous touch sent through \(path.count) points."
+        case .touchPaths(let paths, let duration):
+            try await session.touch(along: fingers!, duration: duration)
+            summary = "Continuous touch sent with \(paths.count) fingers."
+        case .pinch(let pinch, let duration):
+            try await session.touch(along: fingers!, duration: duration)
+            summary = "Gesture input sent: \(pinch.direction.rawValue), finger distance scaled by \(pinch.scale)."
         case .gesture(let preset, let duration):
             let s = preset.stroke
             try await session.swipe(fromX: s.fromX, fromY: s.fromY, toX: s.toX, toY: s.toY, duration: duration)
@@ -585,6 +611,9 @@ private func json(_ value: Any) throws -> String {
 }
 
 extension MCPDeviceSession {
+    func touch(along paths: TouchPaths, duration: Duration) async throws {
+        throw DeviceHubError.capabilityUnavailable("gestures of several fingers")
+    }
     var canResizeScreen: Bool { false }
     var screenSize: DeviceScreenSize? { nil }
     func setScreenSize(_ size: DeviceScreenSize?) async throws {

@@ -57,6 +57,8 @@ TAP_HOLD = 0.05
 UNLOCK_KEYPAD_ATTEMPTS = 3
 UNLOCK_VERIFY_POLLS = 16
 SWIPE_STEP = 0.01
+# scrcpy's PointersState.MAX_POINTERS.
+MAX_FINGERS = 10
 INPUT_START_WAIT = 20
 
 
@@ -150,7 +152,7 @@ class AndroidDevice:
         self.width = self.height = 0
         self.held = False
         self.touch_owner: str | None = None
-        self.touch_point: tuple[int, int] = (0, 0)
+        self.touch_points: list[tuple[int, int]] = []  # Each finger that is down, in order.
         self.held_keys: set[int] = set()
         self.geometry_changed = False
         self.failed = False
@@ -329,9 +331,15 @@ class AndroidDevice:
         self._check_geometry()
         self._check_input()
 
-    def _send_touch(self, action: int, point: tuple[int, int]) -> None:
-        self.touch_point = point
-        self.driver.touch(action, *point, self.width, self.height)
+    def _send_touch(self, action: int, point: tuple[int, int], finger: int = 0) -> None:
+        self.touch_points[finger:finger + 1] = [point]
+        self.driver.touch(action, *point, self.width, self.height, finger)
+
+    def _lift(self) -> None:
+        """The last finger that went down lifts first."""
+        while self.touch_points:
+            point = self.touch_points.pop()
+            self.driver.touch(ACTION_UP, *point, self.width, self.height, len(self.touch_points))
 
     def release(self, owner: str | None = None) -> None:
         """Without an owner (internal cleanup), lifts any held touch."""
@@ -339,10 +347,11 @@ class AndroidDevice:
             return
         if self.held and (owner is None or self.touch_owner in (None, owner)):
             try:
-                self.driver.touch(ACTION_UP, *self.touch_point, self.width, self.height)
+                self._lift()
             finally:
                 # A failed lift means the channel is gone; the next input starts a new one.
                 self.held, self.touch_owner = False, None
+                self.touch_points.clear()
         for key in list(self.held_keys):
             try:
                 self.driver.key(KEY_UP, key)
@@ -361,7 +370,7 @@ class AndroidDevice:
             raise RpcError("disconnected", "The Android session is closed")
         if self.failed:
             raise RpcError("invalidState", "An Android operation timed out; close and reopen the device")
-        if (action in {"tap", "swipe", "screenshot", "rotate", "setDisplaySize"}
+        if (action in {"tap", "swipe", "touchPaths", "screenshot", "rotate", "setDisplaySize"}
                 or action == "touch" and params.get("phase") != "ended"):
             token = params.get("geometryID")
             if (token is not None or self._requires_geometry_id) and token != self.geometry_id:
@@ -373,7 +382,8 @@ class AndroidDevice:
             "unlockIdentity": self._unlock_identity, "prepareUnlock": self._prepare_unlock,
             "submitUnlockPIN": self._submit_unlock_pin,
             "screenshot": self._screenshot, "touch": self._touch, "tap": self._tap,
-            "swipe": self._swipe, "press": self._press, "keyboardInput": self._keyboard_input, "launch": self._launch,
+            "swipe": self._swipe, "touchPaths": self._touch_paths, "press": self._press,
+            "keyboardInput": self._keyboard_input, "launch": self._launch,
             "typeText": self._type_text, "readClipboard": self._read_clipboard,
             "writeClipboard": self._write_clipboard,
             "rotate": self._rotate, "restoreRotation": self._restore_rotation,
@@ -500,14 +510,15 @@ class AndroidDevice:
             self._send_touch(ACTION_MOVE, point)
 
     @contextlib.contextmanager
-    def _momentary_touch(self, owner: str, start: tuple[int, int]):
-        """Presses at ``start`` for one gesture; on failure it stays held for command() to release."""
+    def _momentary_touch(self, owner: str, *starts: tuple[int, int]):
+        """Presses a finger at each start for one gesture; on failure they stay held for command() to release."""
         self._idle_touch()
         self._prepare_input()
         self.held, self.touch_owner = True, owner
-        self._send_touch(ACTION_DOWN, start)
+        for finger, start in enumerate(starts):
+            self._send_touch(ACTION_DOWN, start, finger)
         yield
-        self._send_touch(ACTION_UP, self.touch_point)
+        self._lift()
         self.held, self.touch_owner = False, None
 
     def _pause(self, seconds: float) -> None:
@@ -534,6 +545,35 @@ class AndroidDevice:
                 point = (round(start[0] + (end[0] - start[0]) * fraction),
                          round(start[1] + (end[1] - start[1]) * fraction))
                 self._send_touch(ACTION_MOVE, point)
+
+    def _touch_paths(self, params: dict[str, str], owner: str) -> None:
+        """Fingers go down together, follow a path each and lift together.
+
+        ``paths`` is ``x,y x,y;x,y x,y``: fingers separated by semicolons, points by spaces. Every
+        finger takes the whole duration, in equal time per segment.
+        """
+        paths = []
+        for finger in params.get("paths", "").split(";"):
+            points = [dict(zip(("x", "y"), point.split(","))) for point in finger.split(" ")]
+            paths.append([self._point(point) for point in points])
+        if len(paths) > MAX_FINGERS:
+            raise RpcError("invalidParams", f"Android takes at most {MAX_FINGERS} fingers")
+        duration = round(self._number(params, "durationMs", 1, 30_000, "500")) / 1000
+        steps = max(1, round(duration / self._swipe_step), *(len(path) - 1 for path in paths))
+        with self._momentary_touch(owner, *(path[0] for path in paths)):
+            for index in range(1, steps + 1):
+                self._pause(duration / steps)
+                for finger, path in enumerate(paths):
+                    point = self._along(path, index / steps)
+                    if point != self.touch_points[finger]:
+                        self._send_touch(ACTION_MOVE, point, finger)
+
+    @staticmethod
+    def _along(path: list[tuple[int, int]], progress: float) -> tuple[int, int]:
+        segment, fraction = divmod(progress * (len(path) - 1), 1)
+        start = path[int(segment)]
+        end = path[min(int(segment) + 1, len(path) - 1)]
+        return tuple(round(a + (b - a) * fraction) for a, b in zip(start, end))
 
     def _press(self, params: dict[str, str], owner: str) -> None:
         """Buttons joined with "+" go down in order, are held together and come up in reverse."""

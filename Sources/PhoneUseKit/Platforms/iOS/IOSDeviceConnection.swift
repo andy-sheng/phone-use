@@ -203,6 +203,13 @@ final class IOSDeviceConnection: DeviceConnection, Sendable {
                                      serviceID: target.serviceID, digitizerTarget: target.digitizerTarget)
     }
 
+    func touch(along paths: TouchPaths, duration: Duration) async throws {
+        let target = touchTarget, channels = channels
+        try await paths.play(over: duration) { phase, points in
+            try await channels.sendTouches(phase, at: points, displayID: target.displayID, serviceID: target.serviceID)
+        }
+    }
+
     // MARK: Buttons
 
     func press(_ buttons: [HardwareButton], duration: Duration?) async throws {
@@ -379,12 +386,7 @@ actor ServiceChannels {
             // here comes up again in the send below, which reports it.
             _ = try? await connection(for: service)
         }
-        if needsTouchAuth && authenticatedDisplayID != displayID {
-            // iOS 27 drops host touches unless a media stream is running; the daemon keeps one.
-            _ = try await daemon.startMirror(udid, displayID: displayID)
-            try await Task.sleep(for: .milliseconds(500))
-            authenticatedDisplayID = displayID
-        }
+        try await authenticateTouch(displayID)
         let message: XPCDictionary
         if edge != .none {
             message = HIDReports.digitizerMessage(phase, x: x, y: y, edge: edge, target: digitizerTarget)
@@ -397,6 +399,25 @@ actor ServiceChannels {
         } else {
             try await connection(for: service).send(message)
         }
+    }
+
+    /// Several fingers in one report. It carries no screen edge, so a gesture of several fingers
+    /// that starts on one is an ordinary touch to SpringBoard.
+    func sendTouches(_ phase: TouchPhase, at points: [CGPoint], displayID: Int = 1,
+                     serviceID: UInt64 = HIDReports.mainTouchscreen) async throws {
+        let service = DeviceService.universalHID
+        // As for one finger: a dead channel is replaced before the contacts are timestamped.
+        if phase == .began { _ = try? await connection(for: service) }
+        try await authenticateTouch(displayID)
+        try await send(service, HIDReports.touchMessage(HIDReports.touchscreen(phase, at: points), service: serviceID))
+    }
+
+    /// iOS 27 drops host touches unless a media stream is running; the daemon keeps one.
+    private func authenticateTouch(_ displayID: Int) async throws {
+        guard needsTouchAuth && authenticatedDisplayID != displayID else { return }
+        _ = try await daemon.startMirror(udid, displayID: displayID)
+        try await Task.sleep(for: .milliseconds(500))
+        authenticatedDisplayID = displayID
     }
 
     func interfaceOrientation() async throws -> DeviceOrientation {

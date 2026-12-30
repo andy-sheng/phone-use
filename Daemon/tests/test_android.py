@@ -124,7 +124,8 @@ class DiscoveryAsyncTests(unittest.IsolatedAsyncioTestCase):
 
 
 class FakeDriver:
-    """Records what the worker sends. ``up`` omits coordinates: only the lift matters."""
+    """Records what the worker sends. ``up`` omits coordinates: only the lift matters.
+    Fingers after the first add their number."""
 
     NAMES = {0: "down", 1: "up", 2: "move"}
 
@@ -154,9 +155,9 @@ class FakeDriver:
         self.inputs_started += 1
         self._maybe_fail("input")
 
-    def touch(self, action, x, y, width, height):
+    def touch(self, action, x, y, width, height, finger=0):
         name = self.NAMES[action]
-        self.calls.append((name,) if name == "up" else (name, x, y))
+        self.calls.append(((name,) if name == "up" else (name, x, y)) + ((finger,) if finger else ()))
         self._maybe_fail(name)
 
     def key(self, action, keycode, meta_state=None):
@@ -320,6 +321,39 @@ class DeviceTests(unittest.TestCase):
     def test_same_point_swipe_is_long_press(self):
         self.device.command({"action": "swipe", "fromX": "0.5", "fromY": "0.5", "toX": "0.5", "toY": "0.5", "durationMs": "30"})
         self.assertEqual(self.driver.calls, [("down", 540, 1200), ("up",)])
+
+    def test_fingers_go_down_together_follow_their_paths_and_lift_in_reverse(self):
+        self.device.command({"action": "touchPaths", "paths": "0.5,0.5 0,0.5;0.5,0.5 1,0.5 1,1", "durationMs": "40"})
+        calls = self.driver.calls
+        self.assertEqual(calls[:2], [("down", 540, 1200), ("down", 540, 1200, 1)])
+        self.assertEqual(calls[-2:], [("up", 1), ("up",)])
+        first = [call[1:] for call in calls if call[0] == "move" and len(call) == 3]
+        second = [call[1:3] for call in calls if call[0] == "move" and len(call) == 4]
+        self.assertEqual(first, [(405, 1200), (270, 1200), (135, 1200), (0, 1200)])
+        # Two segments, each in half the time.
+        self.assertEqual(second, [(810, 1200), (1079, 1200), (1079, 1800), (1079, 2399)])
+        self.assertFalse(self.device.held)
+
+    def test_a_finger_that_stays_put_sends_no_moves(self):
+        self.device.command({"action": "touchPaths", "paths": "0.5,0.5;0.1,0.1 0.1,0.2", "durationMs": "20"})
+        self.assertFalse([call for call in self.driver.calls if call[0] == "move" and len(call) == 3])
+
+    def test_a_failed_gesture_lifts_every_finger(self):
+        self.driver.fail = "move"
+        with self.assertRaises(RpcError):
+            self.device.command({"action": "touchPaths", "paths": "0.4,0.5 0.2,0.5;0.6,0.5 0.8,0.5", "durationMs": "20"})
+        self.assertEqual(self.driver.calls[-2:], [("up", 1), ("up",)])
+        self.assertFalse(self.device.held)
+        self.driver.fail = None
+        self.device.command({"action": "tap", "x": "0.5", "y": "0.5"})
+        self.assertEqual(self.driver.calls[-2:], [("down", 540, 1200), ("up",)])
+
+    def test_invalid_paths_send_nothing(self):
+        eleven = ";".join(["0.5,0.5 0.6,0.6"] * 11)
+        for paths in ("", "0.5", "0.5,0.5;", "0.5,1.1 0.5,0.5", "a,b", eleven):
+            with self.subTest(paths=paths), self.assertRaises(RpcError):
+                self.device.command({"action": "touchPaths", "paths": paths})
+        self.assertEqual(self.driver.calls, [])
 
     def test_rotation_is_checked_before_input_and_remains_rejected(self):
         self.geometry_reader.return_value = DisplayGeometry(2400, 1080, 1)

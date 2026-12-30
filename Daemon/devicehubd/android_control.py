@@ -53,7 +53,8 @@ TYPE_SET_DISPLAY_POWER = 10
 COPY_KEY_NONE = 0
 ACTION_DOWN, ACTION_UP, ACTION_MOVE = 0, 1, 2
 KEY_DOWN, KEY_UP = 0, 1
-# scrcpy's POINTER_ID_GENERIC_FINGER: a finger with no mouse semantics.
+# scrcpy's POINTER_ID_GENERIC_FINGER: a finger with no mouse semantics, which only -1 has.
+# Further fingers of one gesture count down from it.
 POINTER_ID = -2
 # scrcpy DeviceMessage types, sent by the server on the control socket.
 DEVICE_CLIPBOARD, DEVICE_ACK_CLIPBOARD, DEVICE_UHID_OUTPUT = 0, 1, 2
@@ -65,10 +66,13 @@ CLIPBOARD_TIMEOUT = 3
 PIXEL_FORMATS = {1: "RGBA", 2: "RGBX", 5: "BGRA"}
 
 
-def touch_message(action: int, x: int, y: int, width: int, height: int) -> bytes:
-    """INJECT_TOUCH_EVENT: type, action, pointer id, position (x, y, screen size), pressure, buttons."""
+def touch_message(action: int, x: int, y: int, width: int, height: int, finger: int = 0) -> bytes:
+    """INJECT_TOUCH_EVENT: type, action, pointer id, position (x, y, screen size), pressure, buttons.
+
+    scrcpy keeps the fingers that are down and adds them to the event it injects.
+    """
     pressure = 0 if action == ACTION_UP else 0xFFFF
-    return struct.pack(">BBqiiHHHII", TYPE_INJECT_TOUCH_EVENT, action, POINTER_ID,
+    return struct.pack(">BBqiiHHHII", TYPE_INJECT_TOUCH_EVENT, action, POINTER_ID - finger,
                        x, y, width & 0xFFFF, height & 0xFFFF, pressure, 0, 0)
 
 
@@ -432,8 +436,8 @@ class AdbDriver:
             raise RpcError("androidInputUnavailable", "The Android input channel is not running")
         control.send(message)
 
-    def touch(self, action: int, x: int, y: int, width: int, height: int) -> None:
-        self._send(touch_message(action, x, y, width, height))
+    def touch(self, action: int, x: int, y: int, width: int, height: int, finger: int = 0) -> None:
+        self._send(touch_message(action, x, y, width, height, finger))
 
     def key(self, action: int, keycode: int, meta_state: int = 0) -> None:
         self._send(key_message(action, keycode, meta_state))

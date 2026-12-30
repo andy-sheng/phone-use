@@ -102,6 +102,11 @@ swipes that carry no edge, so raw reports never reach Home or Notification Cente
 top and left were verified on iPhone 16 / iOS 26.5; right follows the enum order. The native
 preview also accepts drags that start on the bezel, which begin exactly on the nearest edge.
 
+A gesture of several fingers (`TouchPaths`) always uses the touchscreen reports, which have five
+contact slots. Every report names every finger, and the one that lifts them repeats their
+identities without the touch bits. It therefore carries no edge. A simulator's digitizer event
+has only `pointOne` and `pointTwo`, so simulators take two fingers.
+
 Touches and buttons get no reply, so a dead channel does not show by itself. The device can drop
 its idle connections while the Mac sleeps, and the daemon's relay then keeps accepting input for
 about two minutes before it closes. A service channel that has been silent for five seconds must
@@ -198,7 +203,9 @@ server with `video=false` and `control=true` (`android_control.py`) when the dev
 and keeps that one control socket for the worker's life. Without video, scrcpy injects
 positional events at raw display coordinates of display 0, so the worker sends native
 screenshot pixels. Touches use scrcpy's generic-finger pointer; taps hold for 50 ms and swipes
-are interpolated down/move/up sequences. Keys send down and up keycode events. Injection is
+are interpolated down/move/up sequences. The fingers of a multi-touch gesture have pointer ids of
+their own, up to scrcpy's ten; the worker paces them, and scrcpy combines the ones that are down
+into one event. Keys send down and up keycode events. Injection is
 not acknowledged, so the worker still verifies input permission (`input keyevent 0`) before
 the first input and checks display geometry before every coordinate-bearing event. A channel
 that ends is restarted on the next input; a failed lift still frees the held touch. The
