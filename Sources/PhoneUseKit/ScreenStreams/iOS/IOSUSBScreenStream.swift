@@ -5,26 +5,32 @@ import QuartzCore
 
 @MainActor
 public enum USBScreenCapture {
-    private static var preparedAt: Date?
+    /// Returns when the re-enumeration began.
+    private static var preparation: Task<Date, Never>?
 
     /// Opting in makes wired iOS devices re-enumerate over USB, which drops their tunnel and every
-    /// service connection through it. Call this before opening sessions.
-    public static func prepare() {
-        guard preparedAt == nil else { return }
-        preparedAt = Date()
-        var address = CMIOObjectPropertyAddress(
-            mSelector: CMIOObjectPropertySelector(kCMIOHardwarePropertyAllowScreenCaptureDevices),
-            mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
-            mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain)
-        )
-        var allow: UInt32 = 1
-        CMIOObjectSetPropertyData(CMIOObjectID(kCMIOObjectSystemObject), &address, 0, nil,
-                                  UInt32(MemoryLayout<UInt32>.size), &allow)
+    /// service connection through it. Call this before opening sessions. Runs off the main thread:
+    /// the call waits five seconds for macOS's capture service when that hangs.
+    public static func prepare() async {
+        let task = preparation ?? Task.detached {
+            let start = Date()
+            var address = CMIOObjectPropertyAddress(
+                mSelector: CMIOObjectPropertySelector(kCMIOHardwarePropertyAllowScreenCaptureDevices),
+                mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
+                mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain)
+            )
+            var allow: UInt32 = 1
+            CMIOObjectSetPropertyData(CMIOObjectID(kCMIOObjectSystemObject), &address, 0, nil,
+                                      UInt32(MemoryLayout<UInt32>.size), &allow)
+            return start
+        }
+        preparation = task
+        _ = await task.value
     }
 
     /// Waits out the re-enumeration triggered by `prepare()`; observed to take about three seconds.
     public static func waitUntilSettled() async {
-        guard let preparedAt else { return }
+        guard let preparedAt = await preparation?.value else { return }
         let remaining = 4 - Date().timeIntervalSince(preparedAt)
         if remaining > 0 {
             try? await Task.sleep(for: .seconds(remaining))
@@ -42,6 +48,7 @@ final class USBScreenStream: ScreenStream {
     private let udid: String
     private let name: String
     private let captureSession = AVCaptureSession()
+    private let starter: CaptureSessionStarter
     private let previewLayer: AVCaptureVideoPreviewLayer
     private let recordingSink = ScreenRecordingSink()
     private var recordingAvailable = false
@@ -71,15 +78,17 @@ final class USBScreenStream: ScreenStream {
     init(udid: String, name: String) {
         self.udid = udid
         self.name = name
+        starter = CaptureSessionStarter(captureSession)
         previewLayer = AVCaptureVideoPreviewLayer(session: captureSession)
         previewLayer.videoGravity = .resize
     }
 
     func start() async throws {
-        USBScreenCapture.prepare()
+        await USBScreenCapture.prepare()
         guard await AVCaptureDevice.requestAccess(for: .video) else {
             throw DeviceHubError.capabilityUnavailable(L("camera access for USB screen capture was denied"))
         }
+        guard !CaptureSessionStarter.isBlocked else { throw CaptureSessionStarter.notResponding }
         let device = try await findCaptureDevice()
         let input = try AVCaptureDeviceInput(device: device)
         captureSession.beginConfiguration()
@@ -100,14 +109,12 @@ final class USBScreenStream: ScreenStream {
             recordingAvailable = true
         }
         captureSession.commitConfiguration()
-        let session = captureSession
-        await Task.detached { session.startRunning() }.value
+        try await starter.start()
     }
 
     func stop() {
         recordingSink.frameCapture.reset()
-        let session = captureSession
-        Task.detached { session.stopRunning() }
+        starter.stop(keeping: previewLayer)
     }
 
     /// Capture devices show up asynchronously after `USBScreenCapture.prepare()`.
@@ -124,6 +131,8 @@ final class USBScreenStream: ScreenStream {
             }
             try await Task.sleep(for: .milliseconds(200))
         }
-        throw DeviceHubError.capabilityUnavailable(L("USB screen capture device for \(name)"))
+        // macOS lists no device at all to an app opened while its capture service hangs.
+        throw DeviceHubError.serviceFailed(
+            L("This Mac did not find \(name) for screen capture. Reconnect its cable, or restart the Mac if that does not help"))
     }
 }

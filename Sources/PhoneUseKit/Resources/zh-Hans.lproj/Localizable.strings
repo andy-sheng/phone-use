@@ -214,6 +214,9 @@
 "This device was removed on the Mac" = "本机已在 Mac 上被移除";
 "This device's screen cannot be woken remotely" = "这台设备不能远程唤醒屏幕";
 "This file is not UTF-8 text. Download it to inspect its contents." = "此文件不是 UTF-8 文本，请下载后查看内容。";
+"This Mac did not find %@ for screen capture. Reconnect its cable, or restart the Mac if that does not help" = "这台 Mac 没有找到可采集画面的 %@，请重新插拔数据线，仍不行时请重启 Mac";
+"This Mac could not start screen capture (error %@)" = "这台 Mac 无法启动画面采集（错误 %@）";
+"This Mac's screen capture service is not responding. Restart the Mac if it stays that way" = "这台 Mac 的画面采集服务没有响应，如果一直这样，请重启 Mac";
 "This snapshot was saved by an earlier version of PhoneUse and cannot be resumed. Delete it." = "此快照由旧版 PhoneUse 保存，无法恢复，请删除。";
 "Timed out %@" = "操作超时：%@";
 "Touch is outside the device screen" = "触摸位置在设备屏幕之外";
@@ -227,10 +230,10 @@
 "Unknown Android user identity" = "无法识别 Android 用户";
 "Unsupported button: %@" = "不支持的按键：%@";
 "Unsupported recording video format" = "不支持录制此视频格式";
-"USB screen capture device for %@" = "%@ 的 USB 画面采集设备";
 "USB screen capture input" = "USB 画面采集输入";
 "USB screen recording" = "USB 录屏";
 "USB video" = "USB 视频";
+"USB video unavailable: %@. Using screenshot preview." = "USB 视频不可用：%@。已改用截图预览。";
 "Use a path relative to the app sandbox, such as Library/Preferences." = "请使用相对于应用沙箱的路径，例如 Library/Preferences。";
 "Use at most 100 letters, digits, spaces and . _ - ( ) in an Android emulator’s name." = "Android 模拟器名称最多 100 个字符，只能包含文字、数字、空格和 . _ - ( )。";
 "Video encoding failed: %@" = "视频编码失败：%@";

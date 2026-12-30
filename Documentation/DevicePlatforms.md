@@ -8,7 +8,7 @@ occurs when the session opens; each session owns one `DeviceConnection` implemen
 | --- | --- | --- | --- |
 | Control | `DeviceConnection` | `Platforms/iOS/IOSDeviceConnection.swift`: RemoteXPC services and HID | `Platforms/Android/AndroidDeviceConnection.swift`: Android daemon RPC |
 | Preview | `ScreenStream` | `ScreenStreams/iOS`: HEVC Mirror and CoreMediaIO USB capture | `ScreenStreams/Android`: scrcpy framing, H.264 decoding and video lifetime |
-| Fallback | Screenshot surface | Provider permits video retries | Provider reports the video failure and offers an explicit reconnect |
+| Fallback | Screenshot surface | Provider reports a USB video failure and permits video retries | Provider reports the video failure and offers an explicit reconnect |
 | Daemon worker | Supervisor routing and worker lifecycle | Apple device worker | scrcpy control-only input channel plus a separate scrcpy video manager |
 
 `DeviceSession` does not construct Apple HID or service messages. The Android adapter
@@ -41,6 +41,15 @@ preparing a physical iOS device closes its session, so nothing else may create a
 stream for a device in use. The stream stops, and the preview rotation is restored,
 when the last lease is released. Closing a device's session goes through
 `terminate(deviceID:)` first. See [iPhone remote access](RemoteAccess.md).
+
+USB video depends on macOS's `iOSScreenCaptureAssistant`, which can hang and then fails every
+start until it is restarted. `AVCaptureSession` hides this: `startRunning()` blocks for about 25
+seconds, `isRunning` stays true, and the session posts that it started right after its runtime
+error. `CaptureSessionStarter` takes whichever notification comes first and gives up after 10
+seconds. The provider then uses screenshots, says why in the preview, and records
+`preview.video.start.failed`. The feed tries USB video again 5 seconds later, backing off to a
+minute, and starts no further capture while macOS still holds the last one. A connected iPhone
+whose display is off sends no frames either, so missing frames alone are not a failed start.
 
 `PhoneUseUITests` exercises selection without transport side effects, explicit
 retry, cancellation and late completion; it is included in `swift test`.

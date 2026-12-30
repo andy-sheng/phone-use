@@ -309,29 +309,31 @@ final class ScreenFeedTests: XCTestCase {
         XCTAssertEqual(streams[1].pixelCopies, 1)
     }
 
-    /// Each Android try starts a scrcpy server and may wait seconds for a frame, so a fallback
-    /// that keeps failing tries again less and less often; other devices try at every check.
-    func testFailedAndroidVideoTriesBackOffWhileOtherDevicesTryAtEveryCheck() async throws {
-        for platform in ["android", "ios"] {
+    /// Each Android try starts a scrcpy server and may wait seconds for a frame, and a USB try may
+    /// wait for macOS, so a fallback that keeps failing tries again less and less often; other
+    /// devices try at every check.
+    func testFailedAndroidAndUSBVideoTriesBackOffWhileOtherDevicesTryAtEveryCheck() async throws {
+        for (platform, connection) in [("android", "wifi"), ("ios", "usb"), ("ios", "wifi")] {
             var tries = 0
             let feeds = center(interval: .milliseconds(5)) { session in
                 session.makeStream = { _ in FakeStream("shots", kind: .screenshots, recoveryPolicy: .retryVideo) }
                 session.makeVideo = { _ in tries += 1; return nil }
             }
-            let lease = feeds.acquire(try device(platform: platform))
+            let lease = feeds.acquire(try device(platform: platform, connection: connection))
             try await lease.connect()
             try await Task.sleep(for: .milliseconds(300))
-            if platform == "android" {
-                XCTAssertEqual(tries, 1, "the next Android try waits five seconds")
+            if platform == "android" || connection == "usb" {
+                XCTAssertEqual(tries, 1, "the next try waits five seconds")
             } else {
                 XCTAssertGreaterThan(tries, 5)
             }
             lease.release()
         }
         let delay = ScreenFeedEnvironment.live.videoRetryDelay
-        let android = try device(platform: "android")
-        XCTAssertEqual((1...6).map { delay(android, $0) }, [5, 10, 20, 40, 60, 60].map { Duration.seconds($0) })
-        XCTAssertEqual(delay(try device(platform: "ios"), 3), .zero)
+        for slow in [try device(platform: "android", connection: "wifi"), try device(platform: "ios", connection: "usb")] {
+            XCTAssertEqual((1...6).map { delay(slow, $0) }, [5, 10, 20, 40, 60, 60].map { Duration.seconds($0) })
+        }
+        XCTAssertEqual(delay(try device(platform: "ios", connection: "wifi"), 3), .zero)
     }
 
     func testFoldNotifiesPreviewAfterRecordingAndBeforePanelSwitch() async throws {

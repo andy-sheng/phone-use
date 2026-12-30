@@ -113,9 +113,10 @@ struct ScreenFeedEnvironment {
     var maintenanceInterval: @MainActor (ScreenStreamKind) -> Duration = { $0 == .screenshots ? .seconds(5) : .seconds(1) }
     /// How long a screenshot fallback waits to try video again after `failures` tries failed in a
     /// row. Each Android try starts a scrcpy server on the device and may wait seconds for a
-    /// frame, so those back off; other devices try at every maintenance check.
+    /// frame, and each USB try may wait for macOS's capture service, which holds up maintenance.
+    /// Those back off; other devices try at every maintenance check.
     var videoRetryDelay: @MainActor (DeviceSummary, _ failures: Int) -> Duration = { device, failures in
-        device.isAndroid ? .seconds(min(60, 5 << min(max(failures - 1, 0), 4))) : .zero
+        device.isAndroid || device.isWired ? .seconds(min(60, 5 << min(max(failures - 1, 0), 4))) : .zero
     }
 
     static let live = ScreenFeedEnvironment(
